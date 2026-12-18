@@ -1,0 +1,35 @@
+// Starts the board's server: the API, and the built page unless the page runs from Vite.
+import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { openDb } from "../core/db.ts";
+import { Store } from "../core/store.ts";
+import { createApp } from "./app.ts";
+
+const { values } = parseArgs({
+  options: {
+    port: { type: "string", default: process.env.BOARDCHIEF_PORT ?? "4317" },
+    host: { type: "string", default: process.env.BOARDCHIEF_HOST ?? "127.0.0.1" },
+    data: { type: "string", default: process.env.BOARDCHIEF_DATA ?? resolve("data/boardchief.db") },
+    dev: { type: "boolean", default: false },
+  },
+});
+
+const store = new Store(openDb(values.data));
+const app = createApp(store);
+
+const dist = resolve(import.meta.dirname, "../../dist");
+if (!values.dev) {
+  if (!existsSync(resolve(dist, "index.html"))) throw new Error(`No built page in ${dist}: run npm run build, or start with --dev and npm run dev:web.`);
+  const page = readFileSync(resolve(dist, "index.html"), "utf8");
+  app.use("/assets/*", serveStatic({ root: dist, onFound: (_path, c) => { c.header("Cache-Control", "public, max-age=31536000, immutable"); } }));
+  app.use("*", serveStatic({ root: dist }));
+  // Every other address is a page of the app: the router in the page decides what it shows.
+  app.get("*", (c) => c.html(page, 200, { "Cache-Control": "no-cache" }));
+}
+
+serve({ fetch: app.fetch, port: Number(values.port), hostname: values.host }, (info) => {
+  console.log(`BoardChief on http://${info.address}:${info.port} (data: ${values.data})`);
+});

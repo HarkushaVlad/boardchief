@@ -1,0 +1,84 @@
+// Talking to the board's server, and keeping a board fresh while it is open.
+import { useCallback, useEffect, useState } from "react";
+import type { Board, Card, CardWithDecisions, Decision } from "../core/model.ts";
+
+export class ApiError extends Error {}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(`/api${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...init.headers },
+  });
+  if (response.status === 204) return undefined as T;
+  const body = await response.json().catch(() => ({})) as { error?: string };
+  if (!response.ok) throw new ApiError(body.error ?? `The server answered ${response.status}.`);
+  return body as T;
+}
+
+export const send = <T,>(path: string, method: string, body?: unknown) =>
+  api<T>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
+export interface BoardData {
+  board: Board;
+  cards: Card[];
+  decisions: Decision[];
+}
+
+let source: EventSource | null = null;
+const listeners = new Set<() => void>();
+
+/** Calls `onChange` whenever anything on the server changes, from this page or anywhere else. */
+function useServerChanges(onChange: () => void) {
+  useEffect(() => {
+    listeners.add(onChange);
+    if (!source) {
+      source = new EventSource("/api/stream");
+      source.addEventListener("changed", () => { for (const listener of listeners) listener(); });
+    }
+    return () => {
+      listeners.delete(onChange);
+      if (!listeners.size && source) {
+        source.close();
+        source = null;
+      }
+    };
+  }, [onChange]);
+}
+
+export function useBoard(boardId: string) {
+  const [data, setData] = useState<BoardData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const reload = useCallback(() => {
+    api<BoardData>(`/boards/${encodeURIComponent(boardId)}`)
+      .then((next) => { setData(next); setError(null); })
+      .catch((failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure)));
+  }, [boardId]);
+  useEffect(reload, [reload]);
+  useServerChanges(reload);
+  return { data, error, reload, setData };
+}
+
+export function useCard(boardId: string, cardId: string) {
+  const [card, setCard] = useState<CardWithDecisions | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const reload = useCallback(() => {
+    api<{ card: CardWithDecisions }>(`/boards/${encodeURIComponent(boardId)}/cards/${encodeURIComponent(cardId)}`)
+      .then((next) => { setCard(next.card); setError(null); })
+      .catch((failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure)));
+  }, [boardId, cardId]);
+  useEffect(reload, [reload]);
+  useServerChanges(reload);
+  return { card, error, reload };
+}
+
+export function boardPath(boardId: string) {
+  return `/b/${encodeURIComponent(boardId)}`;
+}
+
+export function cardPath(boardId: string, cardId: string) {
+  return `${boardPath(boardId)}/c/${encodeURIComponent(cardId)}`;
+}
+
+export function cardApi(boardId: string, cardId: string, rest = "") {
+  return `/boards/${encodeURIComponent(boardId)}/cards/${encodeURIComponent(cardId)}${rest}`;
+}

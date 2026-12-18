@@ -1,0 +1,382 @@
+// Every read and write of boards, cards and decisions. Each write is one transaction and leaves
+// one event, so the board's history says who changed what.
+import { randomBytes } from "node:crypto";
+import { transaction, type Db } from "./db.ts";
+import {
+  isStatus,
+  type Actor,
+  type Board,
+  type BoardEvent,
+  type Card,
+  type CardWithDecisions,
+  type Decision,
+  type Review,
+  type Status,
+} from "./model.ts";
+import { rankBetween } from "./rank.ts";
+
+export class NotFoundError extends Error {}
+export class InvalidError extends Error {}
+
+const MAX_TITLE = 200;
+const MAX_TEXT = 4000;
+const MAX_DECISION = 1200;
+
+type Row = Record<string, unknown>;
+
+function now() {
+  return new Date().toISOString();
+}
+
+function text(value: unknown, field: string, max = MAX_TEXT): string {
+  if (typeof value !== "string") throw new InvalidError(`${field} must be text.`);
+  const trimmed = value.trim();
+  if (trimmed.length > max) throw new InvalidError(`${field} is too long: keep it under ${max} characters.`);
+  return trimmed;
+}
+
+function optionalText(value: unknown, field: string, max = MAX_TEXT): string | null {
+  if (value === null) return null;
+  return text(value, field, max) || null;
+}
+
+/** Lines with list markers, blanks and repeats removed. */
+export function cleanLines(lines: unknown, field: string): string[] {
+  if (!Array.isArray(lines)) throw new InvalidError(`${field} must be a list.`);
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const line of lines) {
+    const clean = text(line, field, 600).replace(/^(?:[-*+]|\d+[.)])\s+/u, "").trim();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      result.push(clean);
+    }
+  }
+  return result;
+}
+
+export function slugify(title: string): string {
+  return title
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/gu, "")
+    .slice(0, 64)
+    .replace(/-+$/u, "") || "card";
+}
+
+function boardFromRow(row: Row): Board {
+  return { id: row.id as string, title: row.title as string, createdAt: row.created_at as string, updatedAt: row.updated_at as string };
+}
+
+function cardFromRow(row: Row): Card {
+  return {
+    id: row.id as string,
+    boardId: row.board_id as string,
+    title: row.title as string,
+    status: row.status as Status,
+    rank: row.rank as string,
+    groupId: (row.group_id as string | null) ?? null,
+    isGroup: row.is_group === 1,
+    goal: (row.goal as string | null) ?? null,
+    doneWhen: JSON.parse(row.done_when as string) as string[],
+    statusNote: (row.status_note as string | null) ?? null,
+    nextStep: (row.next_step as string | null) ?? null,
+    details: row.details as string,
+    tags: JSON.parse(row.tags as string) as string[],
+    blockedBy: (row.blocked_by as string | null) ?? null,
+    review: row.review ? JSON.parse(row.review as string) as Review : null,
+    createdAt: row.created_at as string,
+    updatedAt: row.updated_at as string,
+    completedAt: (row.completed_at as string | null) ?? null,
+  };
+}
+
+function decisionFromRow(row: Row): Decision {
+  return {
+    id: row.id as string,
+    cardId: row.card_id as string,
+    at: row.at as string,
+    by: row.by as Actor,
+    text: row.text as string,
+    rejected: (row.rejected as string | null) ?? null,
+    commits: JSON.parse(row.commits as string) as string[],
+  };
+}
+
+export class Store {
+  readonly db: Db;
+
+  constructor(db: Db) {
+    this.db = db;
+  }
+
+  // ---------- Boards ----------
+
+  listBoards(): Board[] {
+    return this.db.prepare("SELECT * FROM boards ORDER BY updated_at DESC").all().map((row) => boardFromRow(row as Row));
+  }
+
+  board(id: string): Board {
+    const row = this.db.prepare("SELECT * FROM boards WHERE id = ?").get(id);
+    if (!row) throw new NotFoundError(`No board ${id}.`);
+    return boardFromRow(row as Row);
+  }
+
+  createBoard(input: { id?: string; title: string }, actor: Actor = "owner"): Board {
+    const title = text(input.title, "title", MAX_TITLE);
+    if (!title) throw new InvalidError("A board needs a title.");
+    const id = input.id ? slugify(input.id) : slugify(title);
+    if (this.db.prepare("SELECT 1 FROM boards WHERE id = ?").get(id)) throw new InvalidError(`A board ${id} already exists.`);
+    const at = now();
+    return transaction(this.db, () => {
+      this.db.prepare("INSERT INTO boards (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)").run(id, title, at, at);
+      this.event(id, null, actor, "board.create", `Created the board ${title}`);
+      return this.board(id);
+    });
+  }
+
+  // ---------- Cards ----------
+
+  cards(boardId: string): Card[] {
+    this.board(boardId);
+    return this.db.prepare("SELECT * FROM cards WHERE board_id = ? ORDER BY status, rank").all(boardId).map((row) => cardFromRow(row as Row));
+  }
+
+  card(boardId: string, id: string): CardWithDecisions {
+    const row = this.db.prepare("SELECT * FROM cards WHERE board_id = ? AND id = ?").get(boardId, id);
+    if (!row) throw new NotFoundError(`No card ${id} on ${boardId}.`);
+    return { ...cardFromRow(row as Row), decisions: this.decisions(boardId, id) };
+  }
+
+  decisions(boardId: string, cardId?: string): Decision[] {
+    const rows = cardId
+      ? this.db.prepare("SELECT * FROM decisions WHERE board_id = ? AND card_id = ? ORDER BY at, id").all(boardId, cardId)
+      : this.db.prepare("SELECT * FROM decisions WHERE board_id = ? ORDER BY at, id").all(boardId);
+    return rows.map((row) => decisionFromRow(row as Row));
+  }
+
+  private uniqueCardId(boardId: string, title: string): string {
+    const base = slugify(title);
+    const taken = this.db.prepare("SELECT 1 FROM cards WHERE board_id = ? AND id = ?");
+    let id = base;
+    for (let suffix = 2; taken.get(boardId, id); suffix += 1) id = `${base}-${suffix}`;
+    return id;
+  }
+
+  /** Ranks of a column in order, for placing a card at the top, the bottom or between two. */
+  private columnRanks(boardId: string, status: Status, exceptId?: string): Array<{ id: string; rank: string }> {
+    return this.db
+      .prepare("SELECT id, rank FROM cards WHERE board_id = ? AND status = ? ORDER BY rank")
+      .all(boardId, status)
+      .map((row) => ({ id: (row as Row).id as string, rank: (row as Row).rank as string }))
+      .filter((row) => row.id !== exceptId);
+  }
+
+  private rankFor(boardId: string, status: Status, place: { position?: "top" | "bottom"; afterId?: string | null }, exceptId?: string): string {
+    const column = this.columnRanks(boardId, status, exceptId);
+    if (place.afterId !== undefined) {
+      if (place.afterId === null) return rankBetween(null, column[0]?.rank ?? null);
+      const index = column.findIndex((row) => row.id === place.afterId);
+      if (index < 0) throw new InvalidError(`${place.afterId} is not in ${status}.`);
+      return rankBetween(column[index]!.rank, column[index + 1]?.rank ?? null);
+    }
+    return place.position === "bottom"
+      ? rankBetween(column.at(-1)?.rank ?? null, null)
+      : rankBetween(null, column[0]?.rank ?? null);
+  }
+
+  createCard(boardId: string, input: {
+    title: string;
+    status?: Status;
+    position?: "top" | "bottom";
+    groupId?: string | null;
+    isGroup?: boolean;
+    goal?: string | null;
+    doneWhen?: string[];
+    statusNote?: string | null;
+    nextStep?: string | null;
+    details?: string;
+    tags?: string[];
+  }, actor: Actor = "owner"): Card {
+    this.board(boardId);
+    const title = text(input.title, "title", MAX_TITLE);
+    if (!title) throw new InvalidError("A card needs a title.");
+    const status = input.status ?? "backlog";
+    if (!isStatus(status)) throw new InvalidError(`Unknown status ${String(status)}.`);
+    if (input.groupId) this.requireGroup(boardId, input.groupId);
+    const at = now();
+    return transaction(this.db, () => {
+      const id = this.uniqueCardId(boardId, title);
+      this.db.prepare(`INSERT INTO cards
+        (board_id, id, title, status, rank, group_id, is_group, goal, done_when, status_note, next_step, details, tags, created_at, updated_at, completed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        boardId, id, title, status,
+        this.rankFor(boardId, status, { position: input.position ?? "top" }),
+        input.groupId ?? null, input.isGroup ? 1 : 0,
+        input.goal === undefined ? null : optionalText(input.goal, "goal"),
+        JSON.stringify(input.doneWhen ? cleanLines(input.doneWhen, "doneWhen") : []),
+        input.statusNote === undefined ? null : optionalText(input.statusNote, "statusNote"),
+        input.nextStep === undefined ? null : optionalText(input.nextStep, "nextStep"),
+        input.details === undefined ? "" : text(input.details, "details", 1_000_000),
+        JSON.stringify(input.tags ? cleanLines(input.tags, "tags") : []),
+        at, at, status === "done" ? at : null,
+      );
+      this.event(boardId, id, actor, "card.create", `Created ${title}`);
+      this.touchBoard(boardId, at);
+      return this.card(boardId, id);
+    });
+  }
+
+  private requireGroup(boardId: string, groupId: string) {
+    const group = this.card(boardId, groupId);
+    if (!group.isGroup) throw new InvalidError(`${group.title} is not a group.`);
+  }
+
+  updateCard(boardId: string, id: string, patch: {
+    title?: string;
+    goal?: string | null;
+    doneWhen?: string[];
+    statusNote?: string | null;
+    nextStep?: string | null;
+    details?: string;
+    tags?: string[];
+    blockedBy?: string | null;
+    groupId?: string | null;
+  }, actor: Actor = "owner"): Card {
+    const card = this.card(boardId, id);
+    const changes: Record<string, unknown> = {};
+    if (patch.title !== undefined) {
+      const title = text(patch.title, "title", MAX_TITLE);
+      if (!title) throw new InvalidError("A card needs a title.");
+      changes.title = title;
+    }
+    if (patch.goal !== undefined) changes.goal = optionalText(patch.goal, "goal");
+    if (patch.doneWhen !== undefined) changes.done_when = JSON.stringify(cleanLines(patch.doneWhen, "doneWhen"));
+    if (patch.statusNote !== undefined) changes.status_note = optionalText(patch.statusNote, "statusNote");
+    if (patch.nextStep !== undefined) changes.next_step = optionalText(patch.nextStep, "nextStep");
+    if (patch.details !== undefined) changes.details = text(patch.details, "details", 1_000_000);
+    if (patch.tags !== undefined) changes.tags = JSON.stringify(cleanLines(patch.tags, "tags"));
+    if (patch.blockedBy !== undefined) {
+      if (patch.blockedBy !== null) this.card(boardId, patch.blockedBy);
+      changes.blocked_by = patch.blockedBy;
+    }
+    if (patch.groupId !== undefined) {
+      if (patch.groupId !== null) {
+        if (card.isGroup) throw new InvalidError("A group cannot sit inside another group.");
+        this.requireGroup(boardId, patch.groupId);
+      }
+      changes.group_id = patch.groupId;
+    }
+    const fields = Object.keys(changes);
+    if (!fields.length) return card;
+    const at = now();
+    return transaction(this.db, () => {
+      this.db.prepare(`UPDATE cards SET ${fields.map((field) => `${field} = ?`).join(", ")}, updated_at = ? WHERE board_id = ? AND id = ?`)
+        .run(...(Object.values(changes) as Array<string | null>), at, boardId, id);
+      this.event(boardId, id, actor, "card.update", `Changed ${fields.map((field) => field.replace("_", " ")).join(", ")} of ${card.title}`);
+      this.touchBoard(boardId, at);
+      return this.card(boardId, id);
+    });
+  }
+
+  /** Moves a card to a column, at the top or after a given card (null = first). */
+  moveCard(boardId: string, id: string, to: { status: Status; afterId?: string | null; position?: "top" | "bottom" }, actor: Actor = "owner"): Card {
+    const card = this.card(boardId, id);
+    if (!isStatus(to.status)) throw new InvalidError(`Unknown status ${String(to.status)}.`);
+    if (to.afterId === id) return card;
+    const at = now();
+    return transaction(this.db, () => {
+      const place = to.afterId !== undefined ? { afterId: to.afterId } : { position: to.position ?? "top" };
+      const rank = this.rankFor(boardId, to.status, place, id);
+      const completedAt = to.status === "done" ? card.completedAt ?? at : to.status === "archived" ? card.completedAt : null;
+      this.db.prepare("UPDATE cards SET status = ?, rank = ?, completed_at = ?, updated_at = ? WHERE board_id = ? AND id = ?")
+        .run(to.status, rank, completedAt, at, boardId, id);
+      if (to.status !== card.status) this.event(boardId, id, actor, "card.move", `Moved ${card.title} to ${to.status}`);
+      this.touchBoard(boardId, at);
+      return this.card(boardId, id);
+    });
+  }
+
+  deleteCard(boardId: string, id: string, actor: Actor = "owner"): void {
+    const card = this.card(boardId, id);
+    transaction(this.db, () => {
+      this.db.prepare("UPDATE cards SET group_id = NULL WHERE board_id = ? AND group_id = ?").run(boardId, id);
+      this.db.prepare("DELETE FROM cards WHERE board_id = ? AND id = ?").run(boardId, id);
+      this.event(boardId, id, actor, "card.delete", `Deleted ${card.title}`);
+      this.touchBoard(boardId, now());
+    });
+  }
+
+  // ---------- Decisions ----------
+
+  recordDecision(boardId: string, cardId: string, input: {
+    decisionId?: string;
+    text?: string;
+    rejected?: string | null;
+    by?: Actor;
+    commits?: string[];
+    at?: string;
+  }, actor: Actor = "owner"): Decision {
+    const card = this.card(boardId, cardId);
+    const existing = input.decisionId ? card.decisions.find((entry) => entry.id === input.decisionId) : undefined;
+    if (input.decisionId && !existing) throw new NotFoundError(`No decision ${input.decisionId} on ${card.title}.`);
+    const decisionText = input.text === undefined ? existing?.text : text(input.text, "text", MAX_DECISION);
+    if (!decisionText) throw new InvalidError("Say what was decided and why.");
+    const rejected = input.rejected === undefined ? existing?.rejected ?? null : optionalText(input.rejected, "rejected", 800);
+    const commits = input.commits === undefined ? existing?.commits ?? [] : input.commits.map((commit) => {
+      const hash = text(commit, "commits", 40).toLowerCase();
+      if (!/^[0-9a-f]{7,40}$/u.test(hash)) throw new InvalidError(`${commit} is not a commit hash.`);
+      return hash;
+    });
+    const by = input.by ?? existing?.by ?? actor;
+    const at = existing?.at ?? input.at ?? now();
+    const id = existing?.id ?? `d-${randomBytes(3).toString("hex")}`;
+    return transaction(this.db, () => {
+      this.db.prepare(`INSERT INTO decisions (board_id, id, card_id, at, by, text, rejected, commits) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (board_id, id) DO UPDATE SET text = excluded.text, rejected = excluded.rejected, by = excluded.by, commits = excluded.commits`)
+        .run(boardId, id, cardId, at, by, decisionText, rejected, JSON.stringify(commits));
+      this.db.prepare("UPDATE cards SET updated_at = ? WHERE board_id = ? AND id = ?").run(now(), boardId, cardId);
+      this.event(boardId, cardId, actor, existing ? "decision.edit" : "decision.add", `${existing ? "Edited" : "Recorded"} a decision on ${card.title}`);
+      return this.decisions(boardId, cardId).find((entry) => entry.id === id)!;
+    });
+  }
+
+  withdrawDecision(boardId: string, cardId: string, decisionId: string, actor: Actor = "owner"): void {
+    const card = this.card(boardId, cardId);
+    if (!card.decisions.some((entry) => entry.id === decisionId)) throw new NotFoundError(`No decision ${decisionId} on ${card.title}.`);
+    transaction(this.db, () => {
+      this.db.prepare("DELETE FROM decisions WHERE board_id = ? AND id = ?").run(boardId, decisionId);
+      this.event(boardId, cardId, actor, "decision.withdraw", `Withdrew a decision on ${card.title}`);
+    });
+  }
+
+  // ---------- History ----------
+
+  events(boardId: string, limit = 100): BoardEvent[] {
+    return this.db.prepare("SELECT id, board_id, card_id, at, actor, kind, summary FROM events WHERE board_id = ? ORDER BY id DESC LIMIT ?")
+      .all(boardId, limit)
+      .map((row) => {
+        const value = row as Row;
+        return {
+          id: value.id as number,
+          boardId: value.board_id as string,
+          cardId: (value.card_id as string | null) ?? null,
+          at: value.at as string,
+          actor: value.actor as Actor,
+          kind: value.kind as string,
+          summary: value.summary as string,
+        };
+      });
+  }
+
+  private event(boardId: string, cardId: string | null, actor: Actor, kind: string, summary: string) {
+    this.db.prepare("INSERT INTO events (board_id, card_id, at, actor, kind, summary) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(boardId, cardId, now(), actor, kind, summary);
+  }
+
+  private touchBoard(boardId: string, at: string) {
+    this.db.prepare("UPDATE boards SET updated_at = ? WHERE id = ?").run(at, boardId);
+  }
+}

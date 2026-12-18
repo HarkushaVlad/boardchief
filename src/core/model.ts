@@ -1,0 +1,108 @@
+// The words BoardChief uses, as types. docs/CONTEXT.md explains each one.
+
+export const STATUSES = ["backlog", "todo", "in-progress", "review", "done", "archived"] as const;
+export type Status = (typeof STATUSES)[number];
+
+export const STATUS_LABELS: Record<Status, string> = {
+  backlog: "Backlog",
+  todo: "Todo",
+  "in-progress": "In Progress",
+  review: "Review",
+  done: "Done",
+  archived: "Archived",
+};
+
+export const ACTORS = ["owner", "agent"] as const;
+export type Actor = (typeof ACTORS)[number];
+
+export interface Board {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Decision {
+  id: string;
+  cardId: string;
+  at: string;
+  by: Actor;
+  text: string;
+  /** What was set aside and why. */
+  rejected: string | null;
+  commits: string[];
+}
+
+export interface ReviewQuestion {
+  id: string;
+  prompt: string;
+  kind: "choice" | "yes-no" | "text";
+  options?: string[];
+  answer: string | null;
+}
+
+export interface ReviewCheck {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface ReviewTurn {
+  at: string;
+  by: Actor;
+  kind: "note" | "answered" | "approved" | "changes-requested";
+  text: string | null;
+}
+
+/** The conversation between the agent and the owner on a card in Review. */
+export interface Review {
+  waitingOn: Actor | null;
+  questions: ReviewQuestion[];
+  checks: ReviewCheck[];
+  thread: ReviewTurn[];
+}
+
+export interface Card {
+  id: string;
+  boardId: string;
+  title: string;
+  status: Status;
+  /** Manual order within its column (and within its group): a fractional key. */
+  rank: string;
+  /** The group this card belongs to; groups themselves have none. */
+  groupId: string | null;
+  isGroup: boolean;
+  /** What the card is for, set once. */
+  goal: string | null;
+  /** Acceptance criteria, one checkable statement each. */
+  doneWhen: string[];
+  /** Where the work stands now. */
+  statusNote: string | null;
+  nextStep: string | null;
+  /** Markdown for anything longer: measurements, links, notes. */
+  details: string;
+  tags: string[];
+  blockedBy: string | null;
+  review: Review | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
+export interface CardWithDecisions extends Card {
+  decisions: Decision[];
+}
+
+export interface BoardEvent {
+  id: number;
+  boardId: string;
+  cardId: string | null;
+  at: string;
+  actor: Actor;
+  kind: string;
+  summary: string;
+}
+
+export function isStatus(value: unknown): value is Status {
+  return typeof value === "string" && (STATUSES as readonly string[]).includes(value);
+}

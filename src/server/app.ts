@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { isStatus, type Actor } from "../core/model.ts";
 import { OWNER_VERDICTS, type OwnerVerdict } from "../core/review.ts";
+import { appendSessionBatch, excerptText, isSessionAgent, readDecisionLinks, readSessionMessages, readSessionMeta, readSessionWindow, sessionOffsets, type DecisionLink } from "../core/sessions.ts";
 import { InvalidError, NotFoundError, Store } from "../core/store.ts";
 import { AccessDenied } from "./access.ts";
 
@@ -29,15 +30,17 @@ function defined<T extends Record<string, unknown>>(value: T): { [K in keyof T]:
 export interface AppOptions {
   /** Checks Cloudflare Access's token on every request; absent when the board is only on this machine. */
   verifyAccess?: (token: string | undefined) => Promise<unknown>;
+  /** Where the agents' conversations are archived. */
+  sessionsRoot: string;
 }
 
-export function createApp(store: Store, options: AppOptions = {}) {
+export function createApp(store: Store, options: AppOptions) {
   const app = new Hono();
 
   // For the container's health check; says nothing about the board.
   app.get("/healthz", (c) => c.text("ok"));
 
-  const { verifyAccess } = options;
+  const { verifyAccess, sessionsRoot } = options;
   if (verifyAccess) {
     app.use("*", async (c, next) => {
       try {
@@ -70,7 +73,14 @@ export function createApp(store: Store, options: AppOptions = {}) {
     return c.json({ board: store.board(boardId), cards: store.cards(boardId), decisions: store.decisions(boardId) });
   });
 
-  api.get("/boards/:board/cards/:card", (c) => c.json({ card: store.card(c.req.param("board"), c.req.param("card")) }));
+  api.get("/boards/:board/cards/:card", async (c) => {
+    const card = store.card(c.req.param("board"), c.req.param("card"));
+    const links = await readDecisionLinks(sessionsRoot);
+    // Where each decision was made, for the decisions whose conversation has arrived.
+    const conversations: Record<string, DecisionLink> = {};
+    for (const decision of card.decisions) if (links[decision.id]) conversations[decision.id] = links[decision.id]!;
+    return c.json({ card, conversations });
+  });
 
   api.post("/boards/:board/cards", async (c) => {
     const body = await c.req.json<Body>();
@@ -165,6 +175,48 @@ export function createApp(store: Store, options: AppOptions = {}) {
   });
 
   api.get("/boards/:board/events", (c) => c.json({ events: store.events(c.req.param("board"), Math.min(500, Math.max(1, Number(c.req.query("limit")) || 100))) }));
+
+  // ---------- conversations ----------
+
+  api.post("/sessions/offsets", async (c) => {
+    const body = await c.req.json<Body>();
+    const sessions = Array.isArray(body.sessions) ? body.sessions.filter((entry): entry is { agent: "claude-code" | "codex"; sessionId: string } => isSessionAgent((entry as Body)?.agent) && typeof (entry as Body)?.sessionId === "string") : [];
+    return c.json({ offsets: await sessionOffsets(sessionsRoot, sessions) });
+  });
+
+  api.post("/sessions/append", async (c) => {
+    const body = await c.req.json<Body>();
+    if (!isSessionAgent(body.agent) || typeof body.sessionId !== "string") throw new InvalidError("Say which conversation: agent and sessionId.");
+    if (typeof body.offset !== "number" || typeof body.nextOffset !== "number" || !Array.isArray(body.lines)) throw new InvalidError("An upload needs offset, nextOffset and lines.");
+    return c.json(await appendSessionBatch(sessionsRoot, {
+      agent: body.agent,
+      sessionId: body.sessionId,
+      offset: body.offset,
+      nextOffset: body.nextOffset,
+      lines: stringList(body.lines) ?? [],
+      cwd: nullableString(body.cwd),
+    }));
+  });
+
+  api.get("/sessions/:agent/:session", async (c) => {
+    const agent = c.req.param("agent");
+    if (!isSessionAgent(agent)) throw new NotFoundError(`No agent ${agent}.`);
+    const number = (name: string) => (c.req.query(name) === undefined ? undefined : Number(c.req.query(name)));
+    const window = await readSessionWindow(sessionsRoot, agent, c.req.param("session"), { from: number("from"), to: number("to"), around: number("around") });
+    if (!window.meta) throw new NotFoundError("That conversation has not been uploaded.");
+    return c.json(window);
+  });
+
+  /** A decision with the talk that led to it, as text for an agent. */
+  api.get("/decisions/:decision/conversation", async (c) => {
+    const found = store.findDecision(c.req.param("decision"));
+    const link = (await readDecisionLinks(sessionsRoot))[found.decision.id];
+    if (!link) return c.json({ ...found, link: null, meta: null, excerpt: null });
+    const messages = await readSessionMessages(sessionsRoot, link.agent, link.sessionId);
+    const number = (name: string) => (c.req.query(name) === undefined ? undefined : Number(c.req.query(name)));
+    const excerpt = excerptText(messages, link.message, { before: number("before"), after: number("after"), thinking: c.req.query("thinking") === "true" });
+    return c.json({ ...found, link, meta: await readSessionMeta(sessionsRoot, link.agent, link.sessionId), excerpt });
+  });
 
   /** Tells open pages that something changed, so they read the board again. */
   api.get("/stream", (c) => streamSSE(c, async (stream) => {

@@ -23,6 +23,12 @@ changes one card. Other sorts (last changed, newest, oldest, title) are views an
 
 **Decision**: one choice made while working on a card. Recorded the moment it is made.
 
+**Conversation**: the agent's chat a decision was made in (Claude Code or Codex), uploaded from
+the agent's computer with secrets masked. Recording a decision marks its place in it.
+
+**Reference**: how a card or a decision is named for an agent: “<title>” · boardchief:<board>/<card>,
+and boardchief:<board>/<card>#<decision>.
+
 **Review**: the conversation between the agent and the owner on a card in Review: questions,
 steps to check, and turns. The owner marks the card done or sends it back with answers.
 

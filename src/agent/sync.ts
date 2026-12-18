@@ -1,0 +1,242 @@
+// Upload a project's agent conversations (Claude Code and Codex) to the board's server, so a card's
+// Decisions can open the place each one was discussed. Runs on the agent's computer: from Claude Code's
+// hooks (src/agent/hook.ts) and from the MCP server while a session lives. Only what the board does
+// not have yet is sent, slimmed and with secrets masked (capture.ts); one run at a time per project.
+//
+//   node src/agent/sync.ts [--project <dir>] [--detach]
+import { spawn } from "node:child_process";
+import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import readline from "node:readline";
+import { fileURLToPath } from "node:url";
+import { captureLine } from "./capture.ts";
+import { call, findProject } from "./connection.ts";
+
+type Agent = "claude-code" | "codex";
+interface Known { agent: Agent; sessionId: string | null; cwd: string | null; size: number }
+interface Cache { files: Record<string, Known> }
+interface Found extends Known { path: string; sessionId: string }
+
+const BATCH_BYTES = 1_500_000;
+const LOCK_STALE_MS = 15 * 60_000;
+const STATE = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "boardchief", "sync");
+
+function readJson<T>(path: string): T | null {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+function writeJson(path: string, value: unknown) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(`${path}.${process.pid}.tmp`, JSON.stringify(value, null, 2));
+  renameSync(`${path}.${process.pid}.tmp`, path);
+}
+
+function inProject(cwd: string | null, projectDir: string) {
+  return typeof cwd === "string" && (cwd === projectDir || cwd.startsWith(`${projectDir}/`));
+}
+
+function readHead(path: string, bytes = 256 * 1024): string[] {
+  const fd = openSync(path, "r");
+  try {
+    const buffer = Buffer.alloc(bytes);
+    const read = readSync(fd, buffer, 0, bytes, 0);
+    return buffer.subarray(0, read).toString("utf8").split("\n").slice(0, -1);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The byte just past the last complete line: a line still being written waits for the next run. */
+function completeEnd(path: string, size: number) {
+  const fd = openSync(path, "r");
+  try {
+    const step = 1024 * 1024;
+    for (let end = size; end > 0; end -= step) {
+      const start = Math.max(0, end - step);
+      const buffer = Buffer.alloc(end - start);
+      readSync(fd, buffer, 0, buffer.length, start);
+      const index = buffer.lastIndexOf(0x0a);
+      if (index >= 0) return start + index + 1;
+    }
+    return 0;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Which session a transcript is and where it ran, from its first lines. */
+function identify(agent: Agent, path: string): { sessionId: string | null; cwd: string | null } {
+  for (const line of readHead(path)) {
+    let entry: { type?: string; cwd?: unknown; payload?: { id?: string; cwd?: string } };
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (agent === "codex") return entry.type === "session_meta" ? { sessionId: entry.payload?.id ?? null, cwd: entry.payload?.cwd ?? null } : { sessionId: null, cwd: null };
+    if (typeof entry.cwd === "string") return { sessionId: basename(path, ".jsonl"), cwd: entry.cwd };
+  }
+  return { sessionId: agent === "claude-code" ? basename(path, ".jsonl") : null, cwd: null };
+}
+
+function listFiles(dir: string, depth: number, match: (name: string) => boolean): string[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return depth > 0 ? listFiles(path, depth - 1, match) : [];
+    return entry.isFile() && match(entry.name) ? [path] : [];
+  });
+}
+
+/** This project's transcripts on this computer that grew since the last run. */
+export function findTranscripts(projectDir: string, cache: Cache, env = process.env): Found[] {
+  const home = env.HOME || homedir();
+  const claudeRoot = join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "projects");
+  // Claude Code names a project's folder after its path; worktrees inside it get longer names.
+  const slug = projectDir.replace(/[^A-Za-z0-9]/gu, "-");
+  let claudeDirs: string[] = [];
+  try {
+    claudeDirs = readdirSync(claudeRoot).filter((name) => name === slug || name.startsWith(`${slug}-`)).map((name) => join(claudeRoot, name));
+  } catch {
+    // Claude Code never ran here.
+  }
+  const candidates: Array<{ agent: Agent; path: string }> = [
+    ...claudeDirs.flatMap((dir) => listFiles(dir, 0, (name) => name.endsWith(".jsonl")).map((path) => ({ agent: "claude-code" as const, path }))),
+    ...listFiles(join(env.CODEX_HOME || join(home, ".codex"), "sessions"), 4, (name) => name.startsWith("rollout-") && name.endsWith(".jsonl")).map((path) => ({ agent: "codex" as const, path })),
+  ];
+  const found: Found[] = [];
+  for (const { agent, path } of candidates) {
+    let size: number;
+    try {
+      size = statSync(path).size;
+    } catch {
+      continue;
+    }
+    let known = cache.files[path];
+    if (!known || known.agent !== agent || (!known.sessionId && size !== known.size)) {
+      known = { agent, ...identify(agent, path), size: 0 };
+      cache.files[path] = known;
+    }
+    if (!known.sessionId || !inProject(known.cwd, projectDir)) {
+      known.size = size;
+      continue;
+    }
+    if (size !== known.size) found.push({ ...known, sessionId: known.sessionId, path, size });
+  }
+  return found;
+}
+
+async function uploadOne(file: Found, from: number) {
+  const end = completeEnd(file.path, file.size);
+  if (end <= from) return;
+  let offset = from;
+  let consumed = from;
+  let batch: string[] = [];
+  let batchBytes = 0;
+  const send = async () => {
+    const answer = await call<{ ok: boolean; offset: number }>("POST", "/sessions/append", { agent: file.agent, sessionId: file.sessionId, cwd: file.cwd, offset, nextOffset: consumed, lines: batch });
+    if (!answer.ok) throw new Error(`The board expected ${file.sessionId} from byte ${answer.offset}, not ${offset}.`);
+    offset = consumed;
+    batch = [];
+    batchBytes = 0;
+  };
+  const input = createReadStream(file.path, { start: from, end: end - 1 });
+  for await (const line of readline.createInterface({ input, crlfDelay: Infinity })) {
+    consumed += Buffer.byteLength(line) + 1;
+    const kept = captureLine(file.agent, line);
+    if (kept) {
+      batch.push(kept);
+      batchBytes += kept.length;
+    }
+    if (batchBytes >= BATCH_BYTES) await send();
+  }
+  consumed = end;
+  if (batch.length || consumed !== offset) await send();
+}
+
+function stateName(projectDir: string) {
+  return createHash("sha256").update(projectDir).digest("hex").slice(0, 16);
+}
+
+export interface SyncStatus { at: string; ok: boolean; uploaded?: number; error?: string; skipped?: string }
+
+/** Upload what is new; the outcome is kept for the session context (lastFailure). */
+export async function syncSessions(requestedDir: string): Promise<SyncStatus> {
+  const project = findProject(requestedDir);
+  if (!project) return { at: new Date().toISOString(), ok: true, skipped: "no board" };
+  const name = stateName(project.dir);
+  const lockPath = join(STATE, `${name}.lock`);
+  mkdirSync(STATE, { recursive: true });
+  try {
+    if (Date.now() - statSync(lockPath).mtimeMs < LOCK_STALE_MS) return { at: new Date().toISOString(), ok: true, skipped: "another upload is running" };
+  } catch {
+    // No lock: go ahead.
+  }
+  writeFileSync(lockPath, String(process.pid));
+  const cachePath = join(STATE, `${name}.json`);
+  const cache = readJson<Cache>(cachePath) ?? { files: {} };
+  let status: SyncStatus;
+  try {
+    const files = findTranscripts(project.dir, cache);
+    let uploaded = 0;
+    if (files.length) {
+      const { offsets } = await call<{ offsets: Record<string, number> }>("POST", "/sessions/offsets", { sessions: files.map(({ agent, sessionId }) => ({ agent, sessionId })) });
+      for (const file of files) {
+        const have = offsets[`${file.agent}/${file.sessionId}`] ?? 0;
+        // A transcript that shrank was rewritten; the archive keeps what it had and waits for new lines.
+        if (have <= file.size) {
+          await uploadOne(file, have);
+          uploaded += 1;
+        }
+        cache.files[file.path]!.size = file.size;
+      }
+    }
+    status = { at: new Date().toISOString(), ok: true, uploaded };
+  } catch (error) {
+    status = { at: new Date().toISOString(), ok: false, error: error instanceof Error ? error.message : String(error) };
+  } finally {
+    writeJson(cachePath, cache);
+    rmSync(lockPath, { force: true });
+  }
+  writeJson(join(STATE, `${name}.status.json`), status);
+  return status;
+}
+
+/** The last upload's failure for this project, as one line for the session context; null when it worked. */
+export function lastFailure(requestedDir: string): string | null {
+  const project = findProject(requestedDir);
+  if (!project) return null;
+  const status = readJson<SyncStatus>(join(STATE, `${stateName(project.dir)}.status.json`));
+  return status && !status.ok
+    ? `BoardChief could not upload this project's conversations (${status.at.slice(0, 16).replace("T", " ")} UTC), so new decisions may not open their conversation yet: ${status.error}`
+    : null;
+}
+
+/** Start an upload in the background and return at once. */
+export function syncInBackground(projectDir: string) {
+  spawn(process.execPath, [fileURLToPath(import.meta.url), "--project", projectDir], { detached: true, stdio: "ignore" }).unref();
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const index = args.indexOf("--project");
+  const projectDir = resolve(index >= 0 && args[index + 1] ? args[index + 1]! : process.cwd());
+  if (!existsSync(projectDir)) throw new Error(`No folder ${projectDir}.`);
+  if (args.includes("--detach")) syncInBackground(projectDir);
+  else {
+    const status = await syncSessions(projectDir);
+    process.stdout.write(`${JSON.stringify(status)}\n`);
+    if (!status.ok) process.exitCode = 1;
+  }
+}

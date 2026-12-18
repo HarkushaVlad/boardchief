@@ -29,29 +29,24 @@ spec.md and plan.md), decisions and the review conversation.
 
 ## Agents (Claude Code and Codex)
 
-`src/mcp/main.ts` is an MCP server on stdio: agents read and change the board through the
-board's HTTP API, as "agent". A project names its board in `.boardchief/project.json`:
+A project names its board in `.boardchief/project.json` (a linked worktree finds its main
+checkout's):
 
 ```json
 { "board": "hermes-character" }
 ```
 
-Add it to Claude Code (for every project):
+Connect this computer's agents, from this checkout:
 
 ```bash
-claude mcp add -s user boardchief -- node /path/to/boardchief/src/mcp/main.ts
+node src/agent/install.ts
 ```
 
-and to Codex, in `~/.codex/config.toml`:
-
-```toml
-[mcp_servers.boardchief]
-command = "node"
-args = ["/path/to/boardchief/src/mcp/main.ts"]
-```
-
-Its settings live in `~/.config/boardchief/agent.env`, so no secret lands in Claude's or Codex's
-config:
+It registers the MCP server (`src/mcp/main.ts`) with Claude Code (user scope) and Codex
+(`~/.codex/config.toml`), adds Claude Code hooks (`src/agent/hook.ts`: SessionStart, Stop,
+SessionEnd) and links the `bc` skill (`skills/bc`, "show the board") for both. Run it again after
+moving the checkout. Settings live in `~/.config/boardchief/agent.env`, so no secret lands in
+Claude's or Codex's config:
 
 ```bash
 BOARDCHIEF_URL=https://board.example.com
@@ -62,8 +57,21 @@ BOARDCHIEF_ACCESS_SECRET=...
 
 Tools: `boardchief_list_boards`, `boardchief_get_board`, `boardchief_get_card`,
 `boardchief_create_card`, `boardchief_update_card`, `boardchief_move_card`,
-`boardchief_record_decision`, `boardchief_ask_owner`, `boardchief_history`. Agents cannot mark a
-card done: they ask the owner, who answers on the card or in Swipeview.
+`boardchief_record_decision`, `boardchief_read_decision`, `boardchief_ask_owner`,
+`boardchief_history`. How agents should use them is in the server's instructions, at the top of
+`src/mcp/main.ts`. Agents cannot mark a card done: they ask the owner, who answers on the card
+or in Swipeview.
+
+### Conversations
+
+Each decision links to the conversation it was made in. The agent's computer uploads the
+project's Claude Code and Codex transcripts (`src/agent/sync.ts`): only the conversation, slimmed,
+with secrets masked before anything leaves (`src/agent/capture.ts`), and only what the board does
+not have yet. Claude Code's hooks run it when a session starts, after each reply and when it ends;
+for Codex the MCP server runs it while it is open. The server keeps them beside the database, in
+`sessions/`, and finds each `boardchief_record_decision` call in them; commits with a
+`BoardChief-Card: <card id>` trailer are linked to the card's decisions before them. On the card
+page a decision opens its conversation; agents read it with `boardchief_read_decision`.
 
 ## On a server
 
@@ -76,10 +84,12 @@ Anywhere but 127.0.0.1 the server only starts behind Cloudflare Access
   (`store.ts`), manual order as fractional keys (`rank.ts`).
 - `src/server`: the HTTP API (Hono), `/api/stream`, which tells open pages when anything
   changed, from any process, and the Cloudflare Access check.
-- `src/mcp`: the MCP server for agents.
+- `src/mcp`: the MCP server for agents; `src/agent`: what runs on the agent's computer (the
+  connection, the conversation upload, Claude Code's hooks, the installer).
+- `src/core/sessions.ts`: the conversation archive and its links to decisions.
 - `src/web`: the page (React, React Router, dnd-kit, Motion), built on BoardUI (React Aria +
   Tailwind CSS v4; components are source in `src/web/components`, added with
   `npx boardui add <name> --dir src/web`). Each card has its own address, `/b/<board>/c/<card>`.
 - `docs/CONTEXT.md`: the words the product uses.
 
-Checks: `npm test`, `npm run check`.
+Checks: `npm test`, `npm run check`, `npm run build`.

@@ -1,0 +1,145 @@
+// What of an agent's transcript goes to the board: the conversation only (messages, thinking, tool
+// calls and their results), slimmed (no telemetry, no images, long outputs cut) and with secrets
+// masked. It runs on the agent's computer, before anything leaves it.
+
+const OUTPUT_LIMIT = 30_000;
+
+/** Token shapes masked before upload. Each keeps what names the secret and hides the value. */
+const SECRET_PATTERNS: Array<[RegExp, string]> = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----/gsu, "[private key]"],
+  [/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}/gu, "[secret]"],
+  [/\bgh[pousr]_[A-Za-z0-9]{30,}/gu, "[secret]"],
+  [/\bgithub_pat_[A-Za-z0-9_]{40,}/gu, "[secret]"],
+  [/\bxox[abprs]-[A-Za-z0-9-]{10,}/gu, "[secret]"],
+  [/\bAKIA[0-9A-Z]{16}\b/gu, "[secret]"],
+  [/\bAIza[0-9A-Za-z_-]{35}\b/gu, "[secret]"],
+  [/\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/gu, "[secret]"],
+  [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/gu, "[secret]"],
+  [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{20,}/gu, "$1 [secret]"],
+  [/\b((?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|secret[_-]?key|password|passwd|token|secret)(?:\\"|")?\s*[:=]\s*(?:\\"|"|')?)([^\s"'\\,;]{8,})/giu, "$1[secret]"],
+];
+
+export function maskSecrets(text: string): string {
+  let masked = text;
+  for (const [pattern, replacement] of SECRET_PATTERNS) masked = masked.replace(pattern, replacement);
+  return masked;
+}
+
+function cut(text: unknown) {
+  return typeof text === "string" && text.length > OUTPUT_LIMIT
+    ? `${text.slice(0, OUTPUT_LIMIT)}\n… ${text.length - OUTPUT_LIMIT} more characters not kept`
+    : text;
+}
+
+// Transcript entries are other programs' JSON: read loosely, keep only known fields.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Loose = any;
+
+function slimBlocks(content: Loose): Loose {
+  if (typeof content === "string") return cut(content);
+  if (!Array.isArray(content)) return content;
+  return content.map((block: Loose) => {
+    if (!block || typeof block !== "object") return block;
+    if (block.type === "image" || block.type === "input_image" || block.type === "document") return { type: "text", text: "[image]" };
+    if (block.type === "thinking") return { type: "thinking", thinking: block.thinking ?? "" };
+    if (block.type === "redacted_thinking") return null;
+    if (block.type === "text") return { type: "text", text: cut(block.text ?? "") };
+    if (block.type === "tool_result") return { type: "tool_result", tool_use_id: block.tool_use_id, content: slimBlocks(block.content) };
+    return block;
+  }).filter(Boolean);
+}
+
+/** A Claude Code transcript entry as archived, or null when it is not part of the conversation. */
+export function captureClaudeEntry(entry: Loose): Loose {
+  if (!entry || typeof entry !== "object") return null;
+  if (entry.type === "custom-title") return { type: entry.type, customTitle: entry.customTitle };
+  if (entry.type === "system") return entry.subtype === "compact_boundary" ? { type: "system", subtype: entry.subtype, timestamp: entry.timestamp } : null;
+  if (entry.type !== "user" && entry.type !== "assistant") return null;
+  if (entry.isSidechain) return null;
+  const message = entry.message ?? {};
+  // How the turn ran: model, effort, Claude Code's version, branch, tokens, thinking time.
+  const meta = Object.fromEntries(Object.entries({
+    version: entry.version,
+    gitBranch: entry.gitBranch,
+    effort: entry.effort,
+    thinkingDurationMs: entry.thinkingDurationMs,
+  }).filter(([, value]) => value !== undefined && value !== null && value !== ""));
+  const usage = message.usage
+    ? Object.fromEntries(["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].filter((key) => typeof message.usage[key] === "number").map((key) => [key, message.usage[key]]))
+    : null;
+  return {
+    type: entry.type,
+    timestamp: entry.timestamp,
+    uuid: entry.uuid,
+    ...meta,
+    ...(entry.isMeta ? { isMeta: true } : {}),
+    ...(entry.isCompactSummary ? { isCompactSummary: true } : {}),
+    ...(entry.cwd ? { cwd: entry.cwd } : {}),
+    message: {
+      role: message.role,
+      ...(message.model ? { model: message.model } : {}),
+      ...(usage && Object.keys(usage).length ? { usage } : {}),
+      content: slimBlocks(message.content),
+    },
+  };
+}
+
+const CODEX_ITEMS = new Set(["message", "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output", "reasoning"]);
+
+/** A Codex rollout entry as archived, or null when it is not part of the conversation. */
+export function captureCodexEntry(entry: Loose): Loose {
+  if (!entry || typeof entry !== "object") return null;
+  const payload = entry.payload ?? {};
+  if (entry.type === "session_meta") {
+    return {
+      timestamp: entry.timestamp,
+      type: entry.type,
+      payload: { id: payload.id, cwd: payload.cwd, timestamp: payload.timestamp, cli_version: payload.cli_version, originator: payload.originator, model_provider: payload.model_provider, git: payload.git ? { branch: payload.git.branch, commit_hash: payload.git.commit_hash } : undefined },
+    };
+  }
+  // How each turn ran: model, effort, approvals and sandbox.
+  if (entry.type === "turn_context") {
+    return {
+      timestamp: entry.timestamp,
+      type: entry.type,
+      payload: { turn_id: payload.turn_id, model: payload.model, effort: payload.effort ?? payload.reasoning_effort ?? null, summary: payload.summary, cwd: payload.cwd, approval_policy: payload.approval_policy, sandbox: payload.sandbox_policy?.type ?? payload.sandbox_policy?.mode ?? null },
+    };
+  }
+  if (entry.type === "event_msg" && payload.type === "token_count") {
+    const total = payload.info?.total_token_usage;
+    return total ? { timestamp: entry.timestamp, type: entry.type, payload: { type: "token_count", total } } : null;
+  }
+  if (entry.type === "compacted") return { timestamp: entry.timestamp, type: entry.type, payload: {} };
+  if (entry.type === "event_msg") {
+    const item = payload.item;
+    if (payload.type !== "item_completed" || item?.type !== "McpToolCall") return null;
+    return {
+      timestamp: entry.timestamp,
+      type: entry.type,
+      payload: { type: payload.type, item: { type: item.type, id: item.id, server: item.server, tool: item.tool, arguments: item.arguments, result: { content: slimBlocks(item.result?.content) } } },
+    };
+  }
+  if (entry.type !== "response_item" || !CODEX_ITEMS.has(payload.type)) return null;
+  if (payload.type === "message" && payload.role !== "user" && payload.role !== "assistant") return null;
+  if (payload.type === "reasoning") {
+    const summary = Array.isArray(payload.summary) ? payload.summary.filter((part: Loose) => part?.text) : [];
+    return summary.length ? { timestamp: entry.timestamp, type: entry.type, payload: { type: "reasoning", summary } } : null;
+  }
+  const slim = { ...payload };
+  if ("content" in slim) slim.content = slimBlocks(slim.content);
+  if ("output" in slim) slim.output = typeof slim.output === "string" ? cut(slim.output) : slimBlocks(slim.output);
+  delete slim.encrypted_content;
+  return { timestamp: entry.timestamp, type: entry.type, payload: slim };
+}
+
+/** One source line → the archived line, masked; null to leave it out. */
+export function captureLine(agent: "claude-code" | "codex", line: string): string | null {
+  let entry: Loose;
+  try {
+    entry = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  const kept = agent === "claude-code" ? captureClaudeEntry(entry) : captureCodexEntry(entry);
+  return kept ? maskSecrets(JSON.stringify(kept)) : null;
+}

@@ -1,6 +1,7 @@
 // Talking to the board's server, and keeping a board fresh while it is open.
 import { useCallback, useEffect, useState } from "react";
 import type { Board, Card, CardWithDecisions, Decision } from "../core/model.ts";
+import type { DecisionLink } from "../core/conversation.ts";
 
 export class ApiError extends Error {}
 
@@ -60,15 +61,16 @@ export function useBoard(boardId: string) {
 
 export function useCard(boardId: string, cardId: string) {
   const [card, setCard] = useState<CardWithDecisions | null>(null);
+  const [conversations, setConversations] = useState<Record<string, DecisionLink>>({});
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(() => {
-    api<{ card: CardWithDecisions }>(`/boards/${encodeURIComponent(boardId)}/cards/${encodeURIComponent(cardId)}`)
-      .then((next) => { setCard(next.card); setError(null); })
+    api<{ card: CardWithDecisions; conversations: Record<string, DecisionLink> }>(`/boards/${encodeURIComponent(boardId)}/cards/${encodeURIComponent(cardId)}`)
+      .then((next) => { setCard(next.card); setConversations(next.conversations); setError(null); })
       .catch((failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure)));
   }, [boardId, cardId]);
   useEffect(reload, [reload]);
   useServerChanges(reload);
-  return { card, error, reload };
+  return { card, conversations, error, reload };
 }
 
 export function boardPath(boardId: string) {

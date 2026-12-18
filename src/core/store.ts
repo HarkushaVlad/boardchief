@@ -152,6 +152,13 @@ export class Store {
     return { ...cardFromRow(row as Row), decisions: this.decisions(boardId, id) };
   }
 
+  /** A decision found by its id alone, with where it sits: ids are unique across boards. */
+  findDecision(decisionId: string): { boardId: string; cardId: string; decision: Decision } {
+    const row = this.db.prepare("SELECT board_id, card_id FROM decisions WHERE id = ?").get(decisionId) as { board_id: string; card_id: string } | undefined;
+    if (!row) throw new NotFoundError(`No decision ${decisionId}.`);
+    return { boardId: row.board_id, cardId: row.card_id, decision: this.decisions(row.board_id, row.card_id).find((entry) => entry.id === decisionId)! };
+  }
+
   decisions(boardId: string, cardId?: string): Decision[] {
     const rows = cardId
       ? this.db.prepare("SELECT * FROM decisions WHERE board_id = ? AND card_id = ? ORDER BY at, id").all(boardId, cardId)

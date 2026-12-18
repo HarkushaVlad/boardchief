@@ -2,7 +2,7 @@
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { openDb } from "../core/db.ts";
 import { Store } from "../core/store.ts";
@@ -24,7 +24,9 @@ const store = new Store(openDb(values.data));
 const access = accessConfigFromEnv();
 const local = ["127.0.0.1", "::1", "localhost"].includes(values.host);
 if (!local && !access) throw new Error(`Serving on ${values.host} needs Cloudflare Access: set BOARDCHIEF_ACCESS_TEAM and BOARDCHIEF_ACCESS_AUD.`);
-const app = createApp(store, access ? { verifyAccess: createAccessVerifier(access) } : {});
+// Agents' conversations are archived beside the database.
+const sessionsRoot = join(dirname(resolve(values.data)), "sessions");
+const app = createApp(store, { sessionsRoot, ...(access ? { verifyAccess: createAccessVerifier(access) } : {}) });
 
 const dist = resolve(import.meta.dirname, "../../dist");
 if (!values.dev) {

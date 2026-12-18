@@ -11,6 +11,8 @@ import { cx } from "@/utils/cx";
 import { RiAddLine, RiArrowLeftLine, RiCheckLine, RiCheckboxBlankCircleLine, RiCloseLine, RiDeleteBinLine, RiGitCommitLine, RiPencilLine, RiRobot2Line, RiUserLine } from "@remixicon/react";
 import { AlertDialog, ModalTrigger } from "@/components/base/modal/modal";
 import { Select, SelectItem } from "@/components/base/select/select";
+import type { DecisionLink } from "../core/conversation.ts";
+import { ConversationButton } from "./Conversation.tsx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 import { swipeviewPath } from "./review.ts";
 import { PageMessage, Panel, reportProblem, SectionLabel } from "./ui.tsx";
@@ -20,7 +22,7 @@ function formatDay(iso: string) {
 }
 
 export function CardPage({ boardId, cardId }: { boardId: string; cardId: string }) {
-  const { card, error, reload } = useCard(boardId, cardId);
+  const { card, conversations, error, reload } = useCard(boardId, cardId);
   const navigate = useNavigate();
   async function act(work: () => Promise<unknown>) {
     try {
@@ -62,7 +64,7 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
 
       <ReviewPanel card={card} deckPath={swipeviewPath(boardId)} onRespond={(verdict, draft) => act(() => send(cardApi(boardId, cardId, "/review/respond"), "POST", { verdict, answers: draft.answers, checks: draft.checks, comment: draft.comment.trim() || null }))} />
       <Brief card={card} onSave={patch} />
-      <Decisions card={card} onSave={(body) => act(() => send(cardApi(boardId, cardId, "/decisions"), "POST", body))} onWithdraw={(id) => act(() => send(cardApi(boardId, cardId, `/decisions/${id}`), "DELETE"))} />
+      <Decisions boardId={boardId} card={card} conversations={conversations} onSave={(body) => act(() => send(cardApi(boardId, cardId, "/decisions"), "POST", body))} onWithdraw={(id) => act(() => send(cardApi(boardId, cardId, `/decisions/${id}`), "DELETE"))} />
       <Details value={card.details} onSave={(details) => patch({ details })} />
       <p className="text-center text-caption-1-regular text-text-tertiary">Created {formatDay(card.createdAt)} · changed {formatDay(card.updatedAt)}{card.completedAt ? ` · done ${formatDay(card.completedAt)}` : ""}</p>
     </main>
@@ -159,7 +161,7 @@ function Empty({ children }: { children: string }) {
   return <p className="text-body-regular text-text-tertiary">{children}</p>;
 }
 
-function Decisions({ card, onSave, onWithdraw }: { card: CardWithDecisions; onSave: (body: Record<string, unknown>) => void; onWithdraw: (id: string) => void }) {
+function Decisions({ boardId, card, conversations, onSave, onWithdraw }: { boardId: string; card: CardWithDecisions; conversations: Record<string, DecisionLink>; onSave: (body: Record<string, unknown>) => void; onWithdraw: (id: string) => void }) {
   const [editing, setEditing] = useState<Decision | "new" | null>(null);
   return (
     <Panel
@@ -194,8 +196,11 @@ function Decisions({ card, onSave, onWithdraw }: { card: CardWithDecisions; onSa
               </p>
               <p className="mt-1 text-body-regular whitespace-pre-wrap text-text-primary">{decision.text}</p>
               {decision.rejected ? <p className="mt-1.5 rounded-lg bg-background-primary-default px-2.5 py-1.5 text-body-2-regular text-text-secondary"><b className="text-body-2-semibold text-text-primary">Set aside:</b> {decision.rejected}</p> : null}
-              {decision.commits.length ? (
-                <p className="mt-2 flex flex-wrap gap-1.5">{decision.commits.map((commit) => <Chip key={commit} variant="caption" color="soft" className="gap-1 font-mono"><RiGitCommitLine size={12} aria-hidden="true" />{commit.slice(0, 7)}</Chip>)}</p>
+              {decision.commits.length || conversations[decision.id] ? (
+                <p className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {conversations[decision.id] ? <ConversationButton link={conversations[decision.id]!} reference={`boardchief:${boardId}/${card.id}#${decision.id}`} /> : null}
+                  {[...new Set([...decision.commits, ...(conversations[decision.id]?.commits ?? [])])].map((commit) => <Chip key={commit} variant="caption" color="soft" className="gap-1 font-mono"><RiGitCommitLine size={12} aria-hidden="true" />{commit.slice(0, 7)}</Chip>)}
+                </p>
               ) : null}
             </div>
           </li>

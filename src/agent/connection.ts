@@ -1,0 +1,94 @@
+// How an agent's computer reaches the board: the server's address and Cloudflare Access token, and
+// which board a project belongs to. Shared by the MCP server and the conversation upload.
+//
+// Settings come from ~/.config/boardchief/agent.env (KEY=value lines), so the Access secret stays out
+// of Claude's and Codex's own config files:
+//   BOARDCHIEF_URL        where the board's server is (default http://127.0.0.1:4317)
+//   BOARDCHIEF_ACCESS_ID  with BOARDCHIEF_ACCESS_SECRET: a Cloudflare Access service token, when the
+//                         board sits behind Cloudflare Access
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+
+export const SETTINGS = join(homedir(), ".config", "boardchief", "agent.env");
+if (existsSync(SETTINGS)) process.loadEnvFile(SETTINGS);
+
+export const BASE = (process.env.BOARDCHIEF_URL ?? "http://127.0.0.1:4317").replace(/\/+$/u, "");
+
+
+
+
+export class BoardError extends Error {}
+
+function headers(): Record<string, string> {
+  const result: Record<string, string> = { "content-type": "application/json" };
+  const id = process.env.BOARDCHIEF_ACCESS_ID;
+  const secret = process.env.BOARDCHIEF_ACCESS_SECRET;
+  if (id || secret) {
+    if (!id || !secret) throw new BoardError("Set both BOARDCHIEF_ACCESS_ID and BOARDCHIEF_ACCESS_SECRET, or neither.");
+    result["cf-access-client-id"] = id;
+    result["cf-access-client-secret"] = secret;
+  }
+  return result;
+}
+
+export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${BASE}/api${path}`, { method, headers: headers(), ...(body === undefined ? {} : { body: JSON.stringify({ ...body as object, actor: "agent" }) }) });
+  } catch (failure) {
+    throw new BoardError(`The board's server at ${BASE} does not answer (${failure instanceof Error ? failure.message : String(failure)}).`);
+  }
+  if (response.status === 204) return undefined as T;
+  const text = await response.text();
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new BoardError(`The board's server at ${BASE} answered ${response.status} with something that is not the board's API${response.redirected || /<html/iu.test(text) ? " (a login page? check the Access token)" : ""}.`);
+  }
+  if (!response.ok) throw new BoardError((data as { error?: string }).error ?? `The board answered ${response.status}.`);
+  return data as T;
+}
+
+export const enc = encodeURIComponent;
+export const cardPath = (board: string, card: string, rest = "") => `/boards/${enc(board)}/cards/${enc(card)}${rest}`;
+
+
+/**
+ * The project a directory belongs to and its board: the nearest .boardchief/project.json in the
+ * directory itself, its git checkout's top, or the main checkout of a linked worktree. Null when the
+ * project uses no board.
+ */
+export function findProject(cwd: string): { dir: string; board: string } | null {
+  const read = (dir: string) => {
+    const file = join(dir, ".boardchief", "project.json");
+    if (!existsSync(file)) return null;
+    const board = (JSON.parse(readFileSync(file, "utf8")) as { board?: unknown }).board;
+    if (typeof board !== "string" || !board) throw new BoardError(`${file} names no board: add "board": "<board id>".`);
+    return { dir, board };
+  };
+  const git = (...args: string[]) => {
+    try {
+      return execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    } catch {
+      return null; // not a git checkout
+    }
+  };
+  const top = git("--show-toplevel");
+  const common = git("--git-common-dir");
+  for (const dir of [cwd, top, common ? dirname(common) : null]) {
+    const found = dir ? read(dir) : null;
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The board of the project in a directory; an error says how to give the project one. */
+export function boardOf(cwd: string): string {
+  const project = findProject(cwd);
+  if (!project) throw new BoardError(`No board for ${cwd}: pass board, or add .boardchief/project.json with {"board": "<board id>"} to the project.`);
+  return project.board;
+}
+

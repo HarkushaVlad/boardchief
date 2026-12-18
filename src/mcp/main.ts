@@ -1,123 +1,71 @@
-// BoardChief for agents: an MCP server on stdio that works with a board through its HTTP API.
-// Claude Code and Codex start it; it finds the board from the project the agent works in
-// (.boardchief/project.json) and acts as "agent".
-//
-// Settings come from ~/.config/boardchief/agent.env (KEY=value lines), so the Access secret stays out
-// of Claude's and Codex's own config files:
-//   BOARDCHIEF_URL        where the board's server is (default http://127.0.0.1:4317)
-//   BOARDCHIEF_ACCESS_ID  with BOARDCHIEF_ACCESS_SECRET: a Cloudflare Access service token, when the
-//                         board sits behind Cloudflare Access
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+// BoardChief for agents: an MCP server on stdio that works with a board through its HTTP API, as
+// "agent". Claude Code and Codex start it; it finds the board from the project the agent works in
+// (.boardchief/project.json) and reaches the server as src/agent/connection.ts says. While it runs it
+// also uploads the project's conversations, so recorded decisions link to where they were made.
+import { resolve } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { STATUS_LABELS, STATUSES, type Board, type BoardEvent, type Card, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
+import type { DecisionLink, SessionMeta } from "../core/sessions.ts";
+import { BASE, BoardError, boardOf, call, cardPath, enc, findProject } from "../agent/connection.ts";
+import { syncInBackground } from "../agent/sync.ts";
 
-const SETTINGS = join(homedir(), ".config", "boardchief", "agent.env");
-if (existsSync(SETTINGS)) process.loadEnvFile(SETTINGS);
+const INSTRUCTIONS = `BoardChief is the owner's planning board: every piece of work is a card. The board of the project you work in is found from its folder; pass board only for another one.
 
-const BASE = (process.env.BOARDCHIEF_URL ?? "http://127.0.0.1:4317").replace(/\/+$/u, "");
+Working a card:
+1. Read it first (boardchief_get_card). If the owner answered in its review, act on the answers.
+2. Starting: move it to In Progress (boardchief_move_card).
+3. While working: keep Status and Next step true (boardchief_update_card), and record each decision the moment it is made (boardchief_record_decision). That call marks the place in this conversation, so the card can open it later.
+4. Commits for a card end with the trailer "BoardChief-Card: <card id>"; that links them to the card's decisions.
+5. Done: hand it over with boardchief_ask_owner: what is new, steps the owner can try, questions where their decision is needed. The card goes to Review. Never move a card to Done: only the owner does, after reviewing. A card the owner sends back is in Todo with their answers in its review.
 
-const INSTRUCTIONS = `BoardChief is the owner's planning board. Every piece of work is a card; read the card before working on it and keep it true while you work.
-
-A card's layout, and what goes in each part:
-- Goal: what the card is for, 1–3 sentences. Set once; change it only when the owner changes the aim.
+A card's parts:
+- Goal: what the card is for, 1–3 sentences. Change it only when the owner changes the aim.
 - Done when: acceptance criteria, one checkable line each.
-- Status: where the work stands now, in a few sentences. Replace it, do not append a diary.
+- Status: where the work stands now, a few sentences. Replace it; it is not a diary.
 - Next step: the one next concrete action.
-- Decisions: record_decision the moment a choice is made: what was decided and why, what was set aside, who decided, the commits.
-- Details: anything longer (measurements, links, notes), Markdown.
+- Decisions: what was decided and why, what was set aside, who decided, the commits.
+- Details: anything longer, in Markdown: measurements, links, file paths. Link to files; do not paste them.
 
-Write like a careful engineer's notebook: facts, numbers, file paths, commits. No filler, no praise, no restating the title, no "I have successfully…". If a line would not help the owner decide or check something, leave it out.
+Write like a careful engineer's notebook: facts, numbers, paths, commits. No filler, no praise, no narration of your process, nothing the title or another part already says. If a line would not help the owner decide or check something, leave it out.
 
-Flow: Backlog → Todo (chosen next) → In Progress (move a card there when you start it) → Review → Done.
-When your work on a card is finished, call ask_owner on it: a short note with only what is new, the steps the owner should try, and questions with choices when something needs their decision. That puts the card in Review. Never mark a card done: only the owner does, after reviewing. Read the owner's answers in the card's review (get_card) before continuing; a card sent back is in Todo with their answers.
+New work goes to Backlog unless the owner chose it (Todo) or you start it now. Tags: "owner" when the owner must act, "agent" when an agent can do it.
 
-Tags: "owner" when the owner must act, "agent" when an agent can do it. Refer to a card as “<title>” · boardchief:<board>/<card>.`;
-
-// ---------- the board's API ----------
-
-class BoardError extends Error {}
-
-function headers(): Record<string, string> {
-  const result: Record<string, string> = { "content-type": "application/json" };
-  const id = process.env.BOARDCHIEF_ACCESS_ID;
-  const secret = process.env.BOARDCHIEF_ACCESS_SECRET;
-  if (id || secret) {
-    if (!id || !secret) throw new BoardError("Set both BOARDCHIEF_ACCESS_ID and BOARDCHIEF_ACCESS_SECRET, or neither.");
-    result["cf-access-client-id"] = id;
-    result["cf-access-client-secret"] = secret;
-  }
-  return result;
-}
-
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(`${BASE}/api${path}`, { method, headers: headers(), ...(body === undefined ? {} : { body: JSON.stringify({ ...body as object, actor: "agent" }) }) });
-  } catch (failure) {
-    throw new BoardError(`The board's server at ${BASE} does not answer (${failure instanceof Error ? failure.message : String(failure)}).`);
-  }
-  if (response.status === 204) return undefined as T;
-  const text = await response.text();
-  let data: unknown;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    throw new BoardError(`The board's server at ${BASE} answered ${response.status} with something that is not the board's API${response.redirected || /<html/iu.test(text) ? " (a login page? check the Access token)" : ""}.`);
-  }
-  if (!response.ok) throw new BoardError((data as { error?: string }).error ?? `The board answered ${response.status}.`);
-  return data as T;
-}
-
-const enc = encodeURIComponent;
-const cardPath = (board: string, card: string, rest = "") => `/boards/${enc(board)}/cards/${enc(card)}${rest}`;
+References: a card is “<title>” · boardchief:<board>/<card>; a decision is boardchief:<board>/<card>#<decision>. Resolve a card reference with boardchief_get_card and a decision reference with boardchief_read_decision; trust the ids over a quoted title. When you change the board for the owner, end your reply with the card's or board's link from the tool result.`;
 
 // ---------- which board ----------
 
-/** The board named in the project's .boardchief/project.json; a git worktree uses its main checkout's. */
-function boardOf(cwd: string): string {
-  const read = (dir: string) => {
-    const file = join(dir, ".boardchief", "project.json");
-    if (!existsSync(file)) return null;
-    const board = (JSON.parse(readFileSync(file, "utf8")) as { board?: unknown }).board;
-    if (typeof board !== "string" || !board) throw new BoardError(`${file} names no board: add "board": "<board id>".`);
-    return board;
-  };
-  const here = read(cwd);
-  if (here) return here;
-  let main: string | null = null;
-  try {
-    main = dirname(execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" }).trim());
-  } catch {
-    // not a git checkout
-  }
-  const there = main ? read(main) : null;
-  if (there) return there;
-  throw new BoardError(`No board for ${cwd}: pass board, or add .boardchief/project.json with {"board": "<board id>"} to the project.`);
-}
-
 const where = {
-  board: z.string().optional().describe("Board id. Leave it out to use the board of the project in cwd."),
-  cwd: z.string().optional().describe("The project's absolute path, to find its board. Defaults to the directory the agent runs in."),
+  board: z.string().optional().describe("Board id. Leave it out for the board of the project in cwd."),
+  cwd: z.string().optional().describe("Absolute path of the project, when it is not the folder the agent runs in."),
 };
 
 function pickBoard(input: { board?: string | undefined; cwd?: string | undefined }) {
   return input.board ?? boardOf(resolve(input.cwd ?? process.cwd()));
 }
 
+/** A card id, or a boardchief:<board>/<card>[#decision] reference, as board and card. */
+function cardRef(input: { board?: string | undefined; cwd?: string | undefined; cardId: string }) {
+  const ref = /^boardchief:([^/\s]+)\/([^#\s]+)/u.exec(input.cardId.trim());
+  return ref ? { board: ref[1]!, cardId: ref[2]! } : { board: pickBoard(input), cardId: input.cardId.trim() };
+}
+
 // ---------- how things read ----------
 
 const boardUrl = (board: string) => `${BASE}/b/${enc(board)}`;
 const cardUrl = (board: string, card: string) => `${BASE}/b/${enc(board)}/c/${enc(card)}`;
+const reference = (board: string, card: Card) => `“${card.title}” · boardchief:${board}/${card.id}`;
+
+function oneLine(text: string, max: number) {
+  const line = text.replace(/\s+/gu, " ").trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
 
 function tile(card: Card): string {
   const flags = [
     card.isGroup ? "group" : null,
-    card.review?.waitingOn === "owner" ? "waiting on the owner" : card.review?.waitingOn === "agent" ? "owner answered: read the review" : null,
+    card.review?.waitingOn === "owner" ? "waiting on the owner" : card.review?.waitingOn === "agent" ? "the owner answered: read its review" : null,
     card.blockedBy ? `blocked by ${card.blockedBy}` : null,
     card.tags.length ? card.tags.join(", ") : null,
   ].filter(Boolean);
@@ -125,30 +73,30 @@ function tile(card: Card): string {
   return `- ${card.id} · ${card.title}${flags.length ? ` [${flags.join("; ")}]` : ""}${card.groupId ? ` (in ${card.groupId})` : ""}${next}`;
 }
 
-function oneLine(text: string, max: number) {
-  const line = text.replace(/\s+/gu, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+function decisionLine(decision: Decision, link: DecisionLink | undefined) {
+  return [
+    `- ${decision.id} (${decision.by}, ${decision.at.slice(0, 10)}): ${decision.text}`,
+    decision.rejected ? `  set aside: ${decision.rejected}` : null,
+    decision.commits.length || link?.commits.length ? `  commits: ${[...new Set([...decision.commits, ...(link?.commits ?? [])])].join(", ")}` : null,
+    link ? `  conversation: ${link.agent}${link.model ? `, ${link.model}` : ""} (boardchief_read_decision)` : null,
+  ].filter(Boolean).join("\n");
 }
 
-function decisionLine(decision: Decision) {
-  return `- ${decision.id} (${decision.by}, ${decision.at.slice(0, 10)}): ${decision.text}${decision.rejected ? `\n  set aside: ${decision.rejected}` : ""}${decision.commits.length ? `\n  commits: ${decision.commits.join(", ")}` : ""}`;
-}
-
-function fullCard(board: string, card: CardWithDecisions): string {
+function fullCard(board: string, card: CardWithDecisions, links: Record<string, DecisionLink>): string {
   const parts = [
     `# ${card.title}`,
-    `id: ${card.id} · ${STATUS_LABELS[card.status]}${card.groupId ? ` · in group ${card.groupId}` : ""}${card.isGroup ? " · group" : ""}${card.tags.length ? ` · tags: ${card.tags.join(", ")}` : ""}${card.blockedBy ? ` · blocked by ${card.blockedBy}` : ""}`,
+    `boardchief:${board}/${card.id} · ${STATUS_LABELS[card.status]}${card.groupId ? ` · in group ${card.groupId}` : ""}${card.isGroup ? " · group" : ""}${card.tags.length ? ` · tags: ${card.tags.join(", ")}` : ""}${card.blockedBy ? ` · blocked by ${card.blockedBy}` : ""}`,
     `link: ${cardUrl(board, card.id)}`,
     `## Goal\n${card.goal ?? "(not set)"}`,
     `## Done when\n${card.doneWhen.length ? card.doneWhen.map((line) => `- ${line}`).join("\n") : "(not set)"}`,
     `## Status\n${card.statusNote ?? "(not set)"}`,
     `## Next step\n${card.nextStep ?? "(not set)"}`,
-    `## Decisions\n${card.decisions.length ? card.decisions.map(decisionLine).join("\n") : "(none)"}`,
+    `## Decisions\n${card.decisions.length ? card.decisions.map((decision) => decisionLine(decision, links[decision.id])).join("\n") : "(none)"}`,
   ];
   if (card.details.trim()) parts.push(`## Details\n${card.details.trim()}`);
   const review = card.review;
   if (review && (review.thread.length || review.questions.length || review.checks.length)) {
-    const lines = [`## Review (${review.waitingOn ? `waiting on the ${review.waitingOn}` : "closed"})`];
+    const lines = [`## Review (${review.waitingOn === "owner" ? "waiting on the owner" : review.waitingOn === "agent" ? "the owner answered: your turn" : "closed"})`];
     for (const question of review.questions) lines.push(`- question ${question.id}: ${question.prompt}${question.options ? ` [${question.options.join(" / ")}]` : ""} → ${question.answer ?? "(not answered)"}`);
     for (const check of review.checks) lines.push(`- step ${check.id}: ${check.text} → ${check.done ? "works" : check.problem ? `problem: ${check.problem}` : "(not checked)"}`);
     const recent = review.thread.slice(-6);
@@ -161,10 +109,10 @@ function fullCard(board: string, card: CardWithDecisions): string {
 
 // ---------- tools ----------
 
-const server = new McpServer({ name: "boardchief", version: "0.1.0" }, { instructions: INSTRUCTIONS });
+const server = new McpServer({ name: "boardchief", version: "0.2.0" }, { instructions: INSTRUCTIONS });
 
-function tool<Shape extends z.ZodRawShape>(name: string, description: string, shape: Shape, run: (input: z.infer<z.ZodObject<Shape>>) => Promise<string>) {
-  server.registerTool(name, { description, inputSchema: shape }, (async (input: z.infer<z.ZodObject<Shape>>) => {
+function tool<Shape extends z.ZodRawShape>(name: string, description: string, shape: Shape, annotations: { readOnlyHint?: boolean; destructiveHint?: boolean }, run: (input: z.infer<z.ZodObject<Shape>>) => Promise<string>) {
+  server.registerTool(name, { description, inputSchema: shape, annotations }, (async (input: z.infer<z.ZodObject<Shape>>) => {
     try {
       return { content: [{ type: "text" as const, text: await run(input) }] };
     } catch (failure) {
@@ -173,29 +121,35 @@ function tool<Shape extends z.ZodRawShape>(name: string, description: string, sh
   }) as never);
 }
 
+const read = { readOnlyHint: true };
+const write = { readOnlyHint: false, destructiveHint: false };
+
 const statusSchema = z.enum(STATUSES as unknown as [Status, ...Status[]]);
+const cardIdSchema = z.string().describe("The card's id, or a boardchief:<board>/<card> reference.");
 const layout = {
   goal: z.string().nullable().optional().describe("What the card is for, 1–3 sentences."),
   doneWhen: z.array(z.string()).optional().describe("Acceptance criteria, one checkable line each. Replaces the list."),
-  statusNote: z.string().nullable().optional().describe("Where the work stands now. Replaces the old status."),
+  statusNote: z.string().nullable().optional().describe("Status: where the work stands now, a few sentences. Replaces the old one."),
   nextStep: z.string().nullable().optional().describe("The one next concrete action."),
-  details: z.string().optional().describe("Longer notes in Markdown. Replaces the old details."),
+  details: z.string().optional().describe("Longer notes in Markdown (measurements, links, file paths). Replaces the old details."),
   tags: z.array(z.string()).optional().describe('Replaces the tags. "owner" when the owner must act, "agent" when an agent can.'),
 };
+const strip = <T extends { board?: unknown; cwd?: unknown; cardId?: unknown }>({ board: _board, cwd: _cwd, cardId: _card, ...rest }: T) => rest;
 
-tool("boardchief_list_boards", "List the boards on the server.", {}, async () => {
+tool("boardchief_list_boards", "List the boards on the server, with their links.", {}, read, async () => {
   const { boards } = await call<{ boards: Board[] }>("GET", "/boards");
   return boards.length ? boards.map((board) => `- ${board.id} · ${board.title} · ${boardUrl(board.id)}`).join("\n") : "No boards yet.";
 });
 
 tool(
   "boardchief_get_board",
-  "The board at a glance: its cards by column in the owner's order, with next steps and flags. Done and Archived are counted unless asked for. Filter with query (words in title, goal, status, next step or tags) or status.",
+  "The board at a glance, with its link: cards by column in the owner's order, with next steps and flags (waiting on the owner, the owner answered, blocked). Done and Archived are only counted unless asked for. Narrow it with query (words that must all appear in a card's title, goal, status, next step or tags) or status.",
   {
     ...where,
     query: z.string().optional().describe("Only cards whose text contains all these words."),
     status: z.array(statusSchema).optional().describe("Only these columns."),
   },
+  read,
   async (input) => {
     const board = pickBoard(input);
     const data = await call<{ board: Board; cards: Card[] }>("GET", `/boards/${enc(board)}`);
@@ -218,116 +172,168 @@ tool(
   },
 );
 
-tool("boardchief_get_card", "One card in full: its layout, decisions, details and review (the owner's answers).", { ...where, cardId: z.string() }, async (input) => {
-  const board = pickBoard(input);
-  const { card } = await call<{ card: CardWithDecisions }>("GET", cardPath(board, input.cardId));
-  return fullCard(board, card);
-});
+tool(
+  "boardchief_get_card",
+  "One card in full: Goal, Done when, Status, Next step, Decisions (and which have a conversation to read), Details, and its review: the owner's answers, checked steps and the thread.",
+  { ...where, cardId: cardIdSchema },
+  read,
+  async (input) => {
+    const { board, cardId } = cardRef(input);
+    const { card, conversations } = await call<{ card: CardWithDecisions; conversations: Record<string, DecisionLink> }>("GET", cardPath(board, cardId));
+    return fullCard(board, card, conversations);
+  },
+);
 
 tool(
   "boardchief_create_card",
-  "Create a card. New work goes to Backlog unless the owner chose it (Todo) or you start it now (In Progress). Fill Goal and Done when; a group holds related cards (isGroup), and a card joins one with groupId.",
+  "Create a card. It goes to Backlog unless the owner chose it (Todo) or you start it now (In Progress); never Done. Fill Goal and Done when. Related cards can share a group: create the group with isGroup, then the cards with its id as groupId.",
   {
     ...where,
     title: z.string().describe("Short and specific: what will be true when it is done."),
-    status: statusSchema.optional().describe("Column; Backlog by default. Never Done."),
+    status: statusSchema.optional().describe("Column; Backlog by default."),
     position: z.enum(["top", "bottom"]).optional().describe("Where in the column; top by default."),
-    groupId: z.string().nullable().optional(),
-    isGroup: z.boolean().optional(),
+    groupId: z.string().nullable().optional().describe("The group card it belongs to."),
+    isGroup: z.boolean().optional().describe("This card is a group that holds others."),
     ...layout,
   },
+  write,
   async (input) => {
     const board = pickBoard(input);
-    if (input.status === "done") throw new BoardError("Only the owner marks cards done; create it in another column.");
-    const { board: _board, cwd: _cwd, ...body } = input;
-    const { card } = await call<{ card: Card }>("POST", `/boards/${enc(board)}/cards`, body);
-    return `Created “${card.title}” · boardchief:${board}/${card.id} in ${STATUS_LABELS[card.status]}.\n${cardUrl(board, card.id)}`;
+    if (input.status === "done") throw new BoardError("Only the owner marks cards done: create it in another column.");
+    const { card } = await call<{ card: Card }>("POST", `/boards/${enc(board)}/cards`, strip(input));
+    return `Created ${reference(board, card)} in ${STATUS_LABELS[card.status]}.\n${cardUrl(board, card.id)}`;
   },
 );
 
 tool(
   "boardchief_update_card",
-  "Change a card's title or layout. Only the fields you send change; each one replaces the old value.",
+  "Change a card's title, parts, tags, group or what blocks it. Only the fields you send change, and each replaces the old value. Columns change with boardchief_move_card, decisions with boardchief_record_decision.",
   {
     ...where,
-    cardId: z.string(),
+    cardId: cardIdSchema,
     title: z.string().optional(),
-    blockedBy: z.string().nullable().optional().describe("The card id this one waits for, or null."),
-    groupId: z.string().nullable().optional(),
+    blockedBy: z.string().nullable().optional().describe("The id of the card this one waits for, or null."),
+    groupId: z.string().nullable().optional().describe("The group card it belongs to, or null for none."),
     ...layout,
   },
+  write,
   async (input) => {
-    const board = pickBoard(input);
-    const { board: _board, cwd: _cwd, cardId, ...body } = input;
-    const { card } = await call<{ card: Card }>("PATCH", cardPath(board, cardId), body);
-    return `Updated “${card.title}” · boardchief:${board}/${card.id}.`;
+    const { board, cardId } = cardRef(input);
+    const { card } = await call<{ card: Card }>("PATCH", cardPath(board, cardId), strip(input));
+    return `Updated ${reference(board, card)}.`;
   },
 );
 
 tool(
   "boardchief_move_card",
-  "Move a card to a column, at the top or after another card. Move a card to In Progress when you start it. To finish, use ask_owner instead: only the owner marks a card done.",
+  "Move a card to a column, at its top or bottom or right after another card. Move a card to In Progress when you start it. Finished work goes through boardchief_ask_owner instead; only the owner moves a card to Done.",
   {
     ...where,
-    cardId: z.string(),
-    status: statusSchema,
-    afterId: z.string().nullable().optional().describe("Put it right after this card (null: first)."),
-    position: z.enum(["top", "bottom"]).optional(),
+    cardId: cardIdSchema,
+    status: statusSchema.describe("The column."),
+    afterId: z.string().nullable().optional().describe("Put it right after this card in the column; null for first."),
+    position: z.enum(["top", "bottom"]).optional().describe("Top or bottom of the column, when afterId is not given."),
   },
+  write,
   async (input) => {
-    const board = pickBoard(input);
-    const { board: _board, cwd: _cwd, cardId, ...body } = input;
-    const { card } = await call<{ card: Card }>("POST", cardPath(board, cardId, "/move"), body);
-    return `“${card.title}” is in ${STATUS_LABELS[card.status]}.`;
+    const { board, cardId } = cardRef(input);
+    const { card } = await call<{ card: Card }>("POST", cardPath(board, cardId, "/move"), strip(input));
+    return `${reference(board, card)} is in ${STATUS_LABELS[card.status]}.`;
   },
 );
 
 tool(
   "boardchief_record_decision",
-  "Record a decision on a card the moment it is made: what was decided and why, in one or two sentences; what was set aside and why; who decided; the commits that carry it out. Pass decisionId to amend one (for example to add commits).",
+  "Add a decision to a card the moment it is made: the owner chose an option or agreed to an approach, a cause was found, an option was dropped. Call it then, not at the end of the work: the call marks this place in the conversation, and the card links the decision to it. Pass decisionId only to amend one, for example to add the commits that carried it out.",
   {
     ...where,
-    cardId: z.string(),
-    text: z.string().optional().describe("What was decided, and why."),
-    rejected: z.string().nullable().optional().describe("What was set aside, and why."),
-    by: z.enum(["owner", "agent"]).optional().describe("Who decided. The owner when they chose it, even if you proposed it."),
-    commits: z.array(z.string()).optional().describe("Commit hashes."),
+    cardId: cardIdSchema,
+    text: z.string().optional().describe("What was decided and why, in 1–3 plain sentences a newcomer understands without the conversation. Required for a new decision."),
+    rejected: z.string().nullable().optional().describe("What was set aside and why, in one sentence. Leave it out when nothing was."),
+    by: z.enum(["owner", "agent"]).optional().describe('"owner" when the owner decided or agreed, even to your proposal; "agent" when you decided on your own.'),
+    commits: z.array(z.string()).optional().describe("Hashes of the commits that carry it out."),
     decisionId: z.string().optional().describe("Amend this decision instead of adding one."),
   },
+  write,
   async (input) => {
-    const board = pickBoard(input);
-    const { board: _board, cwd: _cwd, cardId, ...body } = input;
-    const { decision } = await call<{ decision: Decision }>("POST", cardPath(board, cardId, "/decisions"), body);
-    return `Recorded ${decision.id} on boardchief:${board}/${cardId}.`;
+    const { board, cardId } = cardRef(input);
+    if (!input.decisionId && !input.text?.trim()) throw new BoardError("Say what was decided: text.");
+    const { decision } = await call<{ decision: Decision }>("POST", cardPath(board, cardId, "/decisions"), strip(input));
+    syncSoon();
+    return `${input.decisionId ? "Amended" : "Recorded"} ${decision.id} · boardchief:${board}/${cardId}#${decision.id}.`;
+  },
+);
+
+tool(
+  "boardchief_read_decision",
+  "Read one decision and the part of the conversation where it was made: from the previous decision in that conversation (or `before` messages back) to a few messages after. Use it for a boardchief:<board>/<card>#<decision> reference, or to learn why a card's decision was made.",
+  {
+    decisionId: z.string().describe("The decision's id (d-…), or a boardchief:<board>/<card>#<decision> reference."),
+    before: z.number().int().min(1).max(400).optional().describe("Messages before the decision at most; 40 by default."),
+    after: z.number().int().min(0).max(100).optional().describe("Messages after it; 6 by default."),
+    thinking: z.boolean().optional().describe("Include the agent's thinking; off by default."),
+  },
+  read,
+  async (input) => {
+    const id = /#?(d-[0-9a-f]{6})\b/u.exec(input.decisionId)?.[1];
+    if (!id) throw new BoardError(`Not a decision id: ${input.decisionId}.`);
+    const query = new URLSearchParams(Object.entries({ before: input.before, after: input.after, thinking: input.thinking }).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]));
+    const found = await call<{ boardId: string; cardId: string; decision: Decision; link: DecisionLink | null; meta: SessionMeta | null; excerpt: { from: number; to: number; text: string } | null }>("GET", `/decisions/${enc(id)}/conversation?${query}`);
+    const head = [`# ${found.decision.id} on boardchief:${found.boardId}/${found.cardId}`, decisionLine(found.decision, found.link ?? undefined), `card: ${cardUrl(found.boardId, found.cardId)}`];
+    if (!found.link || !found.excerpt) return [...head, "\nIts conversation is not on the board: it was recorded outside an uploaded session, or the upload has not arrived yet."].join("\n");
+    const meta = found.meta;
+    const ran = [found.link.agent, found.link.model, found.link.effort ? `effort ${found.link.effort}` : null, meta?.gitBranch ? `branch ${meta.gitBranch}` : null].filter(Boolean).join(", ");
+    return [...head, `\n## Conversation “${meta?.title ?? found.link.sessionId}” (${ran}), messages ${found.excerpt.from}–${found.excerpt.to - 1}\n`, found.excerpt.text].join("\n");
   },
 );
 
 tool(
   "boardchief_ask_owner",
-  "Hand work to the owner: the card goes to Review, waiting on them, and shows up in their Swipeview. Write a short note with only what is new since they last looked, steps they can try (each one checkable), and questions when something needs their decision (choice with 2–8 options, yes-no, or text). Questions or steps start a new round; a note alone replies within the current one.",
+  "Hand work to the owner: the card goes to Review, waiting on them, and shows up in their Swipeview. Send a short note with only what is new since they last looked, steps they can try to see it works (one action each), and questions when something needs their decision: choice (2–8 options), yes-no, or text. Questions or steps start a new round; a note alone replies within the current one.",
   {
     ...where,
-    cardId: z.string(),
-    note: z.string().optional().describe("What is new: what you did and what you are unsure about. A few lines."),
+    cardId: cardIdSchema,
+    note: z.string().optional().describe("One to three sentences: what you did and what you are unsure about. Leave out what the steps, questions or Status already say."),
     questions: z.array(z.object({
-      prompt: z.string(),
+      prompt: z.string().describe("The question, answerable without reading code."),
       kind: z.enum(["choice", "yes-no", "text"]),
       options: z.array(z.string()).optional().describe("For choice: 2–8 options."),
-    })).optional(),
-    checks: z.array(z.string()).optional().describe("Steps for the owner to try, one each."),
+    })).optional().describe("What the owner decides."),
+    checks: z.array(z.string()).optional().describe("Steps the owner tries, one action each."),
   },
+  write,
   async (input) => {
-    const board = pickBoard(input);
-    const { board: _board, cwd: _cwd, cardId, ...body } = input;
-    const { card } = await call<{ card: Card }>("POST", cardPath(board, cardId, "/review/ask"), body);
-    return `“${card.title}” is in Review, waiting on the owner. They answer in Swipeview: ${BASE}/b/${enc(board)}/swipeview`;
+    const { board, cardId } = cardRef(input);
+    const { card } = await call<{ card: Card }>("POST", cardPath(board, cardId, "/review/ask"), strip(input));
+    return `${reference(board, card)} is in Review, waiting on the owner. They answer on the card or in Swipeview: ${BASE}/b/${enc(board)}/swipeview`;
   },
 );
 
-tool("boardchief_history", "What happened on the board lately, newest first.", { ...where, limit: z.number().int().min(1).max(200).optional() }, async (input) => {
-  const board = pickBoard(input);
-  const { events } = await call<{ events: BoardEvent[] }>("GET", `/boards/${enc(board)}/events?limit=${input.limit ?? 30}`);
-  return events.length ? events.map((event) => `- ${event.at.slice(0, 16).replace("T", " ")} ${event.actor}: ${event.summary}`).join("\n") : "Nothing yet.";
-});
+tool(
+  "boardchief_history",
+  "What happened on the board lately, newest first: what changed, when, and whether the owner or an agent did it.",
+  { ...where, limit: z.number().int().min(1).max(200).optional().describe("How many entries; 30 by default.") },
+  read,
+  async (input) => {
+    const board = pickBoard(input);
+    const { events } = await call<{ events: BoardEvent[] }>("GET", `/boards/${enc(board)}/events?limit=${input.limit ?? 30}`);
+    return events.length ? events.map((event) => `- ${event.at.slice(0, 16).replace("T", " ")} ${event.actor}: ${event.summary}`).join("\n") : "Nothing yet.";
+  },
+);
+
+// ---------- conversations ----------
+
+// Codex has no hooks, so the MCP server uploads the project's conversations while it runs: at start,
+// a little after each decision (once the call is in the transcript), and every few minutes.
+const project = findProject(process.cwd());
+let pending: NodeJS.Timeout | null = null;
+function syncSoon() {
+  if (!project || pending) return;
+  pending = setTimeout(() => { pending = null; syncInBackground(project.dir); }, 15_000);
+}
+if (project && process.env.BOARDCHIEF_NO_SYNC !== "1") {
+  syncInBackground(project.dir);
+  setInterval(() => syncInBackground(project.dir), 5 * 60_000).unref();
+}
 
 await server.connect(new StdioServerTransport());

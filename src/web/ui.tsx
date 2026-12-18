@@ -1,7 +1,9 @@
-// BoardUI's buttons wired to the router, so in-app links keep client-side navigation.
-import type { ComponentProps } from "react";
+// Small pieces the pages share, built from BoardUI parts and tokens.
+import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { useHref, useLinkClickHandler } from "react-router";
 import { ButtonLink } from "@/components/base/buttons/button";
+import { toast } from "@/components/base/toast/toast";
+import { cx } from "@/utils/cx";
 
 type ButtonLinkProps = ComponentProps<typeof ButtonLink>;
 
@@ -10,4 +12,64 @@ export function RouteButton({ to, ...props }: Omit<ButtonLinkProps, "href" | "on
   const href = useHref(to);
   const onClick = useLinkClickHandler(to);
   return <ButtonLink {...(props as ButtonLinkProps)} href={href} onClick={onClick} />;
+}
+
+/** A whole-page state: loading, not found, an error. */
+export function PageMessage({ children, back }: { children: ReactNode; back?: { to: string; label: string } }) {
+  return (
+    <main className="grid h-dvh place-content-center justify-items-center gap-3 p-6 text-center text-body-regular text-text-secondary">
+      <p>{children}</p>
+      {back ? <RouteButton variant="secondary" size="small" to={back.to}>{back.label}</RouteButton> : null}
+    </main>
+  );
+}
+
+/** A titled panel on the card page. */
+export function Panel({ title, action, className, children }: { title: ReactNode; action?: ReactNode; className?: string; children: ReactNode }) {
+  return (
+    <section className={cx("rounded-3xl border border-border-button-default bg-background-secondary-default p-4 sm:p-5", className)}>
+      <header className="mb-3 flex min-h-8 items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 text-body-semibold text-text-secondary">{title}</h2>
+        {action}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** The small upper-case label above a block of a panel. */
+export function SectionLabel({ children, className }: { children: ReactNode; className?: string }) {
+  return <h3 className={cx("text-caption-1-semibold uppercase text-text-tertiary", className)}>{children}</h3>;
+}
+
+/** A failed request, shown as an error toast. */
+export function reportProblem(failure: unknown, title = "That did not work") {
+  toast.error(title, { description: failure instanceof Error ? failure.message : String(failure) });
+}
+
+export const linkClassName = "rounded-sm text-text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring";
+
+const TYPING = "input, textarea, select, [contenteditable], [role=listbox], [role=menu], [role=dialog], [role=alertdialog]";
+
+/**
+ * Page-wide single-key shortcuts. They listen in the capture phase, so a focused control (the sort
+ * picker's type-to-select, say) cannot swallow them; typing in a field or using an open menu or
+ * dialog is left alone. The handler returns true when it used the key.
+ */
+export function useShortcuts(handler: (event: KeyboardEvent) => boolean | void) {
+  const latest = useRef(handler);
+  latest.current = handler;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if ((event.target as HTMLElement | null)?.closest?.(TYPING)) return;
+      if (document.querySelector("[role=dialog], [role=alertdialog]")) return;
+      if (latest.current(event) === true) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 }

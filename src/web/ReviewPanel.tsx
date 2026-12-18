@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
+import { Chip } from "@/components/base/badges/chip";
+import { Textarea } from "@/components/base/textarea/textarea";
+import { cx } from "@/utils/cx";
 import { RiCheckLine, RiCloseLine, RiRobot2Line, RiStackLine, RiUserLine } from "@remixicon/react";
-import { RouteButton } from "./ui.tsx";
+import { Panel, RouteButton, SectionLabel } from "./ui.tsx";
 import type { Card, ReviewTurn } from "../core/model.ts";
 import { SWIPEVIEW, draftSaysSomething, emptyDraft, waitsOnOwner, type ReviewDraft } from "./review.ts";
 
@@ -49,36 +52,41 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
   }
 
   return (
-    <section className={`panel review-panel ${mine ? "is-mine" : ""}`}>
-      <header className="panel-header">
-        <h2>Review {mine ? <span className="badge is-turn">Your turn</span> : review.waitingOn === "agent" ? <span className="badge">Waiting on the agent</span> : null}</h2>
-        {mine ? <RouteButton variant="secondary" size="small" leadingIcon={RiStackLine} to={deckPath}>{SWIPEVIEW}</RouteButton> : null}
-      </header>
+    <Panel
+      className={mine ? "border-status-yellow-text/40" : undefined}
+      title={<>Review {mine ? <Chip variant="caption" color="yellow">Your turn</Chip> : review.waitingOn === "agent" ? <Chip variant="caption" color="neutral">Waiting on the agent</Chip> : null}</>}
+      action={mine ? <RouteButton variant="secondary" size="small" leadingIcon={RiStackLine} to={deckPath}>{SWIPEVIEW}</RouteButton> : null}
+    >
       {turns.length ? (
-        <ol className="review-thread">
-          {earlier > 0 ? <li><LinkButton variant="secondary" size="small" onClick={() => setShowEarlier((value) => !value)}>{showEarlier ? "Hide earlier turns" : `${earlier} earlier ${earlier === 1 ? "turn" : "turns"}`}</LinkButton></li> : null}
+        <ol className="mb-4 grid gap-2.5">
+          {earlier > 0 ? <li><LinkButton variant="secondary" size="small" className="px-2" onClick={() => setShowEarlier((value) => !value)}>{showEarlier ? "Hide earlier turns" : `${earlier} earlier ${earlier === 1 ? "turn" : "turns"}`}</LinkButton></li> : null}
           {turns.map((turn, index) => (
-            <li key={`${turn.at}-${index}`} className={`review-turn by-${turn.by}`}>
-              <span className="review-turn-who">{turn.by === "agent" ? <RiRobot2Line size={13} aria-hidden="true" /> : <RiUserLine size={13} aria-hidden="true" />}{turn.by === "agent" ? "Agent" : "You"}{TURN_LABELS[turn.kind] ? <em>{TURN_LABELS[turn.kind]}</em> : null}<time>{time(turn.at)}</time></span>
-              {turn.text ? <p>{turn.text}</p> : null}
+            <li key={`${turn.at}-${index}`} className={cx("rounded-2lg px-3 py-2.5", turn.by === "owner" ? "bg-accent-500/10" : "bg-background-primary-default")}>
+              <span className="flex items-center gap-1.5 text-caption-1-regular text-text-secondary">
+                {turn.by === "agent" ? <RiRobot2Line size={13} aria-hidden="true" /> : <RiUserLine size={13} aria-hidden="true" />}
+                {turn.by === "agent" ? "Agent" : "You"}
+                {TURN_LABELS[turn.kind] ? <span className="text-caption-1-medium text-text-primary">{TURN_LABELS[turn.kind]}</span> : null}
+                <time className="ms-auto text-text-tertiary">{time(turn.at)}</time>
+              </span>
+              {turn.text ? <p className="mt-1.5 text-body-regular whitespace-pre-wrap text-text-primary">{turn.text}</p> : null}
             </li>
           ))}
         </ol>
       ) : null}
 
       {review.questions.length ? (
-        <div className="review-block">
-          <h3>Questions</h3>
+        <div className="mt-4 grid gap-3">
+          <SectionLabel>Questions</SectionLabel>
           {review.questions.map((question) => {
             const value = draft.answers[question.id] ?? question.answer ?? "";
             const set = (answer: string) => setDraft({ ...draft, answers: { ...draft.answers, [question.id]: answer } });
             const options = question.kind === "yes-no" ? ["yes", "no"] : question.options ?? [];
             return (
-              <fieldset key={question.id} className="review-question" disabled={!mine}>
-                <legend>{question.prompt}</legend>
+              <fieldset key={question.id} className="grid gap-2" disabled={!mine}>
+                <legend className="mb-2 text-body-medium text-text-primary">{question.prompt}</legend>
                 {question.kind === "text"
-                  ? <textarea rows={2} value={value} placeholder="Your answer" onChange={(event) => set(event.target.value)} />
-                  : <div className="chips">{options.map((option) => <button type="button" key={option} className={`chip ${value === option ? "is-on" : ""}`} aria-pressed={value === option} onClick={() => set(option)}>{option}</button>)}</div>}
+                  ? <Textarea aria-label={question.prompt} rows={2} autoResize isDisabled={!mine} value={value} placeholder="Your answer" onChange={set} />
+                  : <div className="flex flex-wrap gap-1.5">{options.map((option) => <Button key={option} size="small" variant={value === option ? "primary" : "secondary"} aria-pressed={value === option} disabled={!mine} onClick={() => set(option)}>{option}</Button>)}</div>}
               </fieldset>
             );
           })}
@@ -86,26 +94,26 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
       ) : null}
 
       {review.checks.length ? (
-        <div className="review-block">
-          <h3>Steps to check</h3>
-          <ul className="review-checks">
+        <div className="mt-4 grid gap-3">
+          <SectionLabel>Steps to check</SectionLabel>
+          <ul className="grid gap-2">
             {review.checks.map((check) => {
               const value = draft.checks[check.id];
               const works = value === true || (value === undefined && check.done);
               const problem = typeof value === "string" ? value : value === undefined ? check.problem ?? null : null;
               return (
-                <li key={check.id} className={works ? "is-ok" : problem !== null ? "is-problem" : ""}>
-                  <span className="review-check-text">{check.text}</span>
+                <li key={check.id} className="grid grid-cols-[1fr_auto] items-center gap-2 rounded-2lg bg-background-primary-default px-3 py-2">
+                  <span className={cx("text-body-regular", works ? "text-text-secondary line-through decoration-state-success-base" : "text-text-primary")}>{check.text}</span>
                   {mine ? (
-                    <span className="review-check-actions">
-                      <button type="button" className={`chip ${works ? "is-on is-ok" : ""}`} aria-pressed={works} onClick={() => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: true } })}><RiCheckLine size={13} aria-hidden="true" />Works</button>
-                      <button type="button" className={`chip ${problem !== null ? "is-on is-problem" : ""}`} aria-pressed={problem !== null} onClick={() => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: problem ?? "" } })}><RiCloseLine size={13} aria-hidden="true" />Problem</button>
+                    <span className="flex gap-1.5">
+                      <Button size="xs" variant={works ? "primary" : "secondary"} leadingIcon={RiCheckLine} aria-pressed={works} onClick={() => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: true } })}>Works</Button>
+                      <Button size="xs" variant={problem !== null ? "danger" : "secondary"} leadingIcon={RiCloseLine} aria-pressed={problem !== null} onClick={() => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: problem ?? "" } })}>Problem</Button>
                     </span>
                   ) : null}
                   {problem !== null ? (
                     mine
-                      ? <textarea rows={2} value={problem} placeholder="What is wrong?" onChange={(event) => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: event.target.value } })} />
-                      : <p className="review-check-problem">{problem}</p>
+                      ? <Textarea className="col-span-full" aria-label={`What is wrong: ${check.text}`} rows={2} autoResize autoFocus={problem === ""} value={problem} placeholder="What is wrong?" onChange={(text) => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: text } })} />
+                      : <p className="col-span-full text-body-regular text-text-error-primary">{problem}</p>
                   ) : null}
                 </li>
               );
@@ -115,16 +123,16 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
       ) : null}
 
       {mine ? (
-        <div className="review-block">
-          <h3>For the agent</h3>
-          <textarea rows={2} value={draft.comment} placeholder="What to change, or anything the agent should know" onChange={(event) => setDraft({ ...draft, comment: event.target.value })} />
-          <div className="form-actions">
+        <div className="mt-4 grid gap-3">
+          <SectionLabel>For the agent</SectionLabel>
+          <Textarea aria-label="For the agent" rows={2} autoResize value={draft.comment} placeholder="What to change, or anything the agent should know" onChange={(comment) => setDraft({ ...draft, comment })} />
+          <div className="flex flex-wrap gap-1.5">
             <Button size="small" leadingIcon={RiCheckLine} disabled={busy} onClick={() => void send("done")}>Mark done</Button>
             <Button variant="secondary" size="small" disabled={busy || !say} title={say ? undefined : "Write a comment, answer a question or mark a step as a problem first"} onClick={() => void send("send-back")}>Send back to the agent</Button>
             <LinkButton variant="secondary" size="small" className="px-2" disabled={busy || (!Object.keys(draft.answers).length && !Object.keys(draft.checks).length)} onClick={() => void send("save")}>Save answers</LinkButton>
           </div>
         </div>
       ) : null}
-    </section>
+    </Panel>
   );
 }

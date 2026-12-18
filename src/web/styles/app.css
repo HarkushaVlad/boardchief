@@ -1,0 +1,10 @@
+/* BoardChief's own additions to BoardUI's foundations: the Inter font (self-hosted) and a full-height root. */
+@import "@fontsource-variable/inter";
+
+:root {
+  --font-inter: "Inter Variable";
+}
+
+#root {
+  min-height: 100dvh;
+}

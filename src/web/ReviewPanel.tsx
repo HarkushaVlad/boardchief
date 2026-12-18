@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
+import { ButtonGroup, ButtonGroupItem } from "@/components/base/buttons/button-group";
+import { Radio, RadioGroup } from "@/components/base/radio/radio";
 import { Chip } from "@/components/base/badges/chip";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { cx } from "@/utils/cx";
@@ -86,7 +88,11 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
                 <legend className="mb-2 text-body-medium text-text-primary">{question.prompt}</legend>
                 {question.kind === "text"
                   ? <Textarea aria-label={question.prompt} rows={2} autoResize isDisabled={!mine} value={value} placeholder="Your answer" onChange={set} />
-                  : <div className="flex flex-wrap gap-1.5">{options.map((option) => <Button key={option} size="small" variant={value === option ? "primary" : "secondary"} aria-pressed={value === option} disabled={!mine} onClick={() => set(option)}>{option}</Button>)}</div>}
+                  : (
+                    <RadioGroup aria-label={question.prompt} orientation="horizontal" className="flex-row flex-wrap gap-x-5" value={value || null} isDisabled={!mine} onChange={set}>
+                      {options.map((option) => <Radio key={option} value={option}>{option}</Radio>)}
+                    </RadioGroup>
+                  )}
               </fieldset>
             );
           })}
@@ -102,13 +108,13 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
               const works = value === true || (value === undefined && check.done);
               const problem = typeof value === "string" ? value : value === undefined ? check.problem ?? null : null;
               return (
-                <li key={check.id} className="grid grid-cols-[1fr_auto] items-center gap-2 rounded-2lg bg-background-primary-default px-3 py-2">
+                <li key={check.id} className="grid grid-cols-[1fr_auto] items-center gap-2">
                   <span className={cx("text-body-regular", works ? "text-text-secondary line-through decoration-state-success-base" : "text-text-primary")}>{check.text}</span>
                   {mine ? (
-                    <span className="flex gap-1.5">
-                      <Button size="xs" variant={works ? "primary" : "secondary"} leadingIcon={RiCheckLine} aria-pressed={works} onClick={() => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: true } })}>Works</Button>
-                      <Button size="xs" variant={problem !== null ? "danger" : "secondary"} leadingIcon={RiCloseLine} aria-pressed={problem !== null} onClick={() => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: problem ?? "" } })}>Problem</Button>
-                    </span>
+                    <ButtonGroup size="small" aria-label={`Result: ${check.text}`}>
+                      <ButtonGroupItem size="small" selected={works} leadingIcon={RiCheckLine} onClick={() => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: true } })}>Works</ButtonGroupItem>
+                      <ButtonGroupItem size="small" selected={problem !== null} leadingIcon={RiCloseLine} onClick={() => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: problem ?? "" } })}>Problem</ButtonGroupItem>
+                    </ButtonGroup>
                   ) : null}
                   {problem !== null ? (
                     mine

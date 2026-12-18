@@ -18,6 +18,7 @@ This project uses BoardUI (React + Tailwind CSS v4, source-owned components unde
 ## Components first
 
 - Before hand-building any UI element, check for an installed BoardUI component under `components/base/` and `components/application/`, and prefer it.
+- No hand-built lookalikes and no decorative wrappers (bordered boxes, tinted pills, custom scrollbars) where a component fits: toggles are Switch, single choices RadioGroup / RadioCard, segmented actions ButtonGroup, collapsibles Accordion, separators Divider, waits Spinner. Custom markup stays only where no component exists (the board's card tiles, the swipe card).
 - Missing a component? Install it (`npx boardui@latest add <name> --dir src/web`) instead of writing a lookalike.
 - Import through the `@/` alias, e.g. `import { Button } from "@/components/base/buttons/button"`.
 

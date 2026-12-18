@@ -4,9 +4,13 @@
 // agent at any step. Every decision can be undone for a few seconds before it is sent.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform } from "motion/react";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { Chip } from "@/components/base/badges/chip";
+import { ButtonGroup, ButtonGroupItem } from "@/components/base/buttons/button-group";
+import { Divider } from "@/components/base/divider/divider";
 import { Kbd } from "@/components/base/kbd/kbd";
+import { RadioCard } from "@/components/base/radio/radio-card";
+import { RadioGroup } from "@/components/base/radio/radio";
 import { ProgressTrack } from "@/components/base/progress/progress";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { toast } from "@/components/base/toast/toast";
@@ -17,8 +21,8 @@ import { SWIPEVIEW, draftSaysSomething, emptyDraft, latestAgentNote, stepsFor, w
 import { sortCards } from "./sorting.ts";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
-import { RiArrowLeftLine, RiArrowRightLine, RiArrowUpLine, RiChatNewLine, RiCheckLine, RiCloseLine, RiExternalLinkLine, RiGitCommitLine } from "@remixicon/react";
-import { linkClassName, PageMessage, reportProblem, RouteButton, SectionLabel, useShortcuts } from "./ui.tsx";
+import { RiArrowLeftLine, RiArrowRightLine, RiArrowUpLine, RiChatNewLine, RiCheckboxCircleLine, RiCheckLine, RiCloseLine, RiExternalLinkLine, RiGitCommitLine } from "@remixicon/react";
+import { PageMessage, RouteLink, reportProblem, RouteButton, SectionLabel, useShortcuts } from "./ui.tsx";
 
 type Direction = "left" | "right" | "up";
 type Verdict = "done" | "send-back" | "save" | "move";
@@ -231,7 +235,7 @@ export function Swipeview({ boardId }: { boardId: string }) {
     window.setTimeout(() => { setLeaving(null); decide("move", draft, status); }, FLY_MS);
   }
 
-  if (!queue) return <PageMessage>Loading the review…</PageMessage>;
+  if (!queue) return <PageMessage loading>Loading the review…</PageMessage>;
 
   const labels = step ? directionLabels(step, draft) : null;
   const remaining = queue.length - cardIndex;
@@ -252,7 +256,7 @@ export function Swipeview({ boardId }: { boardId: string }) {
             {remaining > 1 || steps.length - stepIndex > 1 ? <Ghost /> : null}
             <SwipeCard key={`${card.id}-${stepIndex}`} entering={entering} leaving={leaving} canSide={swipeable} canUp={!writing} labels={labels} onSwipe={go}>
               <p className="mb-4 flex justify-between gap-3 text-body-2-regular">
-                <Link to={cardPath(boardId, card.id)} className={cx(linkClassName, "inline-flex items-center gap-1.5 text-body-2-semibold")}>{card.title}<RiExternalLinkLine size={12} aria-hidden="true" /></Link>
+                <RouteLink to={cardPath(boardId, card.id)} size="small" trailingIcon={RiExternalLinkLine}>{card.title}</RouteLink>
                 <span className="whitespace-nowrap text-text-tertiary">{stepLabel(steps, stepIndex)}</span>
               </p>
               <StepBody card={card} step={step} draft={draft} decisions={decisions} onPick={pick} onMove={move} />
@@ -276,7 +280,7 @@ export function Swipeview({ boardId }: { boardId: string }) {
                   </div>
                 </form>
               ) : draft.comment ? (
-                <p className="mt-4 flex items-baseline gap-2 rounded-2lg bg-accent-500/10 px-3 py-2 text-body-regular whitespace-pre-wrap text-text-primary"><RiChatNewLine size={13} aria-hidden="true" className="shrink-0" />{draft.comment}</p>
+                <p className="mt-4 flex items-baseline gap-2 text-body-regular whitespace-pre-wrap text-text-secondary"><RiChatNewLine size={13} aria-hidden="true" className="shrink-0" />{draft.comment}</p>
               ) : null}
             </SwipeCard>
           </div>
@@ -300,12 +304,12 @@ export function Swipeview({ boardId }: { boardId: string }) {
       ) : (
         <div className="grid flex-1 place-content-center justify-items-center gap-3 text-center">
           <motion.span
-            className="grid size-16 place-items-center rounded-full bg-status-lime-background text-status-lime-text"
+            className="text-state-success-text"
             initial={{ scale: 0.4, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ type: "spring", stiffness: 420, damping: 18 }}
           >
-            <RiCheckLine size={30} aria-hidden="true" />
+            <RiCheckboxCircleLine size={48} aria-hidden="true" />
           </motion.span>
           <h2 className="text-title-3-semibold text-text-primary">{queue.length ? "All reviewed" : "Nothing waits on you"}</h2>
           {queue.length ? <p className="text-body-regular text-text-secondary">{[tally.done && `${tally.done} done`, tally.sentBack && `${tally.sentBack} sent back`, tally.moved && `${tally.moved} moved`, tally.later && `${tally.later} for later`].filter(Boolean).join(" · ") || "Nothing decided"}</p> : null}
@@ -412,18 +416,11 @@ function StepBody({ card, step, draft, decisions, onPick, onMove }: {
         <SectionLabel className={kicker}>The agent asks</SectionLabel>
         <h2 className={prompt}>{question.prompt}</h2>
         {question.kind === "choice" ? (
-          <div className="mt-3 grid gap-2">
+          <RadioGroup aria-label={question.prompt} className="mt-3" value={null} onChange={onPick}>
             {question.options?.map((option, index) => (
-              <button
-                type="button"
-                key={option}
-                className="flex items-center gap-3 rounded-2xl border border-border-button-default bg-background-primary-default px-3.5 py-3 text-start text-body-medium text-text-primary outline-none transition-colors duration-150 hover:border-accent-500 hover:bg-background-primary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-                onClick={() => onPick(option)}
-              >
-                <Kbd className="min-w-5 pointer-coarse:hidden">{index + 1}</Kbd>{option}
-              </button>
+              <RadioCard key={option} value={option} title={<span className="inline-flex items-center gap-3"><Kbd className="min-w-5 pointer-coarse:hidden">{index + 1}</Kbd>{option}</span>} />
             ))}
-          </div>
+          </RadioGroup>
         ) : null}
         {question.kind === "text" ? (
           <form className="mt-3 grid gap-2" onSubmit={(event) => { event.preventDefault(); if (text.trim()) onPick(text.trim()); }}>
@@ -463,9 +460,12 @@ function StepBody({ card, step, draft, decisions, onPick, onMove }: {
           ) : <p className={bodyText}>You skipped everything.</p>}
         </>
       ) : <Results card={card} decisions={decisions} />}
-      <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-separator-border pt-3.5 text-body-2-regular text-text-tertiary">
-        <span className="me-1">Move to</span>
-        {MOVE_TARGETS.map((status) => <Button key={status} variant="secondary" size="xs" onClick={() => onMove(status)}>{STATUS_LABELS[status]}</Button>)}
+      <Divider className="mt-4" />
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-body-2-regular text-text-tertiary">
+        Move to
+        <ButtonGroup size="small" aria-label="Move to">
+          {MOVE_TARGETS.map((status) => <ButtonGroupItem key={status} size="small" onClick={() => onMove(status)}>{STATUS_LABELS[status]}</ButtonGroupItem>)}
+        </ButtonGroup>
       </div>
     </div>
   );

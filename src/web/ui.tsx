@@ -2,6 +2,8 @@
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { useHref, useLinkClickHandler } from "react-router";
 import { ButtonLink } from "@/components/base/buttons/button";
+import { LinkButton, type LinkButtonAnchorProps } from "@/components/base/buttons/link-button";
+import { Spinner } from "@/components/base/spinner/spinner";
 import { toast } from "@/components/base/toast/toast";
 import { cx } from "@/utils/cx";
 
@@ -14,10 +16,18 @@ export function RouteButton({ to, ...props }: Omit<ButtonLinkProps, "href" | "on
   return <ButtonLink {...(props as ButtonLinkProps)} href={href} onClick={onClick} />;
 }
 
+/** A BoardUI LinkButton (a text link) that navigates inside the app. */
+export function RouteLink({ to, ...props }: Omit<LinkButtonAnchorProps, "href" | "onClick"> & { to: string }) {
+  const href = useHref(to);
+  const onClick = useLinkClickHandler(to);
+  return <LinkButton {...props} href={href} onClick={onClick as never} />;
+}
+
 /** A whole-page state: loading, not found, an error. */
-export function PageMessage({ children, back }: { children: ReactNode; back?: { to: string; label: string } }) {
+export function PageMessage({ children, back, loading }: { children: ReactNode; back?: { to: string; label: string }; loading?: boolean }) {
   return (
     <main className="grid h-dvh place-content-center justify-items-center gap-3 p-6 text-center text-body-regular text-text-secondary">
+      {loading ? <Spinner size="lg" aria-hidden /> : null}
       <p>{children}</p>
       {back ? <RouteButton variant="secondary" size="small" to={back.to}>{back.label}</RouteButton> : null}
     </main>
@@ -46,8 +56,6 @@ export function SectionLabel({ children, className }: { children: ReactNode; cla
 export function reportProblem(failure: unknown, title = "That did not work") {
   toast.error(title, { description: failure instanceof Error ? failure.message : String(failure) });
 }
-
-export const linkClassName = "rounded-sm text-text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring";
 
 const TYPING = "input, textarea, select, [contenteditable], [role=listbox], [role=menu], [role=dialog], [role=alertdialog]";
 

@@ -5,6 +5,7 @@ import type { DecisionLink, SessionMessage, SessionMeta } from "../core/conversa
 import { api } from "./api.ts";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
+import { Accordion, AccordionItem } from "@/components/base/accordion/accordion";
 import { Chip } from "@/components/base/badges/chip";
 import { Drawer, DrawerBody, DrawerHeader } from "@/components/base/drawer/drawer";
 import { Spinner } from "@/components/base/spinner/spinner";
@@ -67,7 +68,7 @@ function ConversationBody({ link, reference }: { link: DecisionLink; reference: 
           </LinkButton>
         </div>
       </DrawerHeader>
-      <DrawerBody className="[scrollbar-color:var(--color-separator-border-strong)_transparent] [scrollbar-width:thin]">
+      <DrawerBody>
           {problem ? <p className="py-6 text-body-regular text-text-error-primary">{problem}</p> : null}
           {!window && !problem ? <div className="flex justify-center py-10"><Spinner /></div> : null}
           {window ? (
@@ -102,16 +103,17 @@ function Message({ message, marked, ref }: { message: SessionMessage; marked: bo
   }
   if (message.tool) {
     return (
-      <li ref={ref} className={cx("rounded-xl border px-3 py-2", marked ? "border-accent-500 bg-accent-500/10" : "border-separator-border")}>
-        <details open={marked}>
-          <summary className="flex cursor-pointer items-center gap-1.5 text-caption-1-semibold text-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring">
-            <RiToolsLine size={13} aria-hidden="true" className="text-foreground-icon-tertiary" />
-            <span className="truncate font-mono">{message.tool.name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/u, "")}</span>
-            {marked ? <Chip variant="caption" color="blue" className="ms-auto">This decision</Chip> : null}
-          </summary>
-          <pre className="mt-2 max-h-60 overflow-auto rounded-lg bg-background-primary-default p-2 font-mono text-caption-1-regular whitespace-pre-wrap text-text-secondary">{message.tool.input}</pre>
-          {message.tool.result ? <pre className="mt-1.5 max-h-60 overflow-auto rounded-lg bg-background-primary-default p-2 font-mono text-caption-1-regular whitespace-pre-wrap text-text-tertiary">{message.tool.result}</pre> : null}
-        </details>
+      <li ref={ref}>
+        <Accordion variant="contained" defaultExpandedKeys={marked ? ["call"] : []}>
+          <AccordionItem
+            id="call"
+            icon={RiToolsLine}
+            title={<span className="flex items-center gap-2"><span className="truncate font-mono text-body-2-medium">{message.tool.name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/u, "")}</span>{marked ? <Chip variant="caption" color="blue">This decision</Chip> : null}</span>}
+          >
+            <pre className="font-mono text-caption-1-regular whitespace-pre-wrap break-words">{message.tool.input}</pre>
+            {message.tool.result ? <pre className="mt-2 font-mono text-caption-1-regular whitespace-pre-wrap break-words text-text-tertiary">{message.tool.result}</pre> : null}
+          </AccordionItem>
+        </Accordion>
       </li>
     );
   }

@@ -4,10 +4,11 @@ import { STATUS_LABELS, STATUSES, type CardWithDecisions, type Decision, type St
 import { boardPath, cardApi, send, useCard } from "./api.ts";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
+import { Avatar } from "@/components/base/avatar/avatar";
+import { Divider } from "@/components/base/divider/divider";
 import { Chip } from "@/components/base/badges/chip";
 import { Input } from "@/components/base/input/input";
 import { Textarea } from "@/components/base/textarea/textarea";
-import { cx } from "@/utils/cx";
 import { RiAddLine, RiArrowLeftLine, RiCheckLine, RiCheckboxBlankCircleLine, RiCloseLine, RiDeleteBinLine, RiGitCommitLine, RiPencilLine, RiRobot2Line, RiUserLine } from "@remixicon/react";
 import { AlertDialog, ModalTrigger } from "@/components/base/modal/modal";
 import { Select, SelectItem } from "@/components/base/select/select";
@@ -36,7 +37,7 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
   const back = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate(boardPath(boardId)));
 
   if (error) return <PageMessage back={{ to: boardPath(boardId), label: "Back to the board" }}>{error}</PageMessage>;
-  if (!card) return <PageMessage>Loading the card…</PageMessage>;
+  if (!card) return <PageMessage loading>Loading the card…</PageMessage>;
 
   const patch = (body: Record<string, unknown>) => act(() => send(cardApi(boardId, cardId), "PATCH", body));
 
@@ -134,10 +135,13 @@ function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Recor
           </section>
         ) : null}
         {card.statusNote || card.nextStep ? (
-          <div className="grid gap-4 border-t border-separator-border pt-4 sm:grid-cols-2">
+          <>
+          <Divider />
+          <div className="grid gap-4 sm:grid-cols-2">
             {card.statusNote ? <section className="grid content-start gap-1"><SectionLabel>Status</SectionLabel><p className="text-body-regular whitespace-pre-wrap text-text-primary">{card.statusNote}</p></section> : null}
             {card.nextStep ? <section className="grid content-start gap-1"><SectionLabel>Next step</SectionLabel><p className="text-body-regular whitespace-pre-wrap text-text-primary">{card.nextStep}</p></section> : null}
           </div>
+          </>
         ) : null}
       </div>
     </Panel>
@@ -175,16 +179,13 @@ function Decisions({ boardId, card, conversations, onSave, onWithdraw }: { board
           <li key={decision.id}><DecisionForm decision={decision} onCancel={() => setEditing(null)} onSave={(body) => { onSave({ ...body, decisionId: decision.id }); setEditing(null); }} /></li>
         ) : (
           <li key={decision.id} className="group grid grid-cols-[24px_1fr] gap-2.5">
-            <span className={cx(
-              "grid size-6 place-items-center rounded-full border text-caption-2-semibold",
-              decision.by === "owner" ? "border-accent-500/50 bg-accent-500/15 text-accent-400" : "border-border-button-default text-text-secondary",
-            )}>{index + 1}</span>
+            <Avatar size="xs" color={decision.by === "owner" ? "blue" : "neutral"} initials={String(index + 1)} aria-hidden="true" />
             <div className="min-w-0">
               <p className="flex items-center gap-2.5 text-caption-1-regular text-text-secondary">
-                <span className={cx("inline-flex items-center gap-1 text-caption-1-semibold", decision.by === "owner" ? "text-accent-400" : "text-text-primary")}>
+                <Chip variant="caption" color={decision.by === "owner" ? "blue" : "neutral"} className="gap-1">
                   {decision.by === "owner" ? <RiUserLine size={12} aria-hidden="true" /> : <RiRobot2Line size={12} aria-hidden="true" />}
                   {decision.by === "owner" ? "You decided" : "Agent decided"}
-                </span>
+                </Chip>
                 <time dateTime={decision.at}>{formatDay(decision.at)}</time>
                 <span className="ms-auto flex opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
                   <LinkButton variant="secondary" size="xs" leadingIcon={RiPencilLine} aria-label="Edit decision" onClick={() => setEditing(decision)} />
@@ -195,7 +196,7 @@ function Decisions({ boardId, card, conversations, onSave, onWithdraw }: { board
                 </span>
               </p>
               <p className="mt-1 text-body-regular whitespace-pre-wrap text-text-primary">{decision.text}</p>
-              {decision.rejected ? <p className="mt-1.5 rounded-lg bg-background-primary-default px-2.5 py-1.5 text-body-2-regular text-text-secondary"><b className="text-body-2-semibold text-text-primary">Set aside:</b> {decision.rejected}</p> : null}
+              {decision.rejected ? <p className="mt-1 text-body-2-regular text-text-secondary"><b className="text-body-2-semibold text-text-primary">Set aside:</b> {decision.rejected}</p> : null}
               {decision.commits.length || conversations[decision.id] ? (
                 <p className="mt-2 flex flex-wrap items-center gap-1.5">
                   {conversations[decision.id] ? <ConversationButton link={conversations[decision.id]!} reference={`boardchief:${boardId}/${card.id}#${decision.id}`} /> : null}

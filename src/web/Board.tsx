@@ -21,7 +21,8 @@ import { Kbd } from "@/components/base/kbd/kbd";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { cx } from "@/utils/cx";
-import { PageMessage, reportProblem, useShortcuts } from "./ui.tsx";
+import { PageMessage, reportProblem, RouteLink, useShortcuts } from "./ui.tsx";
+import { Switch } from "@/components/base/switch/switch";
 import { STATUS_LABELS, STATUSES, type Card, type Status } from "../core/model.ts";
 import { cardApi, cardPath, send, useBoard, type BoardData } from "./api.ts";
 import { Chip } from "@/components/base/badges/chip";
@@ -29,7 +30,7 @@ import { Counter } from "@/components/base/badges/counter";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { Select, SelectItem } from "@/components/base/select/select";
-import { RiAddLine, RiArchiveLine, RiArrowDownSLine, RiArrowRightSLine, RiArrowUpDownLine, RiErrorWarningLine, RiStackLine, RiUserLine } from "@remixicon/react";
+import { RiAddLine, RiArrowDownSLine, RiArrowRightSLine, RiArrowUpDownLine, RiErrorWarningLine, RiStackLine, RiUserLine } from "@remixicon/react";
 import { SWIPEVIEW, swipeviewPath, waitsOnOwner } from "./review.ts";
 import { SORTS, sortCards, storedSort, storeSort, type SortKey } from "./sorting.ts";
 
@@ -129,7 +130,7 @@ export function BoardPage({ boardId }: { boardId: string }) {
   }
 
   if (error) return <PageMessage back={{ to: "/?all", label: "All boards" }}>{error}</PageMessage>;
-  if (!data) return <PageMessage>Loading the board…</PageMessage>;
+  if (!data) return <PageMessage loading>Loading the board…</PageMessage>;
 
   const archivedCount = cards.filter((card) => card.status === "archived").length;
   const active = activeId ? byId.get(activeId) : null;
@@ -137,7 +138,7 @@ export function BoardPage({ boardId }: { boardId: string }) {
   return (
     <main className="flex h-dvh flex-col max-md:h-auto max-md:min-h-dvh">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-        <Link to="/?all" className="rounded-sm text-body-semibold text-text-tertiary outline-none hover:text-text-primary focus-visible:ring-2 focus-visible:ring-border-focus-ring" aria-label="All boards">BoardChief</Link>
+        <RouteLink to="/?all" variant="secondary" aria-label="All boards">BoardChief</RouteLink>
         <h1 className="min-w-0 truncate text-title-3-semibold text-text-primary">{data.board.title}</h1>
         <div className="flex flex-wrap items-center gap-2 max-md:order-last max-md:w-full md:ms-auto">
           <Select aria-label="Sort cards" size="sm" value={sort} onChange={(key) => setSort(key as SortKey)} renderValue={() => <span className="inline-flex items-center gap-1.5"><RiArrowUpDownLine size={14} aria-hidden="true" className="text-foreground-icon-secondary" />{SORTS[sort].label}</span>}>
@@ -149,9 +150,9 @@ export function BoardPage({ boardId }: { boardId: string }) {
             </Button>
           ) : null}
           {archivedCount ? (
-            <Button variant={showArchived ? "primary" : "secondary"} size="small" leadingIcon={RiArchiveLine} aria-pressed={showArchived} onClick={() => setShowArchived((value) => !value)}>
-              Archived<Counter className="ms-1.5">{archivedCount}</Counter>
-            </Button>
+            <Switch size="sm" isSelected={showArchived} onChange={setShowArchived}>
+              <span className="inline-flex items-center gap-1.5 text-body-2-medium text-text-secondary">Archived<Counter>{archivedCount}</Counter></span>
+            </Switch>
           ) : null}
           <Button variant="primary" size="small" leadingIcon={RiAddLine} className="max-md:ms-auto" title="New card (N)" onClick={() => setComposerIn("backlog")}>
             New card
@@ -228,7 +229,7 @@ function Column({ boardId, status, cards, byId, manual, folded, onToggleFold, co
         <LinkButton variant="secondary" size="xs" className="ms-auto" leadingIcon={RiAddLine} aria-label={`New card in ${label}`} title={`New card in ${label}`} onClick={onCompose} />
       </header>
       <div className={cx("relative flex min-h-0 flex-1 flex-col", folded && "max-md:hidden")}>
-        <div ref={setNodeRef} onScroll={fade.onScroll} className="flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 [scrollbar-color:var(--color-separator-border-strong)_transparent] [scrollbar-width:thin] max-md:overflow-visible">
+        <div ref={setNodeRef} onScroll={fade.onScroll} className="flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 max-md:overflow-visible">
           {composing ? <Composer boardId={boardId} status={status} onClose={onCloseComposer} onCreated={onCreated} /> : null}
           <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy} disabled={{ draggable: false, droppable: !manual }}>
             <ol className="flex flex-col gap-2">
@@ -238,13 +239,7 @@ function Column({ boardId, status, cards, byId, manual, folded, onToggleFold, co
             </ol>
           </SortableContext>
           {!cards.length && !composing ? (
-            <button
-              type="button"
-              className="rounded-2xl border border-dashed border-border-button-default p-3 text-body-regular text-text-tertiary outline-none transition-colors duration-150 hover:border-border-button-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-              onClick={onCompose}
-            >
-              Add a card
-            </button>
+            <Button variant="secondary" size="small" leadingIcon={RiAddLine} className="w-full" onClick={onCompose}>Add a card</Button>
           ) : null}
         </div>
         <ScrollFade progress={fade.progress} surfaceClassName="from-background-secondary-default" />
@@ -278,7 +273,7 @@ function Composer({ boardId, status, onClose, onCreated }: { boardId: string; st
   }
 
   return (
-    <form className="grid gap-2 rounded-2xl border border-accent-500 bg-background-primary-default p-2" onSubmit={(event) => { event.preventDefault(); void create(false); }}>
+    <form className="grid gap-2" onSubmit={(event) => { event.preventDefault(); void create(false); }}>
       <Textarea
         ref={input}
         rows={2}
@@ -288,7 +283,6 @@ function Composer({ boardId, status, onClose, onCreated }: { boardId: string; st
         value={title}
         placeholder="What needs doing?"
         aria-label={`New card title in ${STATUS_LABELS[status]}`}
-        fieldClassName="bg-transparent p-1"
         onChange={setTitle}
         onKeyDown={(event) => {
           if (event.key === "Escape") onClose();

@@ -1,6 +1,6 @@
 import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { createBrowserRouter, Link, Navigate, RouterProvider, useNavigate, useParams } from "react-router";
+import { createBrowserRouter, Navigate, RouterProvider, useNavigate, useParams } from "react-router";
 import type { Board } from "../core/model.ts";
 import { api, boardPath, send } from "./api.ts";
 import { applyTheme, THEME_STORAGE_KEY, ThemeToggle } from "@/components/application/theme/theme-toggle";
@@ -9,7 +9,7 @@ import { Input } from "@/components/base/input/input";
 import { Toaster } from "@/components/base/toast/toast";
 import { DirectionProvider } from "@/components/foundations/direction/direction";
 import { RiAddLine } from "@remixicon/react";
-import { PageMessage, reportProblem } from "./ui.tsx";
+import { PageMessage, reportProblem, RouteButton } from "./ui.tsx";
 import { BoardPage } from "./Board.tsx";
 import { CardPage } from "./CardPage.tsx";
 import "@/styles/globals.css";
@@ -20,7 +20,7 @@ function BoardsPage() {
   const [title, setTitle] = useState("");
   const navigate = useNavigate();
   useEffect(() => { void api<{ boards: Board[] }>("/boards").then((data) => setBoards(data.boards)); }, []);
-  if (!boards) return <PageMessage>Loading…</PageMessage>;
+  if (!boards) return <PageMessage loading>Loading…</PageMessage>;
   if (boards.length === 1 && !window.location.search.includes("all")) return <Navigate to={boardPath(boards[0]!.id)} replace />;
   return (
     <main className="mx-auto grid w-full max-w-xl gap-6 px-5 py-12">
@@ -31,12 +31,7 @@ function BoardsPage() {
       <ul className="grid gap-2">
         {boards.map((board) => (
           <li key={board.id}>
-            <Link
-              to={boardPath(board.id)}
-              className="block rounded-2xl border border-border-button-default bg-background-secondary-default px-4 py-3 text-body-semibold text-text-primary outline-none transition-colors duration-150 hover:border-border-button-hover hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-            >
-              {board.title}
-            </Link>
+            <RouteButton variant="secondary" className="w-full justify-start" to={boardPath(board.id)}>{board.title}</RouteButton>
           </li>
         ))}
       </ul>
@@ -66,7 +61,7 @@ const Swipeview = lazy(() => import("./Swipeview.tsx").then((module) => ({ defau
 
 function SwipeviewRoute() {
   const { board } = useParams();
-  return <Suspense fallback={<PageMessage>Loading the review…</PageMessage>}><Swipeview key={board} boardId={board!} /></Suspense>;
+  return <Suspense fallback={<PageMessage loading>Loading the review…</PageMessage>}><Swipeview key={board} boardId={board!} /></Suspense>;
 }
 
 function CardRoute() {

@@ -1,12 +1,11 @@
 import { Plus } from "lucide-react";
-import { StrictMode, useEffect, useState } from "react";
+import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Link, Navigate, RouterProvider, useNavigate, useParams } from "react-router";
 import type { Board } from "../core/model.ts";
 import { api, boardPath, send } from "./api.ts";
 import { BoardPage } from "./Board.tsx";
 import { CardPage } from "./CardPage.tsx";
-import { ReviewDeck } from "./ReviewDeck.tsx";
 import "./styles.css";
 
 function BoardsPage() {
@@ -45,9 +44,12 @@ function BoardRoute() {
   return <BoardPage key={board} boardId={board!} />;
 }
 
+// The deck brings its animation library; the board does not load it.
+const ReviewDeck = lazy(() => import("./ReviewDeck.tsx").then((module) => ({ default: module.ReviewDeck })));
+
 function ReviewRoute() {
   const { board } = useParams();
-  return <ReviewDeck key={board} boardId={board!} />;
+  return <Suspense fallback={<main className="page-message"><p>Loading the review…</p></main>}><ReviewDeck key={board} boardId={board!} /></Suspense>;
 }
 
 function CardRoute() {

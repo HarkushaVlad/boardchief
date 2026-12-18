@@ -52,7 +52,7 @@ export interface ReviewCheck {
 export interface ReviewTurn {
   at: string;
   by: Actor;
-  kind: "note" | "answered" | "approved" | "changes-requested";
+  kind: "note" | "answered" | "approved" | "changes-requested" | "moved";
   text: string | null;
 }
 

@@ -3,6 +3,7 @@
 import type { Card, ReviewCheck, ReviewQuestion } from "../core/model.ts";
 
 export type ReviewStep =
+  | { kind: "results" }
   | { kind: "question"; question: ReviewQuestion }
   | { kind: "check"; check: ReviewCheck }
   | { kind: "verdict" };
@@ -23,11 +24,12 @@ export function waitsOnOwner(card: Card): boolean {
 export function stepsFor(card: Card): ReviewStep[] {
   const review = card.review;
   if (!review) return [{ kind: "verdict" }];
-  return [
+  const open = [
     ...review.questions.filter((question) => !question.answer).map((question) => ({ kind: "question" as const, question })),
     ...review.checks.filter((check) => !check.done && !check.problem).map((check) => ({ kind: "check" as const, check })),
-    { kind: "verdict" as const },
   ];
+  // With nothing to answer, the results sit on the decision itself.
+  return open.length ? [{ kind: "results" }, ...open, { kind: "verdict" }] : [{ kind: "verdict" }];
 }
 
 /** Whether sending back says anything: the agent must get a comment, an answer or a failed step. */

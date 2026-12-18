@@ -378,7 +378,7 @@ export class Store {
     return transaction(this.db, () => {
       if (status && status !== card.status) this.moveCard(boardId, cardId, { status, position: "top" }, actor);
       this.db.prepare("UPDATE cards SET review = ?, updated_at = ? WHERE board_id = ? AND id = ?").run(JSON.stringify(review), at, boardId, cardId);
-      const summary = input.verdict === "done" ? `Marked ${card.title} done` : input.verdict === "save" ? `Answered part of the review of ${card.title}` : `Sent ${card.title} back to the agent`;
+      const summary = input.verdict === "done" ? `Marked ${card.title} done` : input.verdict === "move" && status ? `Moved ${card.title} to ${status} after review` : input.verdict === "save" ? `Answered part of the review of ${card.title}` : `Sent ${card.title} back to the agent`;
       this.event(boardId, cardId, actor, `review.${input.verdict}`, summary);
       return this.card(boardId, cardId);
     });

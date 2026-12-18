@@ -88,3 +88,15 @@ test("the agent asks, the owner answers: done, send back, or save for later", ()
   assert.equal(done.review?.waitingOn, null);
   assert.ok(done.completedAt);
 });
+
+test("the owner can move a reviewed card to another column", () => {
+  const store = fresh();
+  store.createCard("iskra", { title: "Beta", status: "in-progress" });
+  store.askOwner("iskra", "beta", { checks: ["Open it"] });
+  assert.throws(() => store.respondToReview("iskra", "beta", { verdict: "move", moveTo: "done" }), InvalidError);
+  const moved = store.respondToReview("iskra", "beta", { verdict: "move", moveTo: "backlog", checks: { c1: true } });
+  assert.equal(moved.status, "backlog");
+  assert.equal(moved.review?.waitingOn, null);
+  assert.equal(moved.review?.checks[0]?.done, true);
+  assert.equal(moved.review?.thread.at(-1)?.kind, "moved");
+});

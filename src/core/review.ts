@@ -1,7 +1,7 @@
 // The review conversation on a card. The agent asks: a note, questions to decide and steps to
 // check, which puts the card in Review, waiting on the owner. The owner answers — on the card or
 // in the review deck — and decides: done, send back to the agent, or answer and keep going.
-import type { Actor, Review, ReviewCheck, ReviewQuestion, ReviewTurn, Status } from "./model.ts";
+import { STATUS_LABELS, type Actor, type Review, type ReviewCheck, type ReviewQuestion, type ReviewTurn, type Status } from "./model.ts";
 import { InvalidError } from "./store-errors.ts";
 
 const THREAD_LIMIT = 60;
@@ -9,11 +9,14 @@ const MAX_QUESTIONS = 12;
 const MAX_CHECKS = 20;
 const MAX_OPTIONS = 8;
 
-export const OWNER_VERDICTS = ["done", "send-back", "answer", "save"] as const;
+export const OWNER_VERDICTS = ["done", "send-back", "answer", "save", "move"] as const;
+/** Columns the owner can move a reviewed card to with "move". */
+export const MOVE_TARGETS = ["backlog", "todo", "in-progress", "archived"] as const satisfies readonly Status[];
 /**
  * done: the work is accepted (Done). send-back: the agent must change something (Todo).
  * answer: answers for the agent, the card goes back to Todo to continue. save: keep answers and
- * ticks without deciding yet; the card stays in Review, waiting on the owner.
+ * ticks without deciding yet; the card stays in Review, waiting on the owner. move: put the card in
+ * another column (moveTo) with whatever was answered; nobody is waited on.
  */
 export type OwnerVerdict = (typeof OWNER_VERDICTS)[number];
 
@@ -30,6 +33,8 @@ export interface RespondInput {
   /** Steps by id: true when it works; a text when it does not, saying what is wrong. */
   checks?: Record<string, true | string>;
   comment?: string | null;
+  /** The column for "move". */
+  moveTo?: Status;
 }
 
 export function emptyReview(): Review {
@@ -84,6 +89,8 @@ export function respond(previous: Review | null, input: RespondInput, at: string
   if (!(OWNER_VERDICTS as readonly string[]).includes(input.verdict)) throw new InvalidError(`verdict must be one of: ${OWNER_VERDICTS.join(", ")}.`);
   const before = previous ?? emptyReview();
   const comment = input.comment?.trim() || null;
+  const moveTo = input.verdict === "move" ? input.moveTo : undefined;
+  if (input.verdict === "move" && !(MOVE_TARGETS as readonly string[]).includes(moveTo ?? "")) throw new InvalidError(`Move to one of: ${MOVE_TARGETS.join(", ")}.`);
 
   const answers = new Map<string, string>();
   for (const [id, raw] of Object.entries(input.answers ?? {})) {
@@ -118,14 +125,15 @@ export function respond(previous: Review | null, input: RespondInput, at: string
     ...questions.filter((entry) => answers.has(entry.id)).map((entry) => `${entry.prompt} → ${entry.answer}`),
     ...checks.filter((entry) => checked.get(entry.id) !== undefined && entry.problem).map((entry) => `✗ ${entry.text}: ${entry.problem}`),
   ].filter(Boolean);
-  const kind: ReviewTurn["kind"] = input.verdict === "done" ? "approved" : input.verdict === "send-back" ? "changes-requested" : "answered";
+  if (moveTo) lines.push(`Moved to ${STATUS_LABELS[moveTo]}.`);
+  const kind: ReviewTurn["kind"] = input.verdict === "done" ? "approved" : input.verdict === "send-back" ? "changes-requested" : input.verdict === "move" ? "moved" : "answered";
   return {
     review: {
-      waitingOn: input.verdict === "done" ? null : "agent",
+      waitingOn: input.verdict === "done" || input.verdict === "move" ? null : "agent",
       questions,
       checks,
       thread: appended(before.thread, { at, by: "owner" satisfies Actor, kind, text: lines.join("\n") || null }),
     },
-    status: input.verdict === "done" ? "done" : "todo",
+    status: moveTo ?? (input.verdict === "done" ? "done" : "todo"),
   };
 }

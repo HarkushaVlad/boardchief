@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import type { Card, ReviewTurn } from "../core/model.ts";
 import { draftSaysSomething, emptyDraft, waitsOnOwner, type ReviewDraft } from "./review.ts";
 
-const TURN_LABELS: Record<ReviewTurn["kind"], string | null> = { note: null, answered: "Answered", approved: "Marked done", "changes-requested": "Sent back" };
+const TURN_LABELS: Record<ReviewTurn["kind"], string | null> = { note: null, answered: "Answered", approved: "Marked done", "changes-requested": "Sent back", moved: "Moved" };
 
 function time(iso: string) {
   return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });

@@ -138,6 +138,7 @@ export function createApp(store: Store) {
       answers: body.answers && typeof body.answers === "object" ? body.answers as Record<string, string> : undefined,
       checks: body.checks && typeof body.checks === "object" ? body.checks as Record<string, true | string> : undefined,
       comment: nullableString(body.comment),
+      moveTo: isStatus(body.moveTo) ? body.moveTo : undefined,
     }));
     return c.json({ card });
   });

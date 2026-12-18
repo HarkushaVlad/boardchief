@@ -287,6 +287,8 @@ export class Store {
   moveCard(boardId: string, id: string, to: { status: Status; afterId?: string | null; position?: "top" | "bottom" }, actor: Actor = "owner"): Card {
     const card = this.card(boardId, id);
     if (!isStatus(to.status)) throw new InvalidError(`Unknown status ${String(to.status)}.`);
+    // Only the owner closes work: an agent asks in Review and the owner marks it done.
+    if (actor === "agent" && to.status === "done" && card.status !== "done") throw new InvalidError("Only the owner marks a card done. Ask the owner to review it instead (ask_owner).");
     if (to.afterId === id) return card;
     const at = now();
     return transaction(this.db, () => {

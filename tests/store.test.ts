@@ -100,3 +100,10 @@ test("the owner can move a reviewed card to another column", () => {
   assert.equal(moved.review?.checks[0]?.done, true);
   assert.equal(moved.review?.thread.at(-1)?.kind, "moved");
 });
+
+test("an agent cannot mark a card done", () => {
+  const store = fresh();
+  store.createCard("iskra", { title: "Gamma", status: "in-progress" });
+  assert.throws(() => store.moveCard("iskra", "gamma", { status: "done" }, "agent"), InvalidError);
+  assert.equal(store.moveCard("iskra", "gamma", { status: "done" }, "owner").status, "done");
+});

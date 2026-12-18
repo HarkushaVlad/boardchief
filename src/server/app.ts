@@ -5,6 +5,7 @@ import { streamSSE } from "hono/streaming";
 import { isStatus, type Actor } from "../core/model.ts";
 import { OWNER_VERDICTS, type OwnerVerdict } from "../core/review.ts";
 import { InvalidError, NotFoundError, Store } from "../core/store.ts";
+import { AccessDenied } from "./access.ts";
 
 type Body = Record<string, unknown>;
 
@@ -25,8 +26,25 @@ function defined<T extends Record<string, unknown>>(value: T): { [K in keyof T]:
   return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as never;
 }
 
-export function createApp(store: Store) {
+export interface AppOptions {
+  /** Checks Cloudflare Access's token on every request; absent when the board is only on this machine. */
+  verifyAccess?: (token: string | undefined) => Promise<unknown>;
+}
+
+export function createApp(store: Store, options: AppOptions = {}) {
   const app = new Hono();
+
+  const { verifyAccess } = options;
+  if (verifyAccess) {
+    app.use("*", async (c, next) => {
+      try {
+        await verifyAccess(c.req.header("cf-access-jwt-assertion"));
+      } catch (error) {
+        return c.json({ error: error instanceof AccessDenied ? error.message : "Cloudflare Access could not be checked." }, 403);
+      }
+      await next();
+    });
+  }
 
   app.onError((error, c) => {
     if (error instanceof NotFoundError) return c.json({ error: error.message }, 404);
@@ -143,7 +161,7 @@ export function createApp(store: Store) {
     return c.json({ card });
   });
 
-  api.get("/boards/:board/events", (c) => c.json({ events: store.events(c.req.param("board")) }));
+  api.get("/boards/:board/events", (c) => c.json({ events: store.events(c.req.param("board"), Math.min(500, Math.max(1, Number(c.req.query("limit")) || 100))) }));
 
   /** Tells open pages that something changed, so they read the board again. */
   api.get("/stream", (c) => streamSSE(c, async (stream) => {

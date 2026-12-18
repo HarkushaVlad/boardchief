@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { openDb } from "../core/db.ts";
 import { Store } from "../core/store.ts";
+import { accessConfigFromEnv, createAccessVerifier } from "./access.ts";
 import { createApp } from "./app.ts";
 
 const { values } = parseArgs({
@@ -18,7 +19,12 @@ const { values } = parseArgs({
 });
 
 const store = new Store(openDb(values.data));
-const app = createApp(store);
+// Anywhere but this machine, the board sits behind Cloudflare Access and checks its token itself,
+// so a request that reaches the server past Cloudflare is refused.
+const access = accessConfigFromEnv();
+const local = ["127.0.0.1", "::1", "localhost"].includes(values.host);
+if (!local && !access) throw new Error(`Serving on ${values.host} needs Cloudflare Access: set BOARDCHIEF_ACCESS_TEAM and BOARDCHIEF_ACCESS_AUD.`);
+const app = createApp(store, access ? { verifyAccess: createAccessVerifier(access) } : {});
 
 const dist = resolve(import.meta.dirname, "../../dist");
 if (!values.dev) {

@@ -13,7 +13,7 @@ Deploy: `deploy/vps/deploy.sh <ssh-host>`. The words the product uses: docs/CONT
 <!-- boardui:rules:start -->
 # BoardUI design rules
 
-This project uses BoardUI (React + Tailwind CSS v4, source-owned components under `components/`). These rules always apply when writing UI code. MCP tools are on demand; these rules are not optional context.
+This project uses BoardUI (React + Tailwind CSS v4, source-owned components under `components/`). These rules always apply when writing UI code. The boardui skill is on demand; these rules are not optional context.
 
 ## Components first
 

@@ -356,6 +356,49 @@ export class Store {
     });
   }
 
+  // ---------- Between boards ----------
+
+  /**
+   * Moves cards to another board with their decisions and review, keeping ids, columns, order and
+   * dates. A group brings its cards. A card that leaves its group behind, or waits on a card that
+   * stays, loses that link. History stays on the board where it happened.
+   */
+  transferCards(fromBoard: string, cardIds: string[], toBoard: string, actor: Actor = "owner"): Card[] {
+    if (fromBoard === toBoard) throw new InvalidError("The cards are already on that board.");
+    this.board(toBoard);
+    const all = this.cards(fromBoard);
+    const ids = new Set<string>();
+    for (const id of cardIds) {
+      const card = all.find((entry) => entry.id === id);
+      if (!card) throw new NotFoundError(`No card ${id} on ${fromBoard}.`);
+      ids.add(id);
+      if (card.isGroup) for (const member of all) if (member.groupId === id) ids.add(member.id);
+    }
+    const taken = this.cards(toBoard).filter((card) => ids.has(card.id)).map((card) => card.id);
+    if (taken.length) throw new InvalidError(`${toBoard} already has cards with these ids: ${taken.join(", ")}.`);
+    const at = now();
+    return transaction(this.db, () => {
+      this.db.exec("PRAGMA defer_foreign_keys = ON");
+      for (const id of ids) {
+        const card = all.find((entry) => entry.id === id)!;
+        const groupId = card.groupId && ids.has(card.groupId) ? card.groupId : null;
+        const blockedBy = card.blockedBy && ids.has(card.blockedBy) ? card.blockedBy : null;
+        this.db.prepare("UPDATE cards SET board_id = ?, group_id = ?, blocked_by = ?, updated_at = ? WHERE board_id = ? AND id = ?").run(toBoard, groupId, blockedBy, at, fromBoard, id);
+        this.db.prepare("UPDATE decisions SET board_id = ? WHERE board_id = ? AND card_id = ?").run(toBoard, fromBoard, id);
+      }
+      // Cards that stay and waited on one that left lose that link.
+      for (const card of all) {
+        if (!ids.has(card.id) && card.blockedBy && ids.has(card.blockedBy)) this.db.prepare("UPDATE cards SET blocked_by = NULL WHERE board_id = ? AND id = ?").run(fromBoard, card.id);
+      }
+      const titles = [...ids].length;
+      this.event(fromBoard, null, actor, "cards.transfer", `Moved ${titles} ${titles === 1 ? "card" : "cards"} to ${toBoard}`);
+      this.event(toBoard, null, actor, "cards.transfer", `Brought ${titles} ${titles === 1 ? "card" : "cards"} from ${fromBoard}`);
+      this.touchBoard(fromBoard, at);
+      this.touchBoard(toBoard, at);
+      return this.cards(toBoard).filter((card) => ids.has(card.id));
+    });
+  }
+
   // ---------- Review ----------
 
   /** The agent asks the owner on the card; the card goes to Review. */

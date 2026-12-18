@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openDb } from "../src/core/db.ts";
-import { InvalidError, Store } from "../src/core/store.ts";
+import { InvalidError, NotFoundError, Store } from "../src/core/store.ts";
 
 function fresh() {
   const store = new Store(openDb(":memory:"));
@@ -106,4 +106,23 @@ test("an agent cannot mark a card done", () => {
   store.createCard("iskra", { title: "Gamma", status: "in-progress" });
   assert.throws(() => store.moveCard("iskra", "gamma", { status: "done" }, "agent"), InvalidError);
   assert.equal(store.moveCard("iskra", "gamma", { status: "done" }, "owner").status, "done");
+});
+
+test("cards move to another board with their group, decisions and review", () => {
+  const store = fresh();
+  store.createBoard({ id: "tools", title: "Tools" });
+  store.createCard("iskra", { title: "Planner", isGroup: true, status: "todo" });
+  store.createCard("iskra", { title: "Swipe", groupId: "planner", status: "todo" });
+  store.createCard("iskra", { title: "Voice", status: "todo" });
+  store.updateCard("iskra", "voice", { blockedBy: "swipe" });
+  store.recordDecision("iskra", "swipe", { text: "Motion for gestures.", by: "owner" });
+  store.askOwner("iskra", "swipe", { checks: ["Swipe right"] });
+  const moved = store.transferCards("iskra", ["planner"], "tools");
+  assert.deepEqual(moved.map((card) => card.id).sort(), ["planner", "swipe"]);
+  assert.equal(store.card("tools", "swipe").groupId, "planner");
+  assert.equal(store.card("tools", "swipe").decisions.length, 1);
+  assert.equal(store.card("tools", "swipe").review?.waitingOn, "owner");
+  assert.equal(store.card("iskra", "voice").blockedBy, null);
+  assert.deepEqual(store.cards("iskra").map((card) => card.id), ["voice"]);
+  assert.throws(() => store.transferCards("iskra", ["nope"], "tools"), NotFoundError);
 });

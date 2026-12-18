@@ -18,7 +18,7 @@ This project uses BoardUI (React + Tailwind CSS v4, source-owned components unde
 ## Components first
 
 - Before hand-building any UI element, check for an installed BoardUI component under `components/base/` and `components/application/`, and prefer it.
-- Missing a component? Install it (BoardUI MCP `install_components`, or `npx boardui@latest add <name>`) instead of writing a lookalike.
+- Missing a component? Install it (`npx boardui@latest add <name> --dir src/web`) instead of writing a lookalike.
 - Import through the `@/` alias, e.g. `import { Button } from "@/components/base/buttons/button"`.
 
 ## Color: semantic tokens only
@@ -53,5 +53,5 @@ This project uses BoardUI (React + Tailwind CSS v4, source-owned components unde
 - Form components build on `react-aria-components`; extend the installed BoardUI form components rather than raw `<input>`/`<select>`.
 - Focus states: `outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring`.
 
-When unsure about a token, a component's API, or working example code, ask the BoardUI MCP server: `get_theme`, `get_component`, `get_usage_examples`.
+When unsure about a token, a component's API, or working example code, read the `boardui` skill (`.claude/skills/boardui`, also `.agents/skills/boardui`); add components with `npx boardui@latest add <name> --dir src/web`.
 <!-- boardui:rules:end -->

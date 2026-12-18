@@ -2,7 +2,6 @@
 // then each question and step to check, then the decision. Swipe or press an arrow: right is
 // yes / works / done, left is no / problem / send back, up is skip or later. C writes a note for the
 // agent at any step. Every decision can be undone for a few seconds before it is sent.
-import { ArrowLeft, ArrowRight, ArrowUp, Check, ExternalLink, GitCommitHorizontal, MessageSquarePlus, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform } from "motion/react";
 import { Link, useNavigate } from "react-router";
@@ -10,6 +9,10 @@ import { STATUS_LABELS, type Card, type Decision, type Status } from "../core/mo
 import { boardPath, cardApi, cardPath, send, useBoard } from "./api.ts";
 import { SWIPEVIEW, draftSaysSomething, emptyDraft, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
 import { sortCards } from "./sorting.ts";
+import { Button } from "@/components/base/buttons/button";
+import { LinkButton } from "@/components/base/buttons/link-button";
+import { RiArrowGoBackLine, RiArrowLeftLine, RiArrowRightLine, RiArrowUpLine, RiChatNewLine, RiCheckLine, RiCloseLine, RiExternalLinkLine, RiGitCommitLine } from "@remixicon/react";
+import { RouteButton } from "./ui.tsx";
 
 type Direction = "left" | "right" | "up";
 type Verdict = "done" | "send-back" | "save" | "move";
@@ -226,7 +229,7 @@ export function Swipeview({ boardId }: { boardId: string }) {
   return (
     <main className="deck-page">
       <header className="deck-header">
-        <Link to={boardPath(boardId)} className="icon-button" aria-label="Back to the board"><ArrowLeft size={18} /></Link>
+        <RouteButton variant="secondary" size="small" iconOnly leadingIcon={RiArrowLeftLine} aria-label="Back to the board" to={boardPath(boardId)} />
         <h1>{SWIPEVIEW}</h1>
         {card ? <span className="deck-progress">{cardIndex + 1} of {queue.length}</span> : null}
         <div className="deck-progress-bar" aria-hidden="true"><span style={{ width: `${queue.length ? (Math.min(cardIndex, queue.length) / queue.length) * 100 : 100}%` }} /></div>
@@ -240,7 +243,7 @@ export function Swipeview({ boardId }: { boardId: string }) {
             {remaining > 1 || steps.length - stepIndex > 1 ? <div className="deck-ghost" aria-hidden="true" /> : null}
             <SwipeCard key={`${card.id}-${stepIndex}`} entering={entering} leaving={leaving} canSide={swipeable} canUp={!writing} labels={labels} onSwipe={go}>
               <p className="deck-card-title">
-                <Link to={cardPath(boardId, card.id)}>{card.title}<ExternalLink size={12} aria-hidden="true" /></Link>
+                <Link to={cardPath(boardId, card.id)}>{card.title}<RiExternalLinkLine size={12} aria-hidden="true" /></Link>
                 <span>{stepLabel(steps, stepIndex)}</span>
               </p>
               <StepBody card={card} step={step} draft={draft} decisions={decisions} onPick={pick} onMove={move} />
@@ -252,42 +255,42 @@ export function Swipeview({ boardId }: { boardId: string }) {
                     if (event.key === "Escape") { event.stopPropagation(); setWriting(null); setText(""); }
                   }} />
                   <div className="form-actions">
-                    <button type="submit" className="primary-button" disabled={!text.trim()}>{writing.kind === "send-back" && step.kind === "verdict" ? "Send back" : writing.kind === "note" ? "Add" : "Next"}</button>
-                    <button type="button" className="text-button" onClick={() => { setWriting(null); setText(""); }}>Cancel</button>
+                    <Button type="submit" size="small" disabled={!text.trim()}>{writing.kind === "send-back" && step.kind === "verdict" ? "Send back" : writing.kind === "note" ? "Add" : "Next"}</Button>
+                    <LinkButton variant="secondary" size="small" className="px-2" onClick={() => { setWriting(null); setText(""); }}>Cancel</LinkButton>
                   </div>
                 </form>
               ) : draft.comment ? (
-                <p className="deck-my-note"><MessageSquarePlus size={13} aria-hidden="true" />{draft.comment}</p>
+                <p className="deck-my-note"><RiChatNewLine size={13} aria-hidden="true" />{draft.comment}</p>
               ) : null}
             </SwipeCard>
           </div>
           {!writing ? (
             <div className="deck-actions">
-              {swipeable && outcome("left") ? <button type="button" className="deck-action is-left" onClick={() => go("left")}><ArrowLeft size={16} aria-hidden="true" />{labels.left}</button> : <span />}
-              <button type="button" className="deck-action is-up" onClick={() => go("up")}><ArrowUp size={16} aria-hidden="true" />{labels.up}</button>
-              {swipeable && outcome("right") ? <button type="button" className="deck-action is-right" onClick={() => go("right")}>{labels.right}<ArrowRight size={16} aria-hidden="true" /></button> : <span />}
+              {swipeable && outcome("left") ? <button type="button" className="deck-action is-left" onClick={() => go("left")}><RiArrowLeftLine size={16} aria-hidden="true" />{labels.left}</button> : <span />}
+              <button type="button" className="deck-action is-up" onClick={() => go("up")}><RiArrowUpLine size={16} aria-hidden="true" />{labels.up}</button>
+              {swipeable && outcome("right") ? <button type="button" className="deck-action is-right" onClick={() => go("right")}>{labels.right}<RiArrowRightLine size={16} aria-hidden="true" /></button> : <span />}
             </div>
           ) : null}
           {!writing ? (
             <p className="deck-keys">
-              <button type="button" className="text-button" onClick={() => setWriting({ kind: "note" })}><MessageSquarePlus size={13} aria-hidden="true" />Note for the agent</button>
+              <LinkButton variant="secondary" size="small" leadingIcon={RiChatNewLine} onClick={() => setWriting({ kind: "note" })}>Note for the agent</LinkButton>
               <span>{step.kind === "question" && step.question.kind === "choice" ? "1–9 picks" : "← → ↑ or swipe"} · C note · Z undo · Esc leave</span>
             </p>
           ) : null}
         </div>
       ) : (
         <div className="deck-empty">
-          <span className="deck-empty-mark"><Check size={30} aria-hidden="true" /></span>
+          <span className="deck-empty-mark"><RiCheckLine size={30} aria-hidden="true" /></span>
           <h2>{queue.length ? "All reviewed" : "Nothing waits on you"}</h2>
           {queue.length ? <p>{[tally.done && `${tally.done} done`, tally.sentBack && `${tally.sentBack} sent back`, tally.moved && `${tally.moved} moved`, tally.later && `${tally.later} for later`].filter(Boolean).join(" · ") || "Nothing decided"}</p> : null}
-          <Link className="primary-button" to={boardPath(boardId)}>Back to the board</Link>
+          <RouteButton to={boardPath(boardId)}>Back to the board</RouteButton>
         </div>
       )}
 
       {pending ? (
         <div className="deck-toast" role="status" key={pending.timer}>
           <span>{toastText(pending)}: {pending.card.title}</span>
-          <button type="button" onClick={undo}><Undo2 size={14} aria-hidden="true" />Undo</button>
+          <button type="button" onClick={undo}><RiArrowGoBackLine size={14} aria-hidden="true" />Undo</button>
           <i className="deck-toast-timer" style={{ animationDuration: `${UNDO_MS}ms` }} aria-hidden="true" />
         </div>
       ) : null}
@@ -343,7 +346,7 @@ function Results({ card, decisions }: { card: Card; decisions: Decision[] }) {
           <p className="deck-kicker">Decisions</p>
           <ul className="deck-list">
             {decisions.slice(-3).map((decision) => (
-              <li key={decision.id}>{decision.text}{decision.commits.length ? <span className="deck-commits"><GitCommitHorizontal size={12} aria-hidden="true" />{decision.commits.map((sha) => sha.slice(0, 7)).join(", ")}</span> : null}</li>
+              <li key={decision.id}>{decision.text}{decision.commits.length ? <span className="deck-commits"><RiGitCommitLine size={12} aria-hidden="true" />{decision.commits.map((sha) => sha.slice(0, 7)).join(", ")}</span> : null}</li>
             ))}
           </ul>
         </>
@@ -375,7 +378,7 @@ function StepBody({ card, step, draft, decisions, onPick, onMove }: {
         {question.kind === "text" ? (
           <form className="deck-writing" onSubmit={(event) => { event.preventDefault(); if (text.trim()) onPick(text.trim()); }}>
             <textarea rows={3} autoFocus value={text} placeholder="Your answer" onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (text.trim()) onPick(text.trim()); } }} />
-            <div className="form-actions"><button type="submit" className="primary-button" disabled={!text.trim()}>Next</button></div>
+            <div className="form-actions"><Button type="submit" size="small" disabled={!text.trim()}>Next</Button></div>
           </form>
         ) : null}
       </div>
@@ -403,8 +406,8 @@ function StepBody({ card, step, draft, decisions, onPick, onMove }: {
               {checks.map((check) => {
                 const value = draft.checks[check.id] ?? (check.done ? true : check.problem ?? true);
                 return value === true
-                  ? <li key={check.id} className="is-ok"><Check size={12} aria-hidden="true" />{check.text}</li>
-                  : <li key={check.id} className="is-problem"><X size={12} aria-hidden="true" />{check.text}: {value}</li>;
+                  ? <li key={check.id} className="is-ok"><RiCheckLine size={12} aria-hidden="true" />{check.text}</li>
+                  : <li key={check.id} className="is-problem"><RiCloseLine size={12} aria-hidden="true" />{check.text}: {value}</li>;
               })}
             </ul>
           ) : <p className="deck-text">You skipped everything.</p>}

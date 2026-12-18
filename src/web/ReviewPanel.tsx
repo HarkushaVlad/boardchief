@@ -1,6 +1,8 @@
-import { Bot, Check, Layers, UserRound, X } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Button } from "@/components/base/buttons/button";
+import { LinkButton } from "@/components/base/buttons/link-button";
+import { RiCheckLine, RiCloseLine, RiRobot2Line, RiStackLine, RiUserLine } from "@remixicon/react";
+import { RouteButton } from "./ui.tsx";
 import type { Card, ReviewTurn } from "../core/model.ts";
 import { SWIPEVIEW, draftSaysSomething, emptyDraft, waitsOnOwner, type ReviewDraft } from "./review.ts";
 
@@ -50,14 +52,14 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
     <section className={`panel review-panel ${mine ? "is-mine" : ""}`}>
       <header className="panel-header">
         <h2>Review {mine ? <span className="badge is-turn">Your turn</span> : review.waitingOn === "agent" ? <span className="badge">Waiting on the agent</span> : null}</h2>
-        {mine ? <Link className="tool-button" to={deckPath}><Layers size={14} aria-hidden="true" />{SWIPEVIEW}</Link> : null}
+        {mine ? <RouteButton variant="secondary" size="small" leadingIcon={RiStackLine} to={deckPath}>{SWIPEVIEW}</RouteButton> : null}
       </header>
       {turns.length ? (
         <ol className="review-thread">
-          {earlier > 0 ? <li><button type="button" className="text-button" onClick={() => setShowEarlier((value) => !value)}>{showEarlier ? "Hide earlier turns" : `${earlier} earlier ${earlier === 1 ? "turn" : "turns"}`}</button></li> : null}
+          {earlier > 0 ? <li><LinkButton variant="secondary" size="small" onClick={() => setShowEarlier((value) => !value)}>{showEarlier ? "Hide earlier turns" : `${earlier} earlier ${earlier === 1 ? "turn" : "turns"}`}</LinkButton></li> : null}
           {turns.map((turn, index) => (
             <li key={`${turn.at}-${index}`} className={`review-turn by-${turn.by}`}>
-              <span className="review-turn-who">{turn.by === "agent" ? <Bot size={13} aria-hidden="true" /> : <UserRound size={13} aria-hidden="true" />}{turn.by === "agent" ? "Agent" : "You"}{TURN_LABELS[turn.kind] ? <em>{TURN_LABELS[turn.kind]}</em> : null}<time>{time(turn.at)}</time></span>
+              <span className="review-turn-who">{turn.by === "agent" ? <RiRobot2Line size={13} aria-hidden="true" /> : <RiUserLine size={13} aria-hidden="true" />}{turn.by === "agent" ? "Agent" : "You"}{TURN_LABELS[turn.kind] ? <em>{TURN_LABELS[turn.kind]}</em> : null}<time>{time(turn.at)}</time></span>
               {turn.text ? <p>{turn.text}</p> : null}
             </li>
           ))}
@@ -96,8 +98,8 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
                   <span className="review-check-text">{check.text}</span>
                   {mine ? (
                     <span className="review-check-actions">
-                      <button type="button" className={`chip ${works ? "is-on is-ok" : ""}`} aria-pressed={works} onClick={() => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: true } })}><Check size={13} aria-hidden="true" />Works</button>
-                      <button type="button" className={`chip ${problem !== null ? "is-on is-problem" : ""}`} aria-pressed={problem !== null} onClick={() => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: problem ?? "" } })}><X size={13} aria-hidden="true" />Problem</button>
+                      <button type="button" className={`chip ${works ? "is-on is-ok" : ""}`} aria-pressed={works} onClick={() => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: true } })}><RiCheckLine size={13} aria-hidden="true" />Works</button>
+                      <button type="button" className={`chip ${problem !== null ? "is-on is-problem" : ""}`} aria-pressed={problem !== null} onClick={() => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: problem ?? "" } })}><RiCloseLine size={13} aria-hidden="true" />Problem</button>
                     </span>
                   ) : null}
                   {problem !== null ? (
@@ -117,9 +119,9 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
           <h3>For the agent</h3>
           <textarea rows={2} value={draft.comment} placeholder="What to change, or anything the agent should know" onChange={(event) => setDraft({ ...draft, comment: event.target.value })} />
           <div className="form-actions">
-            <button type="button" className="primary-button" disabled={busy} onClick={() => void send("done")}><Check size={14} aria-hidden="true" />Mark done</button>
-            <button type="button" className="tool-button" disabled={busy || !say} title={say ? undefined : "Write a comment, answer a question or mark a step as a problem first"} onClick={() => void send("send-back")}>Send back to the agent</button>
-            <button type="button" className="text-button" disabled={busy || (!Object.keys(draft.answers).length && !Object.keys(draft.checks).length)} onClick={() => void send("save")}>Save answers</button>
+            <Button size="small" leadingIcon={RiCheckLine} disabled={busy} onClick={() => void send("done")}>Mark done</Button>
+            <Button variant="secondary" size="small" disabled={busy || !say} title={say ? undefined : "Write a comment, answer a question or mark a step as a problem first"} onClick={() => void send("send-back")}>Send back to the agent</Button>
+            <LinkButton variant="secondary" size="small" className="px-2" disabled={busy || (!Object.keys(draft.answers).length && !Object.keys(draft.checks).length)} onClick={() => void send("save")}>Save answers</LinkButton>
           </div>
         </div>
       ) : null}

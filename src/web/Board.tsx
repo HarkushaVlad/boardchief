@@ -14,11 +14,16 @@ import {
 } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDownUp, ChevronDown, ChevronRight, CircleAlert, Layers, Plus, UserRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { STATUS_LABELS, STATUSES, type Card, type Status } from "../core/model.ts";
 import { cardApi, cardPath, send, useBoard, type BoardData } from "./api.ts";
+import { Chip } from "@/components/base/badges/chip";
+import { Counter } from "@/components/base/badges/counter";
+import { Button } from "@/components/base/buttons/button";
+import { LinkButton } from "@/components/base/buttons/link-button";
+import { Select, SelectItem } from "@/components/base/select/select";
+import { RiAddLine, RiArchiveLine, RiArrowDownSLine, RiArrowRightSLine, RiArrowUpDownLine, RiErrorWarningLine, RiStackLine, RiUserLine } from "@remixicon/react";
 import { SWIPEVIEW, swipeviewPath, waitsOnOwner } from "./review.ts";
 import { SORTS, sortCards, storedSort, storeSort, type SortKey } from "./sorting.ts";
 
@@ -141,26 +146,22 @@ export function BoardPage({ boardId }: { boardId: string }) {
         <Link to="/" className="board-home" aria-label="All boards">BoardChief</Link>
         <h1>{data.board.title}</h1>
         <div className="board-tools">
-          <label className="sort-picker" title={SORTS[sort].hint}>
-            <ArrowDownUp size={14} aria-hidden="true" />
-            <span className="visually-hidden">Sort cards</span>
-            <select value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
-              {(Object.keys(SORTS) as SortKey[]).map((key) => <option key={key} value={key}>{SORTS[key].label}</option>)}
-            </select>
-          </label>
+          <Select aria-label="Sort cards" size="sm" value={sort} onChange={(key) => setSort(key as SortKey)} renderValue={() => <span className="inline-flex items-center gap-1.5"><RiArrowUpDownLine size={14} aria-hidden="true" className="text-foreground-icon-secondary" />{SORTS[sort].label}</span>}>
+            {(Object.keys(SORTS) as SortKey[]).map((key) => <SelectItem key={key} id={key} textValue={SORTS[key].label}>{SORTS[key].label}</SelectItem>)}
+          </Select>
           {waiting ? (
-            <Link className="tool-button review-button" to={swipeviewPath(boardId)} title="Review what waits on you, one swipe at a time (R)">
-              <Layers size={14} aria-hidden="true" />{SWIPEVIEW} <small>{waiting}</small>
-            </Link>
+            <Button variant="secondary" size="small" leadingIcon={RiStackLine} className="review-button" title="Review what waits on you, one swipe at a time (R)" onClick={() => navigate(swipeviewPath(boardId))}>
+              {SWIPEVIEW}<Counter className="ms-1.5">{waiting}</Counter>
+            </Button>
           ) : null}
           {archivedCount ? (
-            <button type="button" className={`tool-button ${showArchived ? "is-on" : ""}`} aria-pressed={showArchived} onClick={() => setShowArchived((value) => !value)}>
-              Archived <small>{archivedCount}</small>
-            </button>
+            <Button variant="secondary" size="small" leadingIcon={RiArchiveLine} className={showArchived ? "ring-1 ring-border-focus-ring" : undefined} aria-pressed={showArchived} onClick={() => setShowArchived((value) => !value)}>
+              Archived<Counter className="ms-1.5">{archivedCount}</Counter>
+            </Button>
           ) : null}
-          <button type="button" className="primary-button" onClick={() => setComposerIn("backlog")} title="New card (N)">
-            <Plus size={15} aria-hidden="true" />New card
-          </button>
+          <Button variant="primary" size="small" leadingIcon={RiAddLine} title="New card (N)" onClick={() => setComposerIn("backlog")}>
+            New card
+          </Button>
         </div>
       </header>
       {problem ? <p className="board-problem" role="alert">{problem}<button type="button" onClick={() => setProblem(null)}>Dismiss</button></p> : null}
@@ -219,12 +220,12 @@ function Column({ boardId, status, cards, byId, manual, folded, onToggleFold, co
       <header className="column-header">
         {/* Folding helps only on a phone, where columns stack; on a wide screen every column is in view. */}
         <button type="button" className="icon-button column-fold" aria-expanded={!folded} aria-label={`${folded ? "Show" : "Hide"} ${STATUS_LABELS[status]}`} onClick={onToggleFold}>
-          {folded ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+          {folded ? <RiArrowRightSLine size={15} /> : <RiArrowDownSLine size={15} />}
         </button>
         <h2>{STATUS_LABELS[status]}</h2>
         <span className="column-count">{cards.length}</span>
         <button type="button" className="icon-button column-add" aria-label={`New card in ${STATUS_LABELS[status]}`} title={`New card in ${STATUS_LABELS[status]}`} onClick={onCompose}>
-          <Plus size={15} />
+          <RiAddLine size={15} />
         </button>
       </header>
       <div className="column-body" ref={setNodeRef}>
@@ -287,9 +288,9 @@ function Composer({ boardId, status, onClose, onCreated }: { boardId: string; st
       />
       {problem ? <p className="composer-problem" role="alert">{problem}</p> : null}
       <div className="composer-actions">
-        <button type="submit" className="primary-button" disabled={!title.trim() || busy}>Add</button>
-        <button type="button" className="text-button" disabled={!title.trim() || busy} onClick={() => void create(true)}>Add and open</button>
-        <button type="button" className="text-button" onClick={onClose}>Cancel</button>
+        <Button type="submit" size="small" disabled={!title.trim() || busy}>Add</Button>
+        <LinkButton variant="secondary" size="small" className="px-2" disabled={!title.trim() || busy} onClick={() => void create(true)}>Add and open</LinkButton>
+        <LinkButton variant="secondary" size="small" className="px-2" onClick={onClose}>Cancel</LinkButton>
         <small className="composer-hint">Enter adds · Ctrl+Enter opens · Esc closes</small>
       </div>
     </form>
@@ -309,14 +310,14 @@ function CardTile({ card, boardId, group, lifted = false }: { card: Card; boardI
   const yourTurn = card.status === "review" && card.review?.waitingOn === "owner";
   return (
     <Link to={cardPath(boardId, card.id)} className={`card-tile ${lifted ? "is-lifted" : ""} ${card.isGroup ? "is-group" : ""}`} draggable={false}>
-      {group ? <span className="card-group"><Layers size={11} aria-hidden="true" />{group.title}</span> : null}
-      <span className="card-title">{card.isGroup ? <Layers size={13} aria-hidden="true" /> : null}{card.title}</span>
+      {group ? <span className="card-group"><RiStackLine size={11} aria-hidden="true" />{group.title}</span> : null}
+      <span className="card-title">{card.isGroup ? <RiStackLine size={13} aria-hidden="true" /> : null}{card.title}</span>
       {card.nextStep ? <span className="card-next">{card.nextStep}</span> : null}
       {yourTurn || card.blockedBy || card.tags.length ? (
         <span className="card-badges">
-          {yourTurn ? <span className="badge is-turn"><UserRound size={11} aria-hidden="true" />Your turn</span> : null}
-          {card.blockedBy ? <span className="badge is-blocked"><CircleAlert size={11} aria-hidden="true" />Blocked</span> : null}
-          {card.tags.slice(0, 3).map((tag) => <span key={tag} className="badge">{tag}</span>)}
+          {yourTurn ? <Chip variant="caption" color="yellow" className="gap-1"><RiUserLine size={12} aria-hidden="true" />Your turn</Chip> : null}
+          {card.blockedBy ? <Chip variant="caption" color="rose" className="gap-1"><RiErrorWarningLine size={12} aria-hidden="true" />Blocked</Chip> : null}
+          {card.tags.slice(0, 3).map((tag) => <Chip key={tag} variant="caption" color="neutral">{tag}</Chip>)}
         </span>
       ) : null}
     </Link>

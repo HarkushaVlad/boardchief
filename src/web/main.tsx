@@ -1,11 +1,13 @@
-import { Plus } from "lucide-react";
 import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Link, Navigate, RouterProvider, useNavigate, useParams } from "react-router";
 import type { Board } from "../core/model.ts";
 import { api, boardPath, send } from "./api.ts";
+import { Button } from "@/components/base/buttons/button";
+import { RiAddLine } from "@remixicon/react";
 import { BoardPage } from "./Board.tsx";
 import { CardPage } from "./CardPage.tsx";
+import "@/styles/globals.css";
 import "./styles.css";
 
 function BoardsPage() {
@@ -32,7 +34,7 @@ function BoardsPage() {
         }
       }}>
         <input value={title} placeholder="New board" aria-label="New board title" onChange={(event) => setTitle(event.target.value)} />
-        <button type="submit" className="primary-button" disabled={!title.trim()}><Plus size={15} aria-hidden="true" />Create</button>
+        <Button type="submit" size="small" leadingIcon={RiAddLine} disabled={!title.trim()}>Create</Button>
       </form>
       {problem ? <p className="board-problem" role="alert">{problem}</p> : null}
     </main>

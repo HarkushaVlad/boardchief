@@ -77,8 +77,9 @@ Anywhere but 127.0.0.1 the server only starts behind Cloudflare Access
 - `src/server`: the HTTP API (Hono), `/api/stream`, which tells open pages when anything
   changed, from any process, and the Cloudflare Access check.
 - `src/mcp`: the MCP server for agents.
-- `src/web`: the page (React, React Router, dnd-kit). Each card has its own address,
-  `/b/<board>/c/<card>`.
+- `src/web`: the page (React, React Router, dnd-kit, Motion), built on BoardUI (React Aria +
+  Tailwind CSS v4; components are source in `src/web/components`, added with
+  `npx boardui add <name> --dir src/web`). Each card has its own address, `/b/<board>/c/<card>`.
 - `docs/CONTEXT.md`: the words the product uses.
 
 Checks: `npm test`, `npm run check`.

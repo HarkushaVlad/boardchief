@@ -1,8 +1,12 @@
-import { ArrowLeft, Check, Circle, GitCommitHorizontal, Pencil, Plus, Trash2, UserRound, Bot, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { STATUS_LABELS, STATUSES, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
 import { boardPath, cardApi, send, useCard } from "./api.ts";
+import { Button } from "@/components/base/buttons/button";
+import { LinkButton } from "@/components/base/buttons/link-button";
+import { RiAddLine, RiArrowLeftLine, RiCheckLine, RiCheckboxBlankCircleLine, RiCloseLine, RiDeleteBinLine, RiGitCommitLine, RiPencilLine, RiRobot2Line, RiUserLine } from "@remixicon/react";
+import { AlertDialog, ModalTrigger } from "@/components/base/modal/modal";
+import { Select, SelectItem } from "@/components/base/select/select";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 import { swipeviewPath } from "./review.ts";
 
@@ -35,29 +39,23 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
   return (
     <main className="card-page">
       <header className="card-page-header">
-        <button type="button" className="icon-button" aria-label="Back to the board" onClick={back}><ArrowLeft size={18} /></button>
+        <Button variant="secondary" size="small" iconOnly leadingIcon={RiArrowLeftLine} aria-label="Back to the board" onClick={back} />
         <EditableTitle value={card.title} onSave={(title) => patch({ title })} />
-        <select
-          className={`status-select is-${card.status}`}
-          value={card.status}
-          aria-label="Column"
-          onChange={(event) => act(() => send(cardApi(boardId, cardId, "/move"), "POST", { status: event.target.value as Status }))}
-        >
-          {STATUSES.map((status) => <option key={status} value={status}>{STATUS_LABELS[status]}</option>)}
-        </select>
-        <button
-          type="button"
-          className="icon-button is-danger"
-          aria-label="Delete card"
-          title="Delete card"
-          onClick={() => {
-            if (window.confirm(`Delete “${card.title}” with its decisions? This cannot be undone.`)) {
-              void act(async () => { await send(cardApi(boardId, cardId), "DELETE"); navigate(boardPath(boardId), { replace: true }); });
-            }
-          }}
-        >
-          <Trash2 size={16} />
-        </button>
+        <Select aria-label="Column" size="sm" className={`status-select is-${card.status}`} value={card.status} onChange={(key) => act(() => send(cardApi(boardId, cardId, "/move"), "POST", { status: key as Status }))}>
+          {STATUSES.map((status) => <SelectItem key={status} id={status} textValue={STATUS_LABELS[status]}>{STATUS_LABELS[status]}</SelectItem>)}
+        </Select>
+        <ModalTrigger>
+          <Button variant="secondary" size="small" iconOnly leadingIcon={RiDeleteBinLine} aria-label="Delete card" />
+          <AlertDialog
+            title="Delete this card?"
+            description={`“${card.title}” and its decisions will be gone for good.`}
+            confirmLabel="Delete"
+            onConfirm={async () => {
+              await send(cardApi(boardId, cardId), "DELETE");
+              navigate(boardPath(boardId), { replace: true });
+            }}
+          />
+        </ModalTrigger>
       </header>
       {problem ? <p className="board-problem" role="alert">{problem}<button type="button" onClick={() => setProblem(null)}>Dismiss</button></p> : null}
 
@@ -124,8 +122,8 @@ function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Recor
             </div>
           </div>
           <div className="form-actions">
-            <button type="submit" className="primary-button">Save</button>
-            <button type="button" className="text-button" onClick={() => setEditing(false)}>Cancel</button>
+            <Button type="submit" size="small">Save</Button>
+            <LinkButton variant="secondary" size="small" className="px-2" onClick={() => setEditing(false)}>Cancel</LinkButton>
           </div>
         </form>
       </Panel>
@@ -133,14 +131,14 @@ function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Recor
   }
 
   return (
-    <Panel title="The card" action={<button type="button" className="icon-button" aria-label="Edit the card" onClick={() => setEditing(true)}><Pencil size={14} /></button>}>
+    <Panel title="The card" action={<LinkButton variant="secondary" size="small" leadingIcon={RiPencilLine} aria-label="Edit the card" onClick={() => setEditing(true)} />}>
       <div className="brief">
         {card.goal ? <section><h3>Goal</h3><p className="brief-goal">{card.goal}</p></section> : null}
         {card.doneWhen.length ? (
           <section>
             <h3>Done when</h3>
             <ul className="done-when">
-              {card.doneWhen.map((line) => <li key={line}>{card.status === "done" ? <Check size={14} aria-hidden="true" /> : <Circle size={14} aria-hidden="true" />}<span>{line}</span></li>)}
+              {card.doneWhen.map((line) => <li key={line}>{card.status === "done" ? <RiCheckLine size={14} aria-hidden="true" /> : <RiCheckboxBlankCircleLine size={14} aria-hidden="true" />}<span>{line}</span></li>)}
             </ul>
           </section>
         ) : null}
@@ -160,7 +158,7 @@ function Decisions({ card, onSave, onWithdraw }: { card: CardWithDecisions; onSa
   return (
     <Panel
       title={`Decisions${card.decisions.length ? ` · ${card.decisions.length}` : ""}`}
-      action={<button type="button" className="tool-button" onClick={() => setEditing("new")}><Plus size={14} aria-hidden="true" />Add decision</button>}
+      action={<Button variant="secondary" size="small" leadingIcon={RiAddLine} onClick={() => setEditing("new")}>Add decision</Button>}
     >
       {editing === "new" ? <DecisionForm onCancel={() => setEditing(null)} onSave={(body) => { onSave({ ...body, by: "owner" }); setEditing(null); }} /> : null}
       {!card.decisions.length && editing !== "new" ? <p className="panel-empty">Nothing decided yet. A decision records what was chosen, why, and what was set aside.</p> : null}
@@ -172,17 +170,17 @@ function Decisions({ card, onSave, onWithdraw }: { card: CardWithDecisions; onSa
             <span className="decision-number">{index + 1}</span>
             <div className="decision-body">
               <p className="decision-meta">
-                <span className="decision-author">{decision.by === "owner" ? <UserRound size={12} aria-hidden="true" /> : <Bot size={12} aria-hidden="true" />}{decision.by === "owner" ? "You decided" : "Agent decided"}</span>
+                <span className="decision-author">{decision.by === "owner" ? <RiUserLine size={12} aria-hidden="true" /> : <RiRobot2Line size={12} aria-hidden="true" />}{decision.by === "owner" ? "You decided" : "Agent decided"}</span>
                 <time dateTime={decision.at}>{formatDay(decision.at)}</time>
                 <span className="decision-tools">
-                  <button type="button" className="icon-button" aria-label="Edit decision" onClick={() => setEditing(decision)}><Pencil size={13} /></button>
-                  <button type="button" className="icon-button" aria-label="Withdraw decision" onClick={() => { if (window.confirm("Withdraw this decision?")) onWithdraw(decision.id); }}><X size={13} /></button>
+                  <LinkButton variant="secondary" size="xs" leadingIcon={RiPencilLine} aria-label="Edit decision" onClick={() => setEditing(decision)} />
+                  <LinkButton variant="secondary" size="xs" leadingIcon={RiCloseLine} aria-label="Withdraw decision" onClick={() => { if (window.confirm("Withdraw this decision?")) onWithdraw(decision.id); }} />
                 </span>
               </p>
               <p className="decision-text">{decision.text}</p>
               {decision.rejected ? <p className="decision-rejected"><b>Set aside:</b> {decision.rejected}</p> : null}
               {decision.commits.length ? (
-                <p className="decision-commits">{decision.commits.map((commit) => <code key={commit}><GitCommitHorizontal size={12} aria-hidden="true" />{commit.slice(0, 7)}</code>)}</p>
+                <p className="decision-commits">{decision.commits.map((commit) => <code key={commit}><RiGitCommitLine size={12} aria-hidden="true" />{commit.slice(0, 7)}</code>)}</p>
               ) : null}
             </div>
           </li>
@@ -202,8 +200,8 @@ function DecisionForm({ decision, onSave, onCancel }: { decision?: Decision; onS
       <label>Set aside <small>optional: what else was considered and why not</small></label>
       <textarea rows={2} value={rejected} onChange={(event) => setRejected(event.target.value)} />
       <div className="form-actions">
-        <button type="submit" className="primary-button" disabled={!text.trim()}>Save</button>
-        <button type="button" className="text-button" onClick={onCancel}>Cancel</button>
+        <Button type="submit" size="small" disabled={!text.trim()}>Save</Button>
+        <LinkButton variant="secondary" size="small" className="px-2" onClick={onCancel}>Cancel</LinkButton>
       </div>
     </form>
   );
@@ -214,13 +212,13 @@ function Details({ value, onSave }: { value: string; onSave: (value: string) => 
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   return (
-    <Panel title="Details" action={editing ? null : <button type="button" className="icon-button" aria-label="Edit details" onClick={() => setEditing(true)}><Pencil size={14} /></button>}>
+    <Panel title="Details" action={editing ? null : <LinkButton variant="secondary" size="small" leadingIcon={RiPencilLine} aria-label="Edit details" onClick={() => setEditing(true)} />}>
       {editing ? (
         <form onSubmit={(event) => { event.preventDefault(); onSave(draft); setEditing(false); }}>
           <textarea className="details-editor" rows={14} value={draft} autoFocus onChange={(event) => setDraft(event.target.value)} />
           <div className="form-actions">
-            <button type="submit" className="primary-button">Save</button>
-            <button type="button" className="text-button" onClick={() => { setDraft(value); setEditing(false); }}>Cancel</button>
+            <Button type="submit" size="small">Save</Button>
+            <LinkButton variant="secondary" size="small" className="px-2" onClick={() => { setDraft(value); setEditing(false); }}>Cancel</LinkButton>
           </div>
         </form>
       ) : value.trim() ? <div className="details-text">{value}</div> : <p className="panel-empty">No details. Measurements, links and longer notes go here.</p>}

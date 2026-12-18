@@ -1,20 +1,22 @@
+/* Our names for BoardUI's semantic tokens (styles/theme.css), so every surface follows its theme. */
 :root {
-  --bg: #121212;
-  --surface: #1b1b1c;
-  --surface-raised: #232325;
-  --surface-hover: #2a2a2d;
-  --border: #2e2e31;
-  --border-strong: #3d3d41;
-  --text: #ececee;
-  --text-muted: #a3a3aa;
-  --text-faint: #6f6f77;
-  --accent: #7aa2ff;
+  --font-inter: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --bg: var(--color-background-full);
+  --surface: var(--color-background-secondary-default);
+  --surface-raised: var(--color-background-primary-default);
+  --surface-hover: var(--color-background-tertiary-default);
+  --border: var(--color-separator-border);
+  --border-strong: var(--color-border-button-default);
+  --text: var(--color-text-primary);
+  --text-muted: var(--color-text-secondary);
+  --text-faint: var(--color-text-tertiary);
+  --accent: var(--color-accent-500);
   --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent);
   --danger: #ff6b6b;
   --warn: #f2b45b;
   --done: #5cc98a;
   --radius: 10px;
-  --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: var(--font-sans);
   --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
   color-scheme: dark;
 }

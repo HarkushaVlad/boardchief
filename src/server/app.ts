@@ -34,6 +34,9 @@ export interface AppOptions {
 export function createApp(store: Store, options: AppOptions = {}) {
   const app = new Hono();
 
+  // For the container's health check; says nothing about the board.
+  app.get("/healthz", (c) => c.text("ok"));
+
   const { verifyAccess } = options;
   if (verifyAccess) {
     app.use("*", async (c, next) => {

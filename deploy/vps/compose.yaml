@@ -1,0 +1,20 @@
+# Next to .env (see env.example), in the folder deploy.sh fills. The reverse proxy reaches the
+# container by its name on the shared "proxy" network.
+services:
+  boardchief:
+    build:
+      context: ./app
+      dockerfile: deploy/vps/Dockerfile
+    container_name: ${CONTAINER_NAME}
+    restart: unless-stopped
+    user: "${BOARD_UID}:${BOARD_GID}"
+    environment:
+      BOARDCHIEF_ACCESS_TEAM: ${BOARDCHIEF_ACCESS_TEAM}
+      BOARDCHIEF_ACCESS_AUD: ${BOARDCHIEF_ACCESS_AUD}
+    volumes:
+      - ./data:/data
+    networks: [proxy]
+    mem_limit: 256m
+networks:
+  proxy:
+    external: true

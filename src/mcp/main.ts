@@ -2,16 +2,22 @@
 // Claude Code and Codex start it; it finds the board from the project the agent works in
 // (.boardchief/project.json) and acts as "agent".
 //
+// Settings come from ~/.config/boardchief/agent.env (KEY=value lines), so the Access secret stays out
+// of Claude's and Codex's own config files:
 //   BOARDCHIEF_URL        where the board's server is (default http://127.0.0.1:4317)
 //   BOARDCHIEF_ACCESS_ID  with BOARDCHIEF_ACCESS_SECRET: a Cloudflare Access service token, when the
 //                         board sits behind Cloudflare Access
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { STATUS_LABELS, STATUSES, type Board, type BoardEvent, type Card, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
+
+const SETTINGS = join(homedir(), ".config", "boardchief", "agent.env");
+if (existsSync(SETTINGS)) process.loadEnvFile(SETTINGS);
 
 const BASE = (process.env.BOARDCHIEF_URL ?? "http://127.0.0.1:4317").replace(/\/+$/u, "");
 

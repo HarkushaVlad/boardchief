@@ -23,7 +23,7 @@ before(async () => {
   mkdirSync(join(project, ".boardchief"), { recursive: true });
   writeFileSync(join(project, ".boardchief", "project.json"), JSON.stringify({ board: "iskra" }));
   client = new Client({ name: "test", version: "1" });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(import.meta.dirname, "../src/mcp/main.ts")], cwd: project, env: { ...process.env, BOARDCHIEF_URL: `http://127.0.0.1:${port}` } as Record<string, string> }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(import.meta.dirname, "../src/mcp/main.ts")], cwd: project, env: { ...process.env, HOME: dir, BOARDCHIEF_URL: `http://127.0.0.1:${port}` } as Record<string, string> }));
 });
 
 after(async () => {

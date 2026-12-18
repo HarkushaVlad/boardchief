@@ -39,7 +39,7 @@ board's HTTP API, as "agent". A project names its board in `.boardchief/project.
 Add it to Claude Code (for every project):
 
 ```bash
-claude mcp add -s user boardchief -e BOARDCHIEF_URL=http://127.0.0.1:4317 -- node /path/to/boardchief/src/mcp/main.ts
+claude mcp add -s user boardchief -- node /path/to/boardchief/src/mcp/main.ts
 ```
 
 and to Codex, in `~/.codex/config.toml`:
@@ -48,11 +48,17 @@ and to Codex, in `~/.codex/config.toml`:
 [mcp_servers.boardchief]
 command = "node"
 args = ["/path/to/boardchief/src/mcp/main.ts"]
-env = { BOARDCHIEF_URL = "http://127.0.0.1:4317" }
 ```
 
-A board behind Cloudflare Access also needs a service token: `BOARDCHIEF_ACCESS_ID` and
-`BOARDCHIEF_ACCESS_SECRET`.
+Its settings live in `~/.config/boardchief/agent.env`, so no secret lands in Claude's or Codex's
+config:
+
+```bash
+BOARDCHIEF_URL=https://board.example.com
+# A Cloudflare Access service token, for a board behind Access:
+BOARDCHIEF_ACCESS_ID=...
+BOARDCHIEF_ACCESS_SECRET=...
+```
 
 Tools: `boardchief_list_boards`, `boardchief_get_board`, `boardchief_get_card`,
 `boardchief_create_card`, `boardchief_update_card`, `boardchief_move_card`,

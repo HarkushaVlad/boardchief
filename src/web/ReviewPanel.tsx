@@ -2,7 +2,7 @@ import { Bot, Check, Layers, UserRound, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import type { Card, ReviewTurn } from "../core/model.ts";
-import { draftSaysSomething, emptyDraft, waitsOnOwner, type ReviewDraft } from "./review.ts";
+import { SWIPEVIEW, draftSaysSomething, emptyDraft, waitsOnOwner, type ReviewDraft } from "./review.ts";
 
 const TURN_LABELS: Record<ReviewTurn["kind"], string | null> = { note: null, answered: "Answered", approved: "Marked done", "changes-requested": "Sent back", moved: "Moved" };
 
@@ -50,7 +50,7 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
     <section className={`panel review-panel ${mine ? "is-mine" : ""}`}>
       <header className="panel-header">
         <h2>Review {mine ? <span className="badge is-turn">Your turn</span> : review.waitingOn === "agent" ? <span className="badge">Waiting on the agent</span> : null}</h2>
-        {mine ? <Link className="tool-button" to={deckPath}><Layers size={14} aria-hidden="true" />Review deck</Link> : null}
+        {mine ? <Link className="tool-button" to={deckPath}><Layers size={14} aria-hidden="true" />{SWIPEVIEW}</Link> : null}
       </header>
       {turns.length ? (
         <ol className="review-thread">

@@ -1,6 +1,6 @@
 // The review conversation on a card. The agent asks: a note, questions to decide and steps to
 // check, which puts the card in Review, waiting on the owner. The owner answers — on the card or
-// in the review deck — and decides: done, send back to the agent, or answer and keep going.
+// in Swipeview — and decides: done, send back to the agent, or answer and keep going.
 import { STATUS_LABELS, type Actor, type Review, type ReviewCheck, type ReviewQuestion, type ReviewTurn, type Status } from "./model.ts";
 import { InvalidError } from "./store-errors.ts";
 

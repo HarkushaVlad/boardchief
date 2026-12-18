@@ -44,12 +44,12 @@ function BoardRoute() {
   return <BoardPage key={board} boardId={board!} />;
 }
 
-// The deck brings its animation library; the board does not load it.
-const ReviewDeck = lazy(() => import("./ReviewDeck.tsx").then((module) => ({ default: module.ReviewDeck })));
+// Swipeview brings its animation library; the board does not load it.
+const Swipeview = lazy(() => import("./Swipeview.tsx").then((module) => ({ default: module.Swipeview })));
 
-function ReviewRoute() {
+function SwipeviewRoute() {
   const { board } = useParams();
-  return <Suspense fallback={<main className="page-message"><p>Loading the review…</p></main>}><ReviewDeck key={board} boardId={board!} /></Suspense>;
+  return <Suspense fallback={<main className="page-message"><p>Loading the review…</p></main>}><Swipeview key={board} boardId={board!} /></Suspense>;
 }
 
 function CardRoute() {
@@ -60,7 +60,7 @@ function CardRoute() {
 const router = createBrowserRouter([
   { path: "/", element: <BoardsPage /> },
   { path: "/b/:board", element: <BoardRoute /> },
-  { path: "/b/:board/review", element: <ReviewRoute /> },
+  { path: "/b/:board/swipeview", element: <SwipeviewRoute /> },
   { path: "/b/:board/c/:card", element: <CardRoute /> },
   { path: "*", element: <main className="page-message"><p>Nothing here.</p><Link to="/">All boards</Link></main> },
 ]);

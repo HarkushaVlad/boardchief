@@ -28,7 +28,7 @@ steps to check, and turns. The owner marks the card done or sends it back with a
 
 **Owner** / **Agent**: who did something. Every change is recorded with one of them.
 
-**Review deck**: the cards that wait on the owner, one step at a time: each question, each step
+**Swipeview**: the quick review: the cards that wait on the owner, one step at a time: each question, each step
 to check, then the decision. Right is yes / works / done, left is no / problem / send back, up is
 skip or later. A decision can be undone for five seconds before it is sent. The card page shows
 the same review as one form.

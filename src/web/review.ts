@@ -1,5 +1,10 @@
 // What the owner still has to do on a card in review, as steps. The card page shows them as one
-// form; the review deck shows them one at a time.
+// form; Swipeview shows them one at a time.
+
+/** The quick review mode: one step at a time, swiped. */
+export const SWIPEVIEW = "Swipeview";
+
+export const swipeviewPath = (boardId: string) => `/b/${encodeURIComponent(boardId)}/swipeview`;
 import type { Card, ReviewCheck, ReviewQuestion } from "../core/model.ts";
 
 export type ReviewStep =

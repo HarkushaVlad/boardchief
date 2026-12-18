@@ -1,4 +1,4 @@
-// The review deck: everything waiting on the owner, one step at a time — first what the agent did,
+// Swipeview, the quick review: everything waiting on the owner, one step at a time — first what the agent did,
 // then each question and step to check, then the decision. Swipe or press an arrow: right is
 // yes / works / done, left is no / problem / send back, up is skip or later. C writes a note for the
 // agent at any step. Every decision can be undone for a few seconds before it is sent.
@@ -8,10 +8,8 @@ import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion,
 import { Link, useNavigate } from "react-router";
 import { STATUS_LABELS, type Card, type Decision, type Status } from "../core/model.ts";
 import { boardPath, cardApi, cardPath, send, useBoard } from "./api.ts";
-import { draftSaysSomething, emptyDraft, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
+import { SWIPEVIEW, draftSaysSomething, emptyDraft, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
 import { sortCards } from "./sorting.ts";
-
-export const DECK_NAME = "Review deck";
 
 type Direction = "left" | "right" | "up";
 type Verdict = "done" | "send-back" | "save" | "move";
@@ -31,7 +29,7 @@ interface Pending {
 
 const buzz = () => navigator.vibrate?.(8);
 
-export function ReviewDeck({ boardId }: { boardId: string }) {
+export function Swipeview({ boardId }: { boardId: string }) {
   const { data, reload } = useBoard(boardId);
   const navigate = useNavigate();
   // Cards are taken once: the deck does not reshuffle while the owner works through it.
@@ -229,7 +227,7 @@ export function ReviewDeck({ boardId }: { boardId: string }) {
     <main className="deck-page">
       <header className="deck-header">
         <Link to={boardPath(boardId)} className="icon-button" aria-label="Back to the board"><ArrowLeft size={18} /></Link>
-        <h1>{DECK_NAME}</h1>
+        <h1>{SWIPEVIEW}</h1>
         {card ? <span className="deck-progress">{cardIndex + 1} of {queue.length}</span> : null}
         <div className="deck-progress-bar" aria-hidden="true"><span style={{ width: `${queue.length ? (Math.min(cardIndex, queue.length) / queue.length) * 100 : 100}%` }} /></div>
       </header>

@@ -45,6 +45,8 @@ export interface ReviewCheck {
   id: string;
   text: string;
   done: boolean;
+  /** What the owner found wrong when the step failed. */
+  problem?: string | null;
 }
 
 export interface ReviewTurn {

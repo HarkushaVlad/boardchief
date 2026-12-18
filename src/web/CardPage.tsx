@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { STATUS_LABELS, STATUSES, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
 import { boardPath, cardApi, send, useCard } from "./api.ts";
+import { ReviewPanel } from "./ReviewPanel.tsx";
 
 function formatDay(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
@@ -59,6 +60,7 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
       </header>
       {problem ? <p className="board-problem" role="alert">{problem}<button type="button" onClick={() => setProblem(null)}>Dismiss</button></p> : null}
 
+      <ReviewPanel card={card} deckPath={`${boardPath(boardId)}/review`} onRespond={(verdict, draft) => act(() => send(cardApi(boardId, cardId, "/review/respond"), "POST", { verdict, answers: draft.answers, checks: draft.checks, comment: draft.comment.trim() || null }))} />
       <Brief card={card} onSave={patch} />
       <Decisions card={card} onSave={(body) => act(() => send(cardApi(boardId, cardId, "/decisions"), "POST", body))} onWithdraw={(id) => act(() => send(cardApi(boardId, cardId, `/decisions/${id}`), "DELETE"))} />
       <Details value={card.details} onSave={(details) => patch({ details })} />

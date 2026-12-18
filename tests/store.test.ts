@@ -58,3 +58,33 @@ test("decisions are recorded, amended and withdrawn; history records each change
   assert.equal(store.card("iskra", "alpha").decisions.length, 0);
   assert.deepEqual(store.events("iskra").map((event) => event.kind), ["decision.withdraw", "decision.edit", "decision.add", "card.create", "board.create"]);
 });
+
+test("the agent asks, the owner answers: done, send back, or save for later", () => {
+  const store = fresh();
+  store.createCard("iskra", { title: "Alpha", status: "in-progress" });
+  const asked = store.askOwner("iskra", "alpha", {
+    note: "Built the page.",
+    questions: [{ prompt: "Keep the blue?", kind: "yes-no" }, { prompt: "Which font?", kind: "choice", options: ["Inter", "Geist"] }],
+    checks: ["Open the page", "Resize to a phone"],
+  });
+  assert.equal(asked.status, "review");
+  assert.equal(asked.review?.waitingOn, "owner");
+
+  const saved = store.respondToReview("iskra", "alpha", { verdict: "save", answers: { q1: "yes" }, checks: { c1: true } });
+  assert.equal(saved.status, "review");
+  assert.equal(saved.review?.waitingOn, "owner");
+  assert.equal(saved.review?.questions[0]?.answer, "yes");
+  assert.throws(() => store.respondToReview("iskra", "alpha", { verdict: "answer", answers: { q2: "Comic Sans" } }), InvalidError);
+  assert.throws(() => store.respondToReview("iskra", "alpha", { verdict: "send-back" }), InvalidError);
+
+  const back = store.respondToReview("iskra", "alpha", { verdict: "send-back", checks: { c2: "The menu overlaps the title." } });
+  assert.equal(back.status, "todo");
+  assert.equal(back.review?.waitingOn, "agent");
+  assert.match(back.review?.thread.at(-1)?.text ?? "", /✗ Resize to a phone: The menu overlaps the title\./u);
+
+  store.askOwner("iskra", "alpha", { note: "Fixed the menu." });
+  const done = store.respondToReview("iskra", "alpha", { verdict: "done" });
+  assert.equal(done.status, "done");
+  assert.equal(done.review?.waitingOn, null);
+  assert.ok(done.completedAt);
+});

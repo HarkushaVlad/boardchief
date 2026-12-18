@@ -15,8 +15,10 @@ import {
 } from "./model.ts";
 import { rankBetween } from "./rank.ts";
 
-export class NotFoundError extends Error {}
-export class InvalidError extends Error {}
+import { NotFoundError, InvalidError } from "./store-errors.ts";
+import { ask, respond, type AskInput, type RespondInput } from "./review.ts";
+
+export { NotFoundError, InvalidError };
 
 const MAX_TITLE = 200;
 const MAX_TEXT = 4000;
@@ -349,6 +351,36 @@ export class Store {
     transaction(this.db, () => {
       this.db.prepare("DELETE FROM decisions WHERE board_id = ? AND id = ?").run(boardId, decisionId);
       this.event(boardId, cardId, actor, "decision.withdraw", `Withdrew a decision on ${card.title}`);
+    });
+  }
+
+  // ---------- Review ----------
+
+  /** The agent asks the owner on the card; the card goes to Review. */
+  askOwner(boardId: string, cardId: string, input: AskInput, actor: Actor = "agent"): Card {
+    const card = this.card(boardId, cardId);
+    if (card.status === "done" || card.status === "archived") throw new InvalidError(`${card.title} is closed; move it back to Todo before asking about it.`);
+    const at = now();
+    const review = ask(card.review, input, at);
+    return transaction(this.db, () => {
+      if (card.status !== "review") this.moveCard(boardId, cardId, { status: "review", position: "bottom" }, actor);
+      this.db.prepare("UPDATE cards SET review = ?, updated_at = ? WHERE board_id = ? AND id = ?").run(JSON.stringify(review), at, boardId, cardId);
+      this.event(boardId, cardId, actor, "review.ask", `Asked the owner about ${card.title}`);
+      return this.card(boardId, cardId);
+    });
+  }
+
+  /** The owner answers and decides. */
+  respondToReview(boardId: string, cardId: string, input: RespondInput, actor: Actor = "owner"): Card {
+    const card = this.card(boardId, cardId);
+    const at = now();
+    const { review, status } = respond(card.review, input, at, card.title);
+    return transaction(this.db, () => {
+      if (status && status !== card.status) this.moveCard(boardId, cardId, { status, position: "top" }, actor);
+      this.db.prepare("UPDATE cards SET review = ?, updated_at = ? WHERE board_id = ? AND id = ?").run(JSON.stringify(review), at, boardId, cardId);
+      const summary = input.verdict === "done" ? `Marked ${card.title} done` : input.verdict === "save" ? `Answered part of the review of ${card.title}` : `Sent ${card.title} back to the agent`;
+      this.event(boardId, cardId, actor, `review.${input.verdict}`, summary);
+      return this.card(boardId, cardId);
     });
   }
 

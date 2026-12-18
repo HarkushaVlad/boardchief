@@ -19,6 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { STATUS_LABELS, STATUSES, type Card, type Status } from "../core/model.ts";
 import { cardApi, cardPath, send, useBoard, type BoardData } from "./api.ts";
+import { waitsOnOwner } from "./review.ts";
 import { SORTS, sortCards, storedSort, storeSort, type SortKey } from "./sorting.ts";
 
 const BOARD_STATUSES = STATUSES.filter((status) => status !== "archived");
@@ -39,6 +40,7 @@ export function BoardPage({ boardId }: { boardId: string }) {
   const { data, error, reload, setData } = useBoard(boardId);
   const [sort, setSort] = useState<SortKey>(() => storedSort(boardId));
   const [showArchived, setShowArchived] = useState(false);
+  const navigate = useNavigate();
   const [composerIn, setComposerIn] = useState<Status | null>(null);
   const [folded, setFolded] = useState<Partial<Record<Status, boolean>>>(() => JSON.parse(localStorage.getItem(`boardchief:folded:${boardId}`) ?? "{}"));
   const [dragColumns, setDragColumns] = useState<Columns | null>(null);
@@ -55,15 +57,20 @@ export function BoardPage({ boardId }: { boardId: string }) {
         event.preventDefault();
         setComposerIn("backlog");
       }
+      if (event.key === "r" && !event.metaKey && !event.ctrlKey && !event.altKey && document.querySelector(".review-button")) {
+        event.preventDefault();
+        navigate(`/b/${boardId}/review`);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [boardId, navigate]);
 
   const cards = data?.cards ?? [];
   const byId = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards]);
   const columns = useMemo(() => dragColumns ?? columnsOf(cards, sort), [cards, dragColumns, sort]);
   const statuses = showArchived ? STATUSES : BOARD_STATUSES;
+  const waiting = cards.filter(waitsOnOwner).length;
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -141,6 +148,11 @@ export function BoardPage({ boardId }: { boardId: string }) {
               {(Object.keys(SORTS) as SortKey[]).map((key) => <option key={key} value={key}>{SORTS[key].label}</option>)}
             </select>
           </label>
+          {waiting ? (
+            <Link className="tool-button review-button" to={`/b/${boardId}/review`} title="Go through what waits on you (R)">
+              <Layers size={14} aria-hidden="true" />Review <small>{waiting}</small>
+            </Link>
+          ) : null}
           {archivedCount ? (
             <button type="button" className={`tool-button ${showArchived ? "is-on" : ""}`} aria-pressed={showArchived} onClick={() => setShowArchived((value) => !value)}>
               Archived <small>{archivedCount}</small>

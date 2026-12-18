@@ -76,8 +76,9 @@ export function openDb(path: string): Db {
   return db;
 }
 
-/** Runs `work` in one transaction: all of it lands, or none of it. */
+/** Runs `work` in one transaction: all of it lands, or none of it. Nested calls join the outer one. */
 export function transaction<T>(db: Db, work: () => T): T {
+  if (db.isTransaction) return work();
   db.exec("BEGIN IMMEDIATE");
   try {
     const result = work();

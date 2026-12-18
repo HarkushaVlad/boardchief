@@ -3,6 +3,7 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { isStatus, type Actor } from "../core/model.ts";
+import { OWNER_VERDICTS, type OwnerVerdict } from "../core/review.ts";
 import { InvalidError, NotFoundError, Store } from "../core/store.ts";
 
 type Body = Record<string, unknown>;
@@ -116,6 +117,29 @@ export function createApp(store: Store) {
   api.delete("/boards/:board/cards/:card/decisions/:decision", (c) => {
     store.withdrawDecision(c.req.param("board"), c.req.param("card"), c.req.param("decision"));
     return c.body(null, 204);
+  });
+
+  api.post("/boards/:board/cards/:card/review/ask", async (c) => {
+    const body = await c.req.json<Body>();
+    const questions = Array.isArray(body.questions) ? body.questions as Array<{ prompt: string; kind: "choice" | "yes-no" | "text"; options?: string[] }> : undefined;
+    const card = store.askOwner(c.req.param("board"), c.req.param("card"), defined({
+      note: nullableString(body.note),
+      questions,
+      checks: stringList(body.checks),
+    }), "agent");
+    return c.json({ card });
+  });
+
+  api.post("/boards/:board/cards/:card/review/respond", async (c) => {
+    const body = await c.req.json<Body>();
+    if (!(OWNER_VERDICTS as readonly unknown[]).includes(body.verdict)) throw new InvalidError(`verdict must be one of: ${OWNER_VERDICTS.join(", ")}.`);
+    const card = store.respondToReview(c.req.param("board"), c.req.param("card"), defined({
+      verdict: body.verdict as OwnerVerdict,
+      answers: body.answers && typeof body.answers === "object" ? body.answers as Record<string, string> : undefined,
+      checks: body.checks && typeof body.checks === "object" ? body.checks as Record<string, true | string> : undefined,
+      comment: nullableString(body.comment),
+    }));
+    return c.json({ card });
   });
 
   api.get("/boards/:board/events", (c) => c.json({ events: store.events(c.req.param("board")) }));

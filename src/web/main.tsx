@@ -6,6 +6,7 @@ import type { Board } from "../core/model.ts";
 import { api, boardPath, send } from "./api.ts";
 import { BoardPage } from "./Board.tsx";
 import { CardPage } from "./CardPage.tsx";
+import { ReviewDeck } from "./ReviewDeck.tsx";
 import "./styles.css";
 
 function BoardsPage() {
@@ -44,6 +45,11 @@ function BoardRoute() {
   return <BoardPage key={board} boardId={board!} />;
 }
 
+function ReviewRoute() {
+  const { board } = useParams();
+  return <ReviewDeck key={board} boardId={board!} />;
+}
+
 function CardRoute() {
   const { board, card } = useParams();
   return <CardPage key={`${board}/${card}`} boardId={board!} cardId={card!} />;
@@ -52,6 +58,7 @@ function CardRoute() {
 const router = createBrowserRouter([
   { path: "/", element: <BoardsPage /> },
   { path: "/b/:board", element: <BoardRoute /> },
+  { path: "/b/:board/review", element: <ReviewRoute /> },
   { path: "/b/:board/c/:card", element: <CardRoute /> },
   { path: "*", element: <main className="page-message"><p>Nothing here.</p><Link to="/">All boards</Link></main> },
 ]);

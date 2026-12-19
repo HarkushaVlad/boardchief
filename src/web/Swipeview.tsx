@@ -948,7 +948,11 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
   return (
     <motion.article
       ref={article}
-      className="absolute inset-0 flex origin-bottom cursor-grab touch-none flex-col rounded-3xl border border-border-button-default bg-background-secondary-default shadow-lg select-none active:cursor-grabbing [&_textarea]:select-text"
+      // touch-none on everything inside, not only the card: a browser reads touch-action only up to
+      // the nearest scroller, so the card's own scroll region (or a wide code block) would pan by
+      // itself on a phone and cancel the gesture; the gesture scrolls the card's region by hand. Fields keep
+      // their own touch, as the gesture leaves them alone.
+      className="absolute inset-0 flex origin-bottom cursor-grab touch-none flex-col rounded-3xl border border-border-button-default bg-background-secondary-default shadow-lg select-none active:cursor-grabbing [&_*]:touch-none [&_textarea]:touch-auto [&_textarea]:select-text"
       style={{ x: shownX, y: shownY, rotate }}
       initial={reduce ? false : from}
       animate={{ scale: 1, opacity: 1 }}

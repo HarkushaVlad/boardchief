@@ -17,7 +17,9 @@ import { RadioCard } from "@/components/base/radio/radio-card";
 import { RadioGroup } from "@/components/base/radio/radio";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { toast } from "@/components/base/toast/toast";
-import BorderGlow from "@/components/reactbits/border-glow";
+import { Focusable } from "react-aria-components";
+import { Tooltip, TooltipTrigger } from "@/components/base/tooltip/tooltip";
+import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { cx } from "@/utils/cx";
 import {
   RiArrowGoBackLine, RiArrowLeftLine, RiArrowRightLine, RiCheckboxCircleLine,
@@ -319,10 +321,23 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
               <Action side="left" label={sides.left} ready={sides.leftReady} onPress={() => answer("left")} />
               <Action side="right" label={sides.right} ready={sides.rightReady} onPress={() => answer("right")} />
             </div>
-            <p className="flex flex-wrap items-center justify-center gap-1 text-caption-1-regular text-text-tertiary pointer-coarse:hidden">
-              <Kbd>←</Kbd><Kbd>→</Kbd> answer{visible.length > 1 ? <> · drag down or up, <Kbd>↓</Kbd><Kbd>↑</Kbd> next card</> : null} · <Kbd>⌫</Kbd> back · <Kbd>Z</Kbd> undo · <Kbd>Esc</Kbd> leave
-            </p>
-            {visible.length > 1 ? <p className="text-center text-caption-1-regular text-text-tertiary pointer-fine:hidden">Swipe to answer · pull down for the next card</p> : null}
+            {/* The keys stay out of sight behind a "?" until the pointer rests on it (no keyboard on a phone). */}
+            <div className="flex justify-end pointer-coarse:hidden">
+              <TooltipTrigger delay={150}>
+                {/* BoardUI's LinkButton is a plain <button>: Focusable gives React Aria's tooltip its hover and focus. */}
+                <Focusable><LinkButton variant="secondary" size="small" leadingIcon={RiQuestionLine} aria-label="Keyboard shortcuts" /></Focusable>
+                <Tooltip placement="top end" size="md">
+                  <ul className="grid gap-1.5 text-caption-1-regular text-text-secondary">
+                    <li className="flex items-center gap-1.5"><Kbd>←</Kbd><Kbd>→</Kbd> answer the step</li>
+                    {visible.length > 1 ? <li className="flex items-center gap-1.5"><Kbd>↓</Kbd><Kbd>↑</Kbd> next or previous card</li> : null}
+                    <li className="flex items-center gap-1.5"><Kbd>1</Kbd>–<Kbd>9</Kbd> pick an option</li>
+                    <li className="flex items-center gap-1.5"><Kbd>⌫</Kbd> back a step</li>
+                    <li className="flex items-center gap-1.5"><Kbd>Z</Kbd> undo a decision</li>
+                    <li className="flex items-center gap-1.5"><Kbd>Esc</Kbd> leave</li>
+                  </ul>
+                </Tooltip>
+              </TooltipTrigger>
+            </div>
           </>
         ) : (
           <Finished reviewed={decidedCount} total={queue.length} leave={leave} cardId={cardId} />
@@ -352,31 +367,17 @@ function AgentNote({ boardId, card }: { boardId: string; card: Card }) {
 function Action({ side, label, ready, onPress }: { side: Side; label: string | null; ready: boolean; onPress: () => void }) {
   const Icon = side === "left" ? RiArrowLeftLine : RiArrowRightLine;
   return (
-    // React Bits' BorderGlow: the edge nearest the pointer lights up, so the side you are about to
-    // pick answers before you press it.
-    <BorderGlow
-      className={cx(!label && "invisible")}
-      backgroundColor="transparent"
-      borderRadius={16}
-      glowRadius={28}
-      glowIntensity={1}
-      edgeSensitivity={10}
-      coneSpread={30}
-      colors={side === "right" ? ["var(--color-accent-300)", "var(--color-accent-500)", "var(--color-accent-100)"] : ["var(--color-accent-400)", "var(--color-accent-700)", "var(--color-accent-300)"]}
-      glowColor={side === "right" ? "215 95 75" : "215 60 65"}
+    <Button
+      variant={side === "right" ? "primary" : "secondary"}
+      leadingIcon={side === "left" ? Icon : undefined}
+      trailingIcon={side === "right" ? Icon : undefined}
+      // Not disabled: a press that cannot answer yet says what is missing, like a refused swipe.
+      className={cx("h-12 w-full justify-center rounded-2xl", !label && "invisible", !ready && "opacity-50")}
+      aria-disabled={!ready}
+      onClick={onPress}
     >
-      <Button
-        variant={side === "right" ? "primary" : "secondary"}
-        leadingIcon={side === "left" ? Icon : undefined}
-        trailingIcon={side === "right" ? Icon : undefined}
-        // Not disabled: a press that cannot answer yet says what is missing, like a refused swipe.
-        className={cx("h-12 w-full justify-center rounded-2xl", !ready && "opacity-50")}
-        aria-disabled={!ready}
-        onClick={onPress}
-      >
-        {label ?? ""}
-      </Button>
-    </BorderGlow>
+      {label ?? ""}
+    </Button>
   );
 }
 
@@ -458,6 +459,8 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
 }) {
   const prompt = "text-title-3-semibold text-pretty text-text-primary";
   // After a refused swipe the part still to fill is outlined for a moment, with what it needs under it.
+  // After a refused swipe, the part still to fill shakes, with what it needs under it for a moment.
+  const reduce = useReducedMotion();
   const [flash, setFlash] = useState<string | null>(null);
   const seen = useRef(refusal.count);
   const target = useRef<HTMLDivElement>(null);
@@ -465,14 +468,18 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
     if (refusal.count === seen.current) return;
     seen.current = refusal.count;
     setFlash(refusal.text);
-    target.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const element = target.current;
+    if (element) {
+      element.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      if (!reduce) void animate(element, { x: [0, -10, 8, -6, 3, 0] }, { duration: 0.42, ease: "easeOut" });
+    }
     const timer = window.setTimeout(() => setFlash(null), 1800);
     return () => window.clearTimeout(timer);
-  }, [refusal]);
+  }, [refusal, reduce]);
   const needed = (child: ReactNode) => (
-    <div ref={target} className={cx("grid scroll-mb-4 gap-2 rounded-2xl outline-2 outline-offset-4 transition-[outline-color] duration-300", flash ? "outline-border-error-default" : "outline-transparent")}>
+    <div ref={target} className="grid scroll-mb-4 gap-2">
       {child}
-      {flash ? <p role="status" className="text-body-2-medium text-text-error-primary">{flash}</p> : null}
+      {flash ? <p role="status" className="text-body-2-regular text-text-secondary">{flash}</p> : null}
     </div>
   );
   const field = (label: string, placeholder: string) => (
@@ -498,14 +505,14 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
         <Kicker icon={RiQuestionLine}>The agent asks</Kicker>
         <h2 className={prompt}>{question.prompt}</h2>
         <MediaRow boardId={boardId} media={question.media ?? []} labels />
-        {question.kind === "choice" ? needed(
+        {question.kind === "choice" ? needed(<>
           <RadioGroup aria-label={question.prompt} value={chosen} onChange={onPick}>
             {question.options?.map((option, index) => (
               <RadioCard key={option} value={option} title={<span className="inline-flex items-center gap-3"><Kbd className="min-w-5 pointer-coarse:hidden">{index + 1}</Kbd>{option}</span>} />
             ))}
-          </RadioGroup>,
-        ) : null}
-        {question.kind === "choice" ? field(`Your own answer: ${question.prompt}`, "Or your own answer, then swipe right") : null}
+          </RadioGroup>
+          {field(`Your own answer: ${question.prompt}`, "Or your own answer, then swipe right")}
+        </>) : null}
         {question.kind === "text" ? needed(field(question.prompt, "Your answer, then swipe right")) : null}
       </div>
     );
@@ -601,15 +608,16 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
   const [lean, setLean] = useState<{ side: Side | null; strength: number }>({ side: null, strength: 0 });
   const article = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const fade = useScrollFade();
   const latest = useRef({ canLeft, canRight, canVertical, onSwipe });
   latest.current = { canLeft, canRight, canVertical, onSwipe };
 
-  // A refused answer: the card shakes back from wherever the finger left it.
-  const shaken = useRef(refusals);
+  // A refused answer: the card springs back; what still needs an answer shakes (StepBody).
+  const refused = useRef(refusals);
   useEffect(() => {
-    if (refusals === shaken.current) return;
-    shaken.current = refusals;
-    void animate(x, reduce ? 0 : [x.get(), -14, 11, -7, 4, 0], reduce ? { duration: 0 } : { duration: 0.4, ease: "easeOut" });
+    if (refusals === refused.current) return;
+    refused.current = refusals;
+    void animate(x, 0, reduce ? { duration: 0 } : BACK_SPRING);
   }, [refusals, reduce, x]);
 
   useMotionValueEvent(x, "change", (value) => setLean({ side: value > 24 ? "right" : value < -24 ? "left" : null, strength: Math.min(1, Math.abs(value) / 120) }));
@@ -785,8 +793,13 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
           {labels[side]}
         </span>
       ) : null}
-      <div ref={scroller} className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
-        {children}
+      {/* Long content scrolls inside the card: a thin bar kept clear of the rounded corners, and
+          the top edge softens once scrolled (BoardUI's ScrollFade). */}
+      <div className="relative my-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
+        <ScrollFade progress={fade.progress} surfaceClassName="from-background-secondary-default" />
+        <div ref={scroller} onScroll={fade.onScroll} className="bc-scrollbar me-1 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto overscroll-contain px-4 py-2 sm:ps-6 sm:pe-5 sm:py-4">
+          {children}
+        </div>
       </div>
     </motion.article>
   );

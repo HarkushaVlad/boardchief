@@ -322,13 +322,13 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
                 {face(card, true)}
               </SwipeCard>
             </section>
-            <div className="grid shrink-0 grid-cols-[auto_1fr_1fr] gap-2.5">
+            <div className="relative z-20 grid shrink-0 grid-cols-[auto_1fr_1fr] gap-2.5">
               <Button variant="secondary" className="h-12 rounded-2xl" iconOnly leadingIcon={RiArrowGoBackLine} aria-label="Back a step" disabled={here.step === 0} onClick={back} />
               <Action side="left" label={sides.left} ready={sides.leftReady} onPress={() => answer("left")} />
               <Action side="right" label={sides.right} ready={sides.rightReady} onPress={() => answer("right")} />
             </div>
             {/* The keys stay out of sight behind a "?" until the pointer rests on it (no keyboard on a phone). */}
-            <div className="flex justify-end pointer-coarse:hidden">
+            <div className="relative z-20 flex justify-end pointer-coarse:hidden">
               <TooltipTrigger delay={150}>
                 {/* BoardUI's LinkButton is a plain <button>: Focusable gives React Aria's tooltip its hover and focus. */}
                 <Focusable><LinkButton variant="secondary" size="small" leadingIcon={RiQuestionLine} aria-label="Keyboard shortcuts" /></Focusable>
@@ -664,13 +664,17 @@ function Sheet({ depth, out, children }: { depth: number; out: MotionValue<numbe
   );
 }
 
+/** A pull that cannot answer: how far the finger may go before it is refused, and how much of it the card follows (130 × 0.4 ≈ 52px). */
+const REFUSE_PX = 130;
+const REFUSE_GIVE = 0.4;
+
 /** How far each step under the front card sits lower, and how much smaller. */
 const SHEET_Y = 11;
 const SHEET_SCALE = 0.05;
 /** Blur and darkening per place in the stack, and the pull at which the stack has moved up a place. */
 const SHEET_BLUR = 1.2;
 const SHEET_DIM = 0.12;
-const SHEET_PULL = 220;
+const SHEET_PULL = 420;
 
 /**
  * The card in front. Thrown left or right it answers the step; pulled down or up it goes and the
@@ -779,13 +783,13 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
       const { canLeft: left, canRight: right, canVertical: vertical } = latest.current;
       if (axis === "x") {
         const ready = dx > 0 ? right : left;
-        if (!ready && Math.abs(dx) > 50) {
+        if (!ready && Math.abs(dx) > REFUSE_PX) {
           spent = true;
           void animate(driftY, 0, BACK_SPRING);
           latest.current.onSwipe(dx > 0 ? "right" : "left");
           return;
         }
-        x.set(dx * (ready ? 1 : 0.3));
+        x.set(dx * (ready ? 1 : REFUSE_GIVE));
         driftY.set(soft(dy));
       } else if (scrolling) content.scrollTop = scrollFrom - dy;
       else {

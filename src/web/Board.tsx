@@ -21,7 +21,7 @@ import { Kbd } from "@/components/base/kbd/kbd";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { cx } from "@/utils/cx";
-import { PageMessage, reportProblem, RouteLink, useShortcuts } from "./ui.tsx";
+import { PageMessage, reportProblem, RouteLink, tagColor, useShortcuts } from "./ui.tsx";
 import { Switch } from "@/components/base/switch/switch";
 import { STATUS_LABELS, STATUSES, type Card, type Status } from "../core/model.ts";
 import { cardApi, cardPath, send, useBoard, type BoardData } from "./api.ts";
@@ -30,16 +30,20 @@ import { Counter } from "@/components/base/badges/counter";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { Select, SelectItem } from "@/components/base/select/select";
-import { RiAddLine, RiArrowDownSLine, RiArrowRightSLine, RiArrowUpDownLine, RiErrorWarningLine, RiStackLine, RiUserLine } from "@remixicon/react";
+import { RiAddLine, RiArrowDownSLine, RiArrowRightSLine, RiArrowUpDownLine, RiDraggable, RiErrorWarningLine, RiStackLine, RiUserLine } from "@remixicon/react";
 import { SWIPEVIEW, swipeviewPath, waitsOnOwner } from "./review.ts";
-import { SORTS, sortCards, storedSort, storeSort, type SortKey } from "./sorting.ts";
+import { SORTS, sortCards, storedSorts, storeSorts, type SortKey } from "./sorting.ts";
 
 const BOARD_STATUSES = STATUSES.filter((status) => status !== "archived");
 type Columns = Record<Status, string[]>;
 
-function columnsOf(cards: Card[], sort: SortKey): Columns {
+type Sorts = Partial<Record<Status, SortKey>>;
+
+const sortOf = (sorts: Sorts, status: Status): SortKey => sorts[status] ?? "manual";
+
+function columnsOf(cards: Card[], sorts: Sorts): Columns {
   const columns = Object.fromEntries(STATUSES.map((status) => [status, [] as string[]])) as Columns;
-  for (const card of sortCards(cards, sort)) columns[card.status].push(card.id);
+  for (const status of STATUSES) columns[status] = sortCards(cards.filter((card) => card.status === status), sortOf(sorts, status)).map((card) => card.id);
   return columns;
 }
 
@@ -50,7 +54,7 @@ function columnOf(columns: Columns, id: string): Status | null {
 
 export function BoardPage({ boardId }: { boardId: string }) {
   const { data, error, reload, setData } = useBoard(boardId);
-  const [sort, setSort] = useState<SortKey>(() => storedSort(boardId));
+  const [sorts, setSorts] = useState<Sorts>(() => storedSorts(boardId));
   const [showArchived, setShowArchived] = useState(false);
   const navigate = useNavigate();
   const [composerIn, setComposerIn] = useState<Status | null>(null);
@@ -58,7 +62,7 @@ export function BoardPage({ boardId }: { boardId: string }) {
   const [dragColumns, setDragColumns] = useState<Columns | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
 
-  useEffect(() => { storeSort(boardId, sort); }, [boardId, sort]);
+  useEffect(() => { storeSorts(boardId, sorts); }, [boardId, sorts]);
   useEffect(() => { localStorage.setItem(`boardchief:folded:${boardId}`, JSON.stringify(folded)); }, [boardId, folded]);
   useShortcuts((event) => {
     if (event.key === "n") { setComposerIn("backlog"); return true; }
@@ -68,7 +72,7 @@ export function BoardPage({ boardId }: { boardId: string }) {
 
   const cards = data?.cards ?? [];
   const byId = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards]);
-  const columns = useMemo(() => dragColumns ?? columnsOf(cards, sort), [cards, dragColumns, sort]);
+  const columns = useMemo(() => dragColumns ?? columnsOf(cards, sorts), [cards, dragColumns, sorts]);
   const statuses = showArchived ? STATUSES : BOARD_STATUSES;
   const waiting = cards.filter(waitsOnOwner).length;
 
@@ -80,7 +84,7 @@ export function BoardPage({ boardId }: { boardId: string }) {
 
   function onDragStart(event: DragStartEvent) {
     setActiveId(String(event.active.id));
-    setDragColumns(columnsOf(cards, sort));
+    setDragColumns(columnsOf(cards, sorts));
   }
 
   function onDragOver(event: DragOverEvent) {
@@ -110,17 +114,18 @@ export function BoardPage({ boardId }: { boardId: string }) {
       return;
     }
     const status = columnOf(current, id)!;
+    const manual = sortOf(sorts, status) === "manual";
     let ids = current[status];
-    if (sort === "manual" && overId !== id && ids.includes(overId)) ids = arrayMove(ids, ids.indexOf(id), ids.indexOf(overId));
+    if (manual && overId !== id && ids.includes(overId)) ids = arrayMove(ids, ids.indexOf(id), ids.indexOf(overId));
     const index = ids.indexOf(id);
     const afterId = index > 0 ? ids[index - 1]! : null;
-    const originalIds = columnsOf(cards, "manual")[card.status];
+    const originalIds = columnsOf(cards, {})[card.status];
     const originalAfter = originalIds[originalIds.indexOf(id) - 1] ?? null;
     // Another sort is only a view: a drop there changes the column, never the manual order.
-    const move = sort === "manual" ? { status, afterId } : { status, position: "top" as const };
+    const move = manual ? { status, afterId } : { status, position: "top" as const };
     setDragColumns(null);
-    if (status === card.status && (sort !== "manual" || afterId === originalAfter)) return;
-    if (data) setData(optimisticMove(data, id, status, sort === "manual" ? ids : null));
+    if (status === card.status && (!manual || afterId === originalAfter)) return;
+    if (data) setData(optimisticMove(data, id, status, manual ? ids : null));
     try {
       await send(cardApi(boardId, id, "/move"), "POST", move);
     } catch (failure) {
@@ -141,9 +146,6 @@ export function BoardPage({ boardId }: { boardId: string }) {
         <RouteLink to="/?all" variant="secondary" aria-label="All boards">BoardChief</RouteLink>
         <h1 className="min-w-0 truncate text-title-3-semibold text-text-primary">{data.board.title}</h1>
         <div className="flex flex-wrap items-center gap-2 max-md:order-last max-md:w-full md:ms-auto">
-          <Select aria-label="Sort cards" size="sm" value={sort} onChange={(key) => setSort(key as SortKey)} renderValue={() => <span className="inline-flex items-center gap-1.5"><RiArrowUpDownLine size={14} aria-hidden="true" className="text-foreground-icon-secondary" />{SORTS[sort].label}</span>}>
-            {(Object.keys(SORTS) as SortKey[]).map((key) => <SelectItem key={key} id={key} textValue={SORTS[key].label}>{SORTS[key].label}</SelectItem>)}
-          </Select>
           {waiting ? (
             <Button variant="secondary" size="small" leadingIcon={RiStackLine} title="Review what waits on you, one swipe at a time (R)" onClick={() => navigate(swipeviewPath(boardId))}>
               {SWIPEVIEW} all<Counter color="primary" className="ms-1.5">{waiting}</Counter>
@@ -172,7 +174,8 @@ export function BoardPage({ boardId }: { boardId: string }) {
               status={status}
               cards={columns[status].flatMap((id) => byId.get(id) ?? [])}
               byId={byId}
-              manual={sort === "manual"}
+              sort={sortOf(sorts, status)}
+              onSort={(sort) => setSorts((value) => ({ ...value, [status]: sort }))}
               folded={folded[status] === true}
               onToggleFold={() => setFolded((value) => ({ ...value, [status]: !value[status] }))}
               composing={composerIn === status}
@@ -199,12 +202,13 @@ function optimisticMove(data: BoardData, id: string, status: Status, orderedIds:
   };
 }
 
-function Column({ boardId, status, cards, byId, manual, folded, onToggleFold, composing, onCompose, onCloseComposer, onCreated }: {
+function Column({ boardId, status, cards, byId, sort, onSort, folded, onToggleFold, composing, onCompose, onCloseComposer, onCreated }: {
   boardId: string;
   status: Status;
   cards: Card[];
   byId: Map<string, Card>;
-  manual: boolean;
+  sort: SortKey;
+  onSort: (sort: SortKey) => void;
   folded: boolean;
   onToggleFold: () => void;
   composing: boolean;
@@ -226,12 +230,13 @@ function Column({ boardId, status, cards, byId, manual, folded, onToggleFold, co
         <LinkButton variant="secondary" size="xs" className="md:hidden" leadingIcon={folded ? RiArrowRightSLine : RiArrowDownSLine} aria-expanded={!folded} aria-label={`${folded ? "Show" : "Hide"} ${label}`} onClick={onToggleFold} />
         <h2 className="text-caption-1-semibold uppercase text-text-secondary">{label}</h2>
         <Counter>{cards.length}</Counter>
-        {cards.length || composing ? <LinkButton variant="secondary" size="xs" className="ms-auto" leadingIcon={RiAddLine} aria-label={`New card in ${label}`} title={`New card in ${label}`} onClick={onCompose} /> : null}
+        <ColumnSort label={label} sort={sort} onSort={onSort} />
+        {cards.length || composing ? <LinkButton variant="secondary" size="xs" leadingIcon={RiAddLine} aria-label={`New card in ${label}`} title={`New card in ${label}`} onClick={onCompose} /> : null}
       </header>
       <div className={cx("relative flex min-h-0 flex-1 flex-col", folded && "max-md:hidden")}>
         <div ref={setNodeRef} onScroll={fade.onScroll} className="flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 max-md:overflow-visible">
           {composing ? <Composer boardId={boardId} status={status} onClose={onCloseComposer} onCreated={onCreated} /> : null}
-          <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy} disabled={{ draggable: false, droppable: !manual }}>
+          <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy} disabled={{ draggable: false, droppable: sort !== "manual" }}>
             <ol className="flex flex-col gap-2">
               {cards.map((card) => (
                 <SortableTile key={card.id} card={card} boardId={boardId} group={card.groupId ? byId.get(card.groupId) ?? null : null} />
@@ -304,11 +309,38 @@ function Composer({ boardId, status, onClose, onCreated }: { boardId: string; st
   );
 }
 
-function SortableTile({ card, boardId, group }: { card: Card; boardId: string; group: Card | null }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: card.id });
+/** The column's order: manual (drag to change it) or a view. */
+function ColumnSort({ label, sort, onSort }: { label: string; sort: SortKey; onSort: (sort: SortKey) => void }) {
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={cx("touch-manipulation", isDragging && "opacity-35")} {...attributes} {...listeners}>
+    <Select
+      aria-label={`Order of ${label}`}
+      size="sm"
+      className="ms-auto"
+      value={sort}
+      onChange={(key) => onSort(key as SortKey)}
+      renderValue={() => <span className="inline-flex items-center gap-1.5 text-text-tertiary"><RiArrowUpDownLine size={14} aria-hidden="true" />{SORTS[sort].label}</span>}
+    >
+      {(Object.keys(SORTS) as SortKey[]).map((key) => <SelectItem key={key} id={key} textValue={SORTS[key].label}>{SORTS[key].label}</SelectItem>)}
+    </Select>
+  );
+}
+
+/** A tile opens its card on click; it moves only by its handle, so a click never drags it. */
+function SortableTile({ card, boardId, group }: { card: Card; boardId: string; group: Card | null }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: card.id });
+  return (
+    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={cx("group/tile relative", isDragging && "opacity-35")}>
       <CardTile card={card} boardId={boardId} group={group} />
+      <LinkButton
+        ref={setActivatorNodeRef}
+        variant="secondary"
+        size="xs"
+        leadingIcon={RiDraggable}
+        aria-label={`Move “${card.title}”`}
+        className="absolute end-1.5 top-1.5 cursor-grab touch-none opacity-0 transition-opacity duration-150 group-hover/tile:opacity-100 focus-visible:opacity-100 active:cursor-grabbing pointer-coarse:opacity-100"
+        {...attributes}
+        {...listeners}
+      />
     </li>
   );
 }
@@ -320,7 +352,7 @@ function CardTile({ card, boardId, group, lifted = false }: { card: Card; boardI
       to={cardPath(boardId, card.id)}
       draggable={false}
       className={cx(
-        "flex cursor-grab flex-col gap-1 rounded-2xl border bg-background-primary-default px-3 py-2.5 select-none outline-none",
+        "flex flex-col gap-1 rounded-2xl border bg-background-primary-default py-2.5 ps-3 pe-9 outline-none",
         "transition-[background-color,border-color] duration-150 hover:border-border-button-hover hover:bg-background-primary-hover",
         "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
         card.isGroup ? "border-dashed border-border-button-default" : "border-separator-border",
@@ -337,7 +369,7 @@ function CardTile({ card, boardId, group, lifted = false }: { card: Card; boardI
         <span className="mt-0.5 flex flex-wrap gap-1">
           {yourTurn ? <Chip variant="caption" color="yellow" className="gap-1"><RiUserLine size={12} aria-hidden="true" />Your turn</Chip> : null}
           {card.blockedBy ? <Chip variant="caption" color="rose" className="gap-1"><RiErrorWarningLine size={12} aria-hidden="true" />Blocked</Chip> : null}
-          {card.tags.slice(0, 3).map((tag) => <Chip key={tag} variant="caption" color="neutral">{tag}</Chip>)}
+          {card.tags.slice(0, 3).map((tag) => <Chip key={tag} variant="caption" color={tagColor(tag)}>{tag}</Chip>)}
         </span>
       ) : null}
     </Link>

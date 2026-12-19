@@ -62,8 +62,13 @@ Tools: `boardchief_list_boards`, `boardchief_get_board`, `boardchief_get_card`,
 `boardchief_create_card`, `boardchief_update_card`, `boardchief_move_card`,
 `boardchief_record_decision`, `boardchief_read_decision`, `boardchief_ask_owner`,
 `boardchief_history`. How agents should use them is in the server's instructions, at the top of
-`src/mcp/main.ts`. Agents cannot mark a card done: they ask the owner, who answers on the card
-or in Swipeview.
+`src/agent/instructions.ts`. Agents cannot mark a card done: they ask the owner, who answers on
+the card or in Swipeview.
+
+When the work can be seen, `boardchief_ask_owner` takes screenshots and short videos as proof
+(to the note or to a step) and the variants of a choice (to the question): the MCP server
+uploads the files from the agent's computer; the server keeps them beside the database, in
+`media/<board>/`, at most 8 MB each.
 
 ### Conversations
 
@@ -85,8 +90,8 @@ Anywhere but 127.0.0.1 the server only starts behind Cloudflare Access
 
 - `src/core`: the model (`model.ts`), SQLite with migrations (`db.ts`), every read and write
   (`store.ts`), manual order as fractional keys (`rank.ts`).
-- `src/server`: the HTTP API (Hono), `/api/stream`, which tells open pages when anything
-  changed, from any process, and the Cloudflare Access check.
+- `src/server`: the HTTP API (Hono), the `/api/socket` WebSocket, which tells open pages when
+  anything changed, from any process, and the Cloudflare Access check.
 - `src/mcp`: the MCP server for agents; `src/agent`: what runs on the agent's computer (the
   connection, the conversation upload, Claude Code's hooks, the installer).
 - `src/core/sessions.ts`: the conversation archive and its links to decisions.

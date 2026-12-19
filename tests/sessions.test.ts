@@ -22,7 +22,7 @@ const home = join(dir, "home");
 before(async () => {
   store = new Store(openDb(join(dir, "board.db")));
   store.createBoard({ id: "iskra", title: "Iskra" });
-  port = await new Promise((done) => { server = serve({ fetch: createApp(store, { sessionsRoot: join(dir, "sessions") }).fetch, port: 0, hostname: "127.0.0.1" }, (info) => done(info.port)); });
+  port = await new Promise((done) => { server = serve({ fetch: createApp(store, { sessionsRoot: join(dir, "sessions"), mediaRoot: join(dir, "sessions", "media") }).fetch, port: 0, hostname: "127.0.0.1" }, (info) => done(info.port)); });
   mkdirSync(join(project, ".boardchief"), { recursive: true });
   writeFileSync(join(project, ".boardchief", "project.json"), JSON.stringify({ board: "iskra" }));
 });

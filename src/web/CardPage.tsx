@@ -1,22 +1,25 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { STATUS_LABELS, STATUSES, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
-import { boardPath, cardApi, send, useCard } from "./api.ts";
+import { boardPath, cardApi, cardPath as cardPathOf, send, useBoard, useCard } from "./api.ts";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
-import { Avatar } from "@/components/base/avatar/avatar";
 import { Divider } from "@/components/base/divider/divider";
 import { Chip } from "@/components/base/badges/chip";
 import { Input } from "@/components/base/input/input";
 import { Textarea } from "@/components/base/textarea/textarea";
-import { RiAddLine, RiArrowLeftLine, RiCheckLine, RiCheckboxBlankCircleLine, RiCloseLine, RiDeleteBinLine, RiGitCommitLine, RiPencilLine, RiRobot2Line, RiUserLine } from "@remixicon/react";
+import { RiAddLine, RiArrowDownSLine, RiArrowLeftLine, RiArrowUpSLine, RiChat3Line, RiCheckLine, RiCheckboxBlankCircleLine, RiCloseLine, RiDeleteBinLine, RiErrorWarningLine, RiGitCommitLine, RiPencilLine, RiPriceTag3Line, RiUserLine } from "@remixicon/react";
 import { AlertDialog, ModalTrigger } from "@/components/base/modal/modal";
 import { Select, SelectItem } from "@/components/base/select/select";
 import type { DecisionLink } from "../core/conversation.ts";
-import { ConversationButton } from "./Conversation.tsx";
+import { AgentIcon, agentName, ConversationDrawer } from "./Conversation.tsx";
+import { Markdown } from "./Markdown.tsx";
+import { ComboBox, ComboBoxItem } from "@/components/base/combobox/combobox";
+import { Tag, TagGroup } from "@/components/base/tag-group/tag-group";
+import { cx } from "@/utils/cx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
-import { swipeviewPath } from "./review.ts";
-import { PageMessage, Panel, reportProblem, SectionLabel } from "./ui.tsx";
+import { cardSwipeviewPath } from "./review.ts";
+import { PageMessage, Panel, reportProblem, RouteLink, SectionLabel, tagColor } from "./ui.tsx";
 
 function formatDay(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
@@ -63,7 +66,8 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
         </ModalTrigger>
       </header>
 
-      <ReviewPanel card={card} deckPath={swipeviewPath(boardId)} onRespond={(verdict, draft) => act(() => send(cardApi(boardId, cardId, "/review/respond"), "POST", { verdict, answers: draft.answers, checks: draft.checks, comment: draft.comment.trim() || null }))} />
+      <ReviewPanel card={card} deckPath={cardSwipeviewPath(boardId, cardId)} boardId={boardId} onRespond={(verdict, draft) => act(() => send(cardApi(boardId, cardId, "/review/respond"), "POST", { verdict, answers: draft.answers, checks: draft.checks, comment: draft.comment.trim() || null }))} />
+      <Labels boardId={boardId} card={card} onSave={patch} />
       <Brief card={card} onSave={patch} />
       <Decisions boardId={boardId} card={card} conversations={conversations} onSave={(body) => act(() => send(cardApi(boardId, cardId, "/decisions"), "POST", body))} onWithdraw={(id) => act(() => send(cardApi(boardId, cardId, `/decisions/${id}`), "DELETE"))} />
       <Details value={card.details} onSave={(details) => patch({ details })} />
@@ -122,7 +126,7 @@ function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Recor
   return (
     <Panel title="The card" action={<EditButton label="Edit the card" onPress={() => setEditing(true)} />}>
       <div className="grid gap-4">
-        {card.goal ? <section className="grid gap-1"><SectionLabel>Goal</SectionLabel><p className="text-headline-regular whitespace-pre-wrap text-text-primary">{card.goal}</p></section> : null}
+        {card.goal ? <section className="grid gap-1"><SectionLabel>Goal</SectionLabel><Markdown className="text-headline-regular">{card.goal}</Markdown></section> : null}
         {card.doneWhen.length ? (
           <section className="grid gap-1.5">
             <SectionLabel>Done when</SectionLabel>
@@ -138,8 +142,8 @@ function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Recor
           <>
           <Divider />
           <div className="grid gap-4 sm:grid-cols-2">
-            {card.statusNote ? <section className="grid content-start gap-1"><SectionLabel>Status</SectionLabel><p className="text-body-regular whitespace-pre-wrap text-text-primary">{card.statusNote}</p></section> : null}
-            {card.nextStep ? <section className="grid content-start gap-1"><SectionLabel>Next step</SectionLabel><p className="text-body-regular whitespace-pre-wrap text-text-primary">{card.nextStep}</p></section> : null}
+            {card.statusNote ? <section className="grid content-start gap-1"><SectionLabel>Status</SectionLabel><Markdown>{card.statusNote}</Markdown></section> : null}
+            {card.nextStep ? <section className="grid content-start gap-1"><SectionLabel>Next step</SectionLabel><Markdown>{card.nextStep}</Markdown></section> : null}
           </div>
           </>
         ) : null}
@@ -165,8 +169,21 @@ function Empty({ children }: { children: string }) {
   return <p className="text-body-regular text-text-tertiary">{children}</p>;
 }
 
+/** How many of the newest decisions show before "Show all". */
+const DECISIONS_SHOWN = 3;
+
+/**
+ * The decisions as a road: the newest on top, each a stop with who decided it. Clicking one opens
+ * the conversation it was made in, when the agent recorded it from one.
+ */
 function Decisions({ boardId, card, conversations, onSave, onWithdraw }: { boardId: string; card: CardWithDecisions; conversations: Record<string, DecisionLink>; onSave: (body: Record<string, unknown>) => void; onWithdraw: (id: string) => void }) {
   const [editing, setEditing] = useState<Decision | "new" | null>(null);
+  const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const newestFirst = card.decisions.map((decision, index) => ({ decision, number: index + 1 })).reverse();
+  const shown = all ? newestFirst : newestFirst.slice(0, DECISIONS_SHOWN);
+  const hidden = newestFirst.length - shown.length;
+  const openLink = open ? conversations[open] : undefined;
   return (
     <Panel
       title={`Decisions${card.decisions.length ? ` · ${card.decisions.length}` : ""}`}
@@ -174,39 +191,136 @@ function Decisions({ boardId, card, conversations, onSave, onWithdraw }: { board
     >
       {editing === "new" ? <DecisionForm onCancel={() => setEditing(null)} onSave={(body) => { onSave({ ...body, by: "owner" }); setEditing(null); }} /> : null}
       {!card.decisions.length && editing !== "new" ? <Empty>Nothing decided yet. A decision records what was chosen, why, and what was set aside.</Empty> : null}
-      <ol className="grid gap-4">
-        {card.decisions.map((decision, index) => editing !== "new" && editing?.id === decision.id ? (
-          <li key={decision.id}><DecisionForm decision={decision} onCancel={() => setEditing(null)} onSave={(body) => { onSave({ ...body, decisionId: decision.id }); setEditing(null); }} /></li>
-        ) : (
-          <li key={decision.id} className="group grid grid-cols-[24px_1fr] gap-2.5">
-            <Avatar size="xs" color={decision.by === "owner" ? "blue" : "neutral"} initials={String(index + 1)} aria-hidden="true" />
-            <div className="min-w-0">
-              <p className="flex items-center gap-2.5 text-caption-1-regular text-text-secondary">
-                <Chip variant="caption" color={decision.by === "owner" ? "blue" : "neutral"} className="gap-1">
-                  {decision.by === "owner" ? <RiUserLine size={12} aria-hidden="true" /> : <RiRobot2Line size={12} aria-hidden="true" />}
-                  {decision.by === "owner" ? "You decided" : "Agent decided"}
-                </Chip>
-                <time dateTime={decision.at}>{formatDay(decision.at)}</time>
-                <span className="ms-auto flex opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
-                  <LinkButton variant="secondary" size="xs" leadingIcon={RiPencilLine} aria-label="Edit decision" onClick={() => setEditing(decision)} />
-                  <ModalTrigger>
-                    <Button variant="secondary" size="xs" iconOnly leadingIcon={RiCloseLine} aria-label="Withdraw decision" />
-                    <AlertDialog title="Withdraw this decision?" description="It leaves the card's record." confirmLabel="Withdraw" onConfirm={() => onWithdraw(decision.id)} />
-                  </ModalTrigger>
-                </span>
-              </p>
-              <p className="mt-1 text-body-regular whitespace-pre-wrap text-text-primary">{decision.text}</p>
-              {decision.rejected ? <p className="mt-1 text-body-2-regular text-text-secondary"><b className="text-body-2-semibold text-text-primary">Set aside:</b> {decision.rejected}</p> : null}
-              {decision.commits.length || conversations[decision.id] ? (
-                <p className="mt-2 flex flex-wrap items-center gap-1.5">
-                  {conversations[decision.id] ? <ConversationButton link={conversations[decision.id]!} reference={`boardchief:${boardId}/${card.id}#${decision.id}`} /> : null}
-                  {[...new Set([...decision.commits, ...(conversations[decision.id]?.commits ?? [])])].map((commit) => <Chip key={commit} variant="caption" color="soft" className="gap-1 font-mono"><RiGitCommitLine size={12} aria-hidden="true" />{commit.slice(0, 7)}</Chip>)}
+      <ol className="relative grid gap-5 before:absolute before:start-3 before:top-3 before:bottom-3 before:w-px before:-translate-x-1/2 before:bg-separator-border rtl:before:translate-x-1/2">
+        {shown.map(({ decision, number }) => {
+          const link = conversations[decision.id];
+          const commits = [...new Set([...decision.commits, ...(link?.commits ?? [])])];
+          if (editing !== "new" && editing?.id === decision.id) {
+            return <li key={decision.id} className="relative ps-9"><DecisionForm decision={decision} onCancel={() => setEditing(null)} onSave={(body) => { onSave({ ...body, decisionId: decision.id }); setEditing(null); }} /></li>;
+          }
+          const who = decision.by === "owner" ? "You" : link ? agentName(link.agent) : "Agent";
+          const body = (
+            <>
+              <Markdown>{decision.text}</Markdown>
+              {decision.rejected ? <p className="mt-1.5 text-body-2-regular text-text-secondary"><b className="text-body-2-semibold text-text-primary">Set aside:</b> {decision.rejected}</p> : null}
+            </>
+          );
+          return (
+            <li key={decision.id} className="relative grid grid-cols-[24px_1fr] gap-3">
+              <span className={cx("relative z-1 mt-0.5 grid size-6 place-items-center rounded-full border", decision.by === "owner" ? "border-accent-500 bg-accent-500 text-text-white" : "border-border-button-default bg-background-primary-default text-foreground-icon-secondary")} aria-hidden="true">
+                {decision.by === "owner" ? <RiUserLine size={13} /> : <AgentIcon agent={link?.agent ?? ""} size={13} />}
+              </span>
+              <div className="grid min-w-0 gap-1.5">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption-1-regular text-text-secondary">
+                  <span className="text-caption-1-semibold text-text-primary">{who}</span>
+                  <time dateTime={decision.at}>{formatDay(decision.at)}</time>
+                  <span className="text-text-tertiary">#{number}</span>
+                  <span className="ms-auto flex items-center gap-0.5">
+                    <LinkButton variant="secondary" size="xs" leadingIcon={RiPencilLine} onClick={() => setEditing(decision)}>Edit</LinkButton>
+                    <ModalTrigger>
+                      <LinkButton variant="secondary" size="xs" leadingIcon={RiCloseLine}>Withdraw</LinkButton>
+                      <AlertDialog title="Withdraw this decision?" description="It leaves the card's record." confirmLabel="Withdraw" onConfirm={() => onWithdraw(decision.id)} />
+                    </ModalTrigger>
+                  </span>
                 </p>
-              ) : null}
-            </div>
-          </li>
-        ))}
+                {link ? (
+                  <button
+                    type="button"
+                    className="-mx-2 -my-1 rounded-xl px-2 py-1 text-start outline-none transition-colors duration-150 hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                    title="Open the conversation it was decided in"
+                    onClick={() => setOpen(decision.id)}
+                  >
+                    {body}
+                  </button>
+                ) : <div>{body}</div>}
+                {link || commits.length ? (
+                  <p className="flex flex-wrap items-center gap-1.5">
+                    {link ? <LinkButton variant="secondary" size="xs" leadingIcon={RiChat3Line} onClick={() => setOpen(decision.id)}>Conversation</LinkButton> : null}
+                    {commits.map((commit) => <Chip key={commit} variant="caption" color="soft" className="gap-1 font-mono"><RiGitCommitLine size={12} aria-hidden="true" />{commit.slice(0, 7)}</Chip>)}
+                  </p>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
       </ol>
+      {hidden > 0 || all ? (
+        <LinkButton variant="secondary" size="small" className="mt-4 ms-9" leadingIcon={all ? RiArrowUpSLine : RiArrowDownSLine} onClick={() => setAll((value) => !value)}>
+          {all ? "Show the newest only" : `${hidden} earlier ${hidden === 1 ? "decision" : "decisions"}`}
+        </LinkButton>
+      ) : null}
+      {open && openLink ? <ConversationDrawer link={openLink} reference={`boardchief:${boardId}/${card.id}#${open}`} isOpen onOpenChange={(value) => { if (!value) setOpen(null); }} /> : null}
+    </Panel>
+  );
+}
+
+/**
+ * Tags and what blocks the card. Tags are free words; "owner" and "agent" say who can act.
+ * "Your turn" and "Blocked" are not tags: the board shows them from the review and Blocked by.
+ */
+function Labels({ boardId, card, onSave }: { boardId: string; card: CardWithDecisions; onSave: (body: Record<string, unknown>) => void }) {
+  const { data } = useBoard(boardId);
+  const [input, setInput] = useState("");
+  const cards = data?.cards ?? [];
+  const known = [...new Set(["owner", "agent", ...cards.flatMap((entry) => entry.tags)])].filter((tag) => !card.tags.includes(tag)).sort();
+  const others = cards.filter((entry) => entry.id !== card.id && !entry.isGroup && entry.status !== "archived");
+  const blocker = cards.find((entry) => entry.id === card.blockedBy);
+  function add(tag: string) {
+    const clean = tag.trim().toLowerCase();
+    setInput("");
+    if (clean && !card.tags.includes(clean)) onSave({ tags: [...card.tags, clean] });
+  }
+  return (
+    <Panel title="Tags">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid content-start gap-2">
+          <TagGroup aria-label="Tags" size="small" items={card.tags.map((tag) => ({ id: tag }))} emptyState={<span className="text-body-2-regular text-text-tertiary">No tags yet</span>} onRemove={(keys) => onSave({ tags: card.tags.filter((tag) => !keys.has(tag)) })}>
+            {(item) => <Tag id={item.id} color={tagColor(item.id)} icon={RiPriceTag3Line}>{item.id}</Tag>}
+          </TagGroup>
+          {/* Enter adds what was typed, unless a suggestion is highlighted: then the list picks it. */}
+          <div onKeyDownCapture={(event) => {
+            const field = event.target as HTMLInputElement;
+            if (event.key === "Enter" && field.tagName === "INPUT" && !field.getAttribute("aria-activedescendant") && input.trim()) { event.preventDefault(); event.stopPropagation(); add(input); }
+          }}>
+            <ComboBox
+              aria-label="Add a tag"
+              placeholder="Add a tag: owner, agent, a topic"
+              size="small"
+              leadingIcon={RiAddLine}
+              allowsCustomValue
+              inputValue={input}
+              onInputChange={setInput}
+              selectedKey={null}
+              onSelectionChange={(key) => { if (key !== null) add(String(key)); }}
+              defaultItems={known.map((tag) => ({ id: tag }))}
+              emptyMessage="Press Enter to add it"
+            >
+              {(item: { id: string }) => <ComboBoxItem id={item.id} textValue={item.id}>{item.id}</ComboBoxItem>}
+            </ComboBox>
+          </div>
+        </div>
+        <div className="grid content-start gap-2">
+          <ComboBox
+            label="Blocked by"
+            placeholder="Nothing: pick a card"
+            size="small"
+            leadingIcon={RiErrorWarningLine}
+            selectedKey={card.blockedBy}
+            onSelectionChange={(key) => onSave({ blockedBy: key === null ? null : String(key) })}
+            defaultItems={others}
+            emptyMessage="No card by that name"
+          >
+            {(entry) => <ComboBoxItem id={entry.id} textValue={entry.title}>{entry.title}</ComboBoxItem>}
+          </ComboBox>
+          {blocker ? (
+            <p className="flex items-center gap-1.5 text-body-2-regular text-text-secondary">
+              Waits for <RouteLink to={cardPathOf(boardId, blocker.id)} variant="secondary" size="xs" className="min-w-0 truncate">{blocker.title}</RouteLink>
+              <LinkButton variant="secondary" size="xs" leadingIcon={RiCloseLine} className="ms-auto" onClick={() => onSave({ blockedBy: null })}>Unblock</LinkButton>
+            </p>
+          ) : null}
+        </div>
+      </div>
+      <p className="mt-3 text-caption-1-regular text-text-tertiary">“Your turn” and “Blocked” set themselves: Your turn while the review waits on you, Blocked while Blocked by names a card.</p>
     </Panel>
   );
 }
@@ -234,7 +348,7 @@ function Details({ value, onSave }: { value: string; onSave: (value: string) => 
           <Textarea aria-label="Details" rows={14} autoFocus inputClassName="font-mono text-body-2-regular" value={draft} onChange={setDraft} />
           <FormActions onCancel={() => { setDraft(value); setEditing(false); }} />
         </form>
-      ) : value.trim() ? <div className="text-body-regular whitespace-pre-wrap wrap-anywhere text-text-primary">{value}</div> : <Empty>No details. Measurements, links and longer notes go here.</Empty>}
+      ) : value.trim() ? <Markdown>{value}</Markdown> : <Empty>No details. Measurements, links and longer notes go here.</Empty>}
     </Panel>
   );
 }

@@ -34,7 +34,15 @@ steps to check, and turns. The owner marks the card done or sends it back with a
 
 **Owner** / **Agent**: who did something. Every change is recorded with one of them.
 
-**Swipeview**: the quick review: the cards that wait on the owner, one step at a time: each question, each step
-to check, then the decision. Right is yes / works / done, left is no / problem / send back, up is
-skip or later. A decision can be undone for five seconds before it is sent. The card page shows
-the same review as one form.
+**Swipeview**: the quick review of one card, one step at a time: what the agent says, each
+question, each step to check, then the decision. Left and right answer the step: no / yes,
+problem / works, skip / send (text is typed on the card, the swipe sends it), send back / done.
+Back returns to the step before. **Swipeview all** goes through every card waiting on the owner;
+up and down move between cards. A decision can be undone for five seconds before it is sent. The
+card page shows the same review as one form.
+
+**Media**: screenshots and videos an agent attaches to a review: proof of the work, or the
+variants a question chooses between.
+
+**Tags**: free words on a card; "owner" and "agent" say who can act. "Your turn" and "Blocked"
+are states, not tags: the board shows them from the review and from Blocked by.

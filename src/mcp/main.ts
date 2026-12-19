@@ -10,7 +10,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { STATUS_LABELS, STATUSES, type Board, type BoardEvent, type Card, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
 import type { DecisionLink, SessionMeta } from "../core/sessions.ts";
-import { BASE, BoardError, boardOf, call, cardPath, enc, findProject, projectDirs } from "../agent/connection.ts";
+import { BASE, BoardError, boardOf, call, cardPath, enc, findProject, projectDirs, upload } from "../agent/connection.ts";
 import { INSTRUCTIONS } from "../agent/instructions.ts";
 import { syncInBackground } from "../agent/sync.ts";
 
@@ -276,25 +276,47 @@ tool(
   },
 );
 
+const mediaSchema = z.array(z.object({
+  path: z.string().describe("Absolute path of a picture or video on this computer: png, jpg, webp, gif, avif, mp4, webm; 8 MB at most."),
+  caption: z.string().optional().describe("What it shows, in a few words."),
+})).optional();
+
+/** Uploads the files an agent attached and returns their references for the review. */
+async function attach(board: string, media: Array<{ path: string; caption?: string | undefined }> | undefined) {
+  if (!media?.length) return undefined;
+  return Promise.all(media.map(async (entry) => ({ id: (await upload(board, entry.path)).id, ...(entry.caption ? { caption: entry.caption } : {}) })));
+}
+
 tool(
   "boardchief_ask_owner",
-  "Hand work to the owner: the card goes to Review, waiting on them, and shows up in their Swipeview. Send a short note with only what is new since they last looked, steps they can try to see it works (one action each), and questions when something needs their decision: choice (2–8 options), yes-no, or text. Questions or steps start a new round; a note alone replies within the current one.",
+  "Hand the work to the owner: the card goes to Review, waiting on them, and shows in their Swipeview. Send what is new since they last looked, steps to try (one action each), and questions only where their decision is needed. When the result is visible (a screen, a layout, a render, a sound shown as a waveform), attach a screenshot or short video as proof, to the note or to the step it belongs to; when the owner chooses between looks, attach each variant to the question. Questions or steps start a new round; a note alone replies within the current one.",
   {
     ...where,
     cardId: cardIdSchema,
-    note: z.string().optional().describe("One to three sentences: what you did and what you are unsure about. Leave out what the steps, questions or Status already say."),
+    note: z.string().optional().describe("1–3 sentences: what changed and what you are unsure about. Not what the steps, questions or Status already say."),
+    media: mediaSchema.describe("Proof of the work, shown with the note."),
     questions: z.array(z.object({
       prompt: z.string().describe("The question, answerable without reading code."),
       kind: z.enum(["choice", "yes-no", "text"]),
-      options: z.array(z.string()).optional().describe("For choice: 2–8 options."),
+      options: z.array(z.string()).optional().describe("For choice: 2–8 options. With variants attached, name each option after its caption."),
+      media: mediaSchema.describe("The variants to choose between, or what the question is about."),
     })).optional().describe("What the owner decides."),
-    checks: z.array(z.string()).optional().describe("Steps the owner tries, one action each."),
+    checks: z.array(z.union([
+      z.string(),
+      z.object({ text: z.string(), media: mediaSchema.describe("What it should look like.") }),
+    ])).optional().describe("Steps the owner tries, one action each."),
   },
   write,
   async (input) => {
     const { board, cardId } = cardRef(input);
-    const { card } = await call<{ card: Card }>("POST", cardPath(board, cardId, "/review/ask"), strip(input));
-    return `${reference(board, card)} is in Review, waiting on the owner. They answer on the card or in Swipeview: ${BASE}/b/${enc(board)}/swipeview`;
+    const body = {
+      ...(input.note !== undefined ? { note: input.note } : {}),
+      ...(input.media ? { media: await attach(board, input.media) } : {}),
+      ...(input.questions ? { questions: await Promise.all(input.questions.map(async ({ media, ...question }) => ({ ...question, ...(media ? { media: await attach(board, media) } : {}) }))) } : {}),
+      ...(input.checks ? { checks: await Promise.all(input.checks.map(async (check) => (typeof check === "string" ? check : { text: check.text, ...(check.media ? { media: await attach(board, check.media) } : {}) }))) } : {}),
+    };
+    const { card } = await call<{ card: Card }>("POST", cardPath(board, cardId, "/review/ask"), body);
+    return `${reference(board, card)} is in Review, waiting on the owner: ${cardUrl(board, card.id)} (Swipeview: ${cardUrl(board, card.id)}/swipeview)`;
   },
 );
 

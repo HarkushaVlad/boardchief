@@ -7,6 +7,8 @@ import { Chip } from "@/components/base/badges/chip";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { cx } from "@/utils/cx";
 import { RiCheckLine, RiCloseLine, RiRobot2Line, RiStackLine, RiUserLine } from "@remixicon/react";
+import { Markdown } from "./Markdown.tsx";
+import { MediaRow } from "./Media.tsx";
 import { Panel, RouteButton, SectionLabel } from "./ui.tsx";
 import type { Card, ReviewTurn } from "../core/model.ts";
 import { SWIPEVIEW, draftSaysSomething, emptyDraft, waitsOnOwner, type ReviewDraft } from "./review.ts";
@@ -26,7 +28,8 @@ function recentTurns(thread: ReviewTurn[]): ReviewTurn[] {
   return ownerIndex === thread.length - 1 ? [last] : [thread[ownerIndex]!, last];
 }
 
-export function ReviewPanel({ card, deckPath, onRespond }: {
+export function ReviewPanel({ boardId, card, deckPath, onRespond }: {
+  boardId: string;
   card: Card;
   deckPath: string;
   onRespond: (verdict: "done" | "send-back" | "answer" | "save", draft: ReviewDraft) => Promise<void>;
@@ -70,7 +73,8 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
                 {TURN_LABELS[turn.kind] ? <span className="text-caption-1-medium text-text-primary">{TURN_LABELS[turn.kind]}</span> : null}
                 <time className="ms-auto text-text-tertiary">{time(turn.at)}</time>
               </span>
-              {turn.text ? <p className="mt-1.5 text-body-regular whitespace-pre-wrap text-text-primary">{turn.text}</p> : null}
+              {turn.text ? <Markdown className="mt-1.5">{turn.text}</Markdown> : null}
+              {turn.media?.length ? <MediaRow boardId={boardId} media={turn.media} className="mt-2.5" /> : null}
             </li>
           ))}
         </ol>
@@ -86,6 +90,7 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
             return (
               <fieldset key={question.id} className="grid gap-2" disabled={!mine}>
                 <legend className="mb-2 text-body-medium text-text-primary">{question.prompt}</legend>
+                {question.media?.length ? <MediaRow boardId={boardId} media={question.media} labels className="mb-1" /> : null}
                 {question.kind === "text"
                   ? <Textarea aria-label={question.prompt} rows={2} autoResize isDisabled={!mine} value={value} placeholder="Your answer" onChange={set} />
                   : (
@@ -104,18 +109,23 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
           <SectionLabel>Steps to check</SectionLabel>
           <ul className="grid gap-2">
             {review.checks.map((check) => {
+              const saved = check.done ? true : check.problem ?? null;
               const value = draft.checks[check.id];
-              const works = value === true || (value === undefined && check.done);
-              const problem = typeof value === "string" ? value : value === undefined ? check.problem ?? null : null;
+              const result = value === undefined ? saved : value === false ? null : value;
+              const works = result === true;
+              const problem = typeof result === "string" ? result : null;
+              // Pressing the chosen result again takes it back, also one saved before.
+              const set = (next: true | string | null) => setDraft({ ...draft, checks: toggle(draft.checks, check.id, next === null && saved !== null ? false : next) });
               return (
                 <li key={check.id} className="grid grid-cols-[1fr_auto] items-center gap-2">
                   <span className={cx("text-body-regular", works ? "text-text-secondary line-through decoration-state-success-base" : "text-text-primary")}>{check.text}</span>
                   {mine ? (
                     <ButtonGroup size="small" aria-label={`Result: ${check.text}`}>
-                      <ButtonGroupItem size="small" selected={works} leadingIcon={RiCheckLine} onClick={() => setDraft({ ...draft, checks: toggle(draft.checks, check.id, works ? null : true) })}>Works</ButtonGroupItem>
-                      <ButtonGroupItem size="small" selected={problem !== null} leadingIcon={RiCloseLine} onClick={() => setDraft({ ...draft, checks: toggle(draft.checks, check.id, problem !== null ? null : "") })}>Problem</ButtonGroupItem>
+                      <ButtonGroupItem size="small" selected={works} leadingIcon={RiCheckLine} onClick={() => set(works ? null : true)}>Works</ButtonGroupItem>
+                      <ButtonGroupItem size="small" selected={problem !== null} leadingIcon={RiCloseLine} onClick={() => set(problem !== null ? null : "")}>Problem</ButtonGroupItem>
                     </ButtonGroup>
                   ) : null}
+                  {check.media?.length ? <MediaRow boardId={boardId} media={check.media} className="col-span-full" /> : null}
                   {problem !== null ? (
                     mine
                       ? <Textarea className="col-span-full" aria-label={`What is wrong: ${check.text}`} rows={2} autoResize autoFocus={problem === ""} value={problem} placeholder="What is wrong?" onChange={(text) => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: text } })} />
@@ -144,7 +154,7 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
 }
 
 /** Sets a step's result, or clears it (null) so a second press unselects. */
-function toggle(checks: Record<string, true | string>, id: string, value: true | string | null): Record<string, true | string> {
+function toggle(checks: ReviewDraft["checks"], id: string, value: true | false | string | null): ReviewDraft["checks"] {
   const next = { ...checks };
   if (value === null) delete next[id];
   else next[id] = value;

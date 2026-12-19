@@ -10,23 +10,27 @@ import { Chip } from "@/components/base/badges/chip";
 import { Drawer, DrawerBody, DrawerHeader } from "@/components/base/drawer/drawer";
 import { Spinner } from "@/components/base/spinner/spinner";
 import { cx } from "@/utils/cx";
-import { RiArrowDownSLine, RiArrowUpSLine, RiChat3Line, RiFileCopyLine, RiRobot2Line, RiToolsLine, RiUserLine } from "@remixicon/react";
+import { RiArrowDownSLine, RiArrowUpSLine, RiClaudeLine, RiFileCopyLine, RiOpenaiLine, RiRobot2Line, RiToolsLine, RiUserLine } from "@remixicon/react";
 import { reportProblem } from "./ui.tsx";
 
 interface Window { meta: SessionMeta; total: number; from: number; to: number; messages: SessionMessage[] }
 
 const AGENTS: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
 
-/** The button on a decision that opens its conversation. */
-export function ConversationButton({ link, reference }: { link: DecisionLink; reference: string }) {
-  const [open, setOpen] = useState(false);
+/** Who recorded it: Claude Code, Codex, or an agent the page does not know. */
+export function AgentIcon({ agent, size = 14, className }: { agent: string; size?: number; className?: string }) {
+  const Icon = agent === "claude-code" ? RiClaudeLine : agent === "codex" ? RiOpenaiLine : RiRobot2Line;
+  return <Icon size={size} aria-hidden="true" className={className} />;
+}
+
+export const agentName = (agent: string) => AGENTS[agent] ?? agent;
+
+/** The conversation a decision was made in, in a side drawer. */
+export function ConversationDrawer({ link, reference, isOpen, onOpenChange }: { link: DecisionLink; reference: string; isOpen: boolean; onOpenChange: (open: boolean) => void }) {
   return (
-    <>
-      <LinkButton variant="secondary" size="xs" leadingIcon={RiChat3Line} onClick={() => setOpen(true)}>Conversation</LinkButton>
-      <Drawer isOpen={open} onOpenChange={setOpen} size="lg" aria-label="Conversation">
-        {open ? <ConversationBody link={link} reference={reference} /> : null}
-      </Drawer>
-    </>
+    <Drawer isOpen={isOpen} onOpenChange={onOpenChange} size="lg" aria-label="Conversation">
+      {isOpen ? <ConversationBody link={link} reference={reference} /> : null}
+    </Drawer>
   );
 }
 

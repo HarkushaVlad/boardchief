@@ -28,12 +28,16 @@ export function sortCards(cards: Card[], sort: SortKey): Card[] {
   }
 }
 
-/** The view's choice per board, kept in this browser. */
-export function storedSort(boardId: string): SortKey {
-  const value = localStorage.getItem(`boardchief:sort:${boardId}`);
-  return isSortKey(value) ? value : "manual";
+/** Each column's order on a board, kept in this browser; manual unless chosen otherwise. */
+export function storedSorts(boardId: string): Partial<Record<string, SortKey>> {
+  try {
+    const value = JSON.parse(localStorage.getItem(`boardchief:sorts:${boardId}`) ?? "{}") as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, SortKey] => isSortKey(entry[1])));
+  } catch {
+    return {};
+  }
 }
 
-export function storeSort(boardId: string, sort: SortKey) {
-  localStorage.setItem(`boardchief:sort:${boardId}`, sort);
+export function storeSorts(boardId: string, sorts: Partial<Record<string, SortKey>>) {
+  localStorage.setItem(`boardchief:sorts:${boardId}`, JSON.stringify(sorts));
 }

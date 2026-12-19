@@ -60,8 +60,8 @@ function BoardRoute() {
 const Swipeview = lazy(() => import("./Swipeview.tsx").then((module) => ({ default: module.Swipeview })));
 
 function SwipeviewRoute() {
-  const { board } = useParams();
-  return <Suspense fallback={<PageMessage loading>Loading the review…</PageMessage>}><Swipeview key={board} boardId={board!} /></Suspense>;
+  const { board, card } = useParams();
+  return <Suspense fallback={<PageMessage loading>Loading the review…</PageMessage>}><Swipeview key={`${board}/${card ?? ""}`} boardId={board!} {...(card ? { cardId: card } : {})} /></Suspense>;
 }
 
 function CardRoute() {
@@ -74,6 +74,7 @@ const router = createBrowserRouter([
   { path: "/b/:board", element: <BoardRoute /> },
   { path: "/b/:board/swipeview", element: <SwipeviewRoute /> },
   { path: "/b/:board/c/:card", element: <CardRoute /> },
+  { path: "/b/:board/c/:card/swipeview", element: <SwipeviewRoute /> },
   { path: "*", element: <PageMessage back={{ to: "/?all", label: "All boards" }}>Nothing here.</PageMessage> },
 ]);
 

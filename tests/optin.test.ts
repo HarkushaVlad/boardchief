@@ -22,7 +22,7 @@ const project = join(dir, "Weather Station");
 
 before(async () => {
   const store = new Store(openDb(join(dir, "board.db")));
-  const port: number = await new Promise((done) => { server = serve({ fetch: createApp(store, { sessionsRoot: join(dir, "sessions") }).fetch, port: 0, hostname: "127.0.0.1" }, (info) => done(info.port)); });
+  const port: number = await new Promise((done) => { server = serve({ fetch: createApp(store, { sessionsRoot: join(dir, "sessions"), mediaRoot: join(dir, "sessions", "media") }).fetch, port: 0, hostname: "127.0.0.1" }, (info) => done(info.port)); });
   mkdirSync(project);
   env = { ...process.env, HOME: dir, BOARDCHIEF_URL: `http://127.0.0.1:${port}`, BOARDCHIEF_NO_SYNC: "1" } as Record<string, string>;
   client = new Client({ name: "test", version: "1" });

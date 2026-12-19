@@ -8,6 +8,7 @@ import { openDb } from "../core/db.ts";
 import { Store } from "../core/store.ts";
 import { accessConfigFromEnv, createAccessVerifier } from "./access.ts";
 import { createApp } from "./app.ts";
+import { attachChanges } from "./socket.ts";
 
 const { values } = parseArgs({
   options: {
@@ -26,7 +27,9 @@ const local = ["127.0.0.1", "::1", "localhost"].includes(values.host);
 if (!local && !access) throw new Error(`Serving on ${values.host} needs Cloudflare Access: set BOARDCHIEF_ACCESS_TEAM and BOARDCHIEF_ACCESS_AUD.`);
 // Agents' conversations are archived beside the database.
 const sessionsRoot = join(dirname(resolve(values.data)), "sessions");
-const app = createApp(store, { sessionsRoot, ...(access ? { verifyAccess: createAccessVerifier(access) } : {}) });
+const verifyAccess = access ? createAccessVerifier(access) : undefined;
+const mediaRoot = join(dirname(resolve(values.data)), "media");
+const app = createApp(store, { sessionsRoot, mediaRoot, ...(verifyAccess ? { verifyAccess } : {}) });
 
 const dist = resolve(import.meta.dirname, "../../dist");
 if (!values.dev) {
@@ -38,6 +41,7 @@ if (!values.dev) {
   app.get("*", (c) => c.html(page, 200, { "Cache-Control": "no-cache" }));
 }
 
-serve({ fetch: app.fetch, port: Number(values.port), hostname: values.host }, (info) => {
+const server = serve({ fetch: app.fetch, port: Number(values.port), hostname: values.host }, (info) => {
   console.log(`BoardChief on http://${info.address}:${info.port} (data: ${values.data})`);
 });
+attachChanges(server as import("node:http").Server, store, verifyAccess);

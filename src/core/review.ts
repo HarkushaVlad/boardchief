@@ -1,7 +1,7 @@
 // The review conversation on a card. The agent asks: a note, questions to decide and steps to
 // check, which puts the card in Review, waiting on the owner. The owner answers — on the card or
 // in Swipeview — and decides: done, send back to the agent, or answer and keep going.
-import { STATUS_LABELS, type Actor, type Review, type ReviewCheck, type ReviewQuestion, type ReviewTurn, type Status } from "./model.ts";
+import { STATUS_LABELS, type Actor, type Media, type Review, type ReviewCheck, type ReviewQuestion, type ReviewTurn, type Status } from "./model.ts";
 import { InvalidError } from "./store-errors.ts";
 
 const THREAD_LIMIT = 60;
@@ -22,16 +22,18 @@ export type OwnerVerdict = (typeof OWNER_VERDICTS)[number];
 
 export interface AskInput {
   note?: string | null;
-  questions?: Array<{ prompt: string; kind: ReviewQuestion["kind"]; options?: string[] }>;
-  checks?: string[];
+  /** Proof of the work, shown with the note. */
+  media?: Media[];
+  questions?: Array<{ prompt: string; kind: ReviewQuestion["kind"]; options?: string[]; media?: Media[] }>;
+  checks?: Array<string | { text: string; media?: Media[] }>;
 }
 
 export interface RespondInput {
   verdict: OwnerVerdict;
-  /** Answers by question id. */
-  answers?: Record<string, string>;
-  /** Steps by id: true when it works; a text when it does not, saying what is wrong. */
-  checks?: Record<string, true | string>;
+  /** Answers by question id; null takes an answer back. */
+  answers?: Record<string, string | null>;
+  /** Steps by id: true when it works; a text when it does not, saying what is wrong; false takes the result back. */
+  checks?: Record<string, true | false | string>;
   comment?: string | null;
   /** The column for "move". */
   moveTo?: Status;
@@ -45,7 +47,12 @@ function appended(thread: ReviewTurn[], turn: ReviewTurn): ReviewTurn[] {
   return [...thread, turn].slice(-THREAD_LIMIT);
 }
 
-function question(input: { prompt: string; kind: ReviewQuestion["kind"]; options?: string[] }, index: number): ReviewQuestion {
+function question(input: { prompt: string; kind: ReviewQuestion["kind"]; options?: string[]; media?: Media[] }, index: number): ReviewQuestion {
+  const base = questionBase(input, index);
+  return input.media?.length ? { ...base, media: input.media } : base;
+}
+
+function questionBase(input: { prompt: string; kind: ReviewQuestion["kind"]; options?: string[] }, index: number): ReviewQuestion {
   const prompt = input.prompt?.trim();
   if (!prompt) throw new InvalidError("Every question needs its prompt.");
   if (!["choice", "yes-no", "text"].includes(input.kind)) throw new InvalidError("A question is choice, yes-no or text.");
@@ -62,17 +69,17 @@ function question(input: { prompt: string; kind: ReviewQuestion["kind"]; options
 export function ask(previous: Review | null, input: AskInput, at: string): Review {
   const before = previous ?? emptyReview();
   const questions = (input.questions ?? []).map(question);
-  const checks = (input.checks ?? []).map((text) => text.trim()).filter(Boolean);
+  const checks = (input.checks ?? []).map((check) => (typeof check === "string" ? { text: check.trim() } : { ...check, text: check.text?.trim() ?? "" })).filter((check) => check.text);
   if (questions.length > MAX_QUESTIONS) throw new InvalidError(`At most ${MAX_QUESTIONS} questions at a time.`);
   if (checks.length > MAX_CHECKS) throw new InvalidError(`At most ${MAX_CHECKS} steps at a time.`);
   const note = input.note?.trim() || null;
   const newRound = input.questions !== undefined || input.checks !== undefined;
-  if (!newRound && !note) throw new InvalidError("Ask something: a note, questions or steps to check.");
+  if (!newRound && !note && !input.media?.length) throw new InvalidError("Ask something: a note, questions or steps to check.");
   return {
     waitingOn: "owner",
     questions: newRound ? questions : before.questions,
-    checks: newRound ? checks.map((text, index) => ({ id: `c${index + 1}`, text, done: false, problem: null })) : before.checks,
-    thread: appended(before.thread, { at, by: "agent", kind: "note", text: note ?? askedLine(questions.length, checks.length) }),
+    checks: newRound ? checks.map((check, index) => ({ id: `c${index + 1}`, text: check.text, done: false, problem: null, ...(check.media?.length ? { media: check.media } : {}) })) : before.checks,
+    thread: appended(before.thread, { at, by: "agent", kind: "note", text: note ?? askedLine(questions.length, checks.length), ...(input.media?.length ? { media: input.media } : {}) }),
   };
 }
 
@@ -93,9 +100,11 @@ export function respond(previous: Review | null, input: RespondInput, at: string
   if (input.verdict === "move" && !(MOVE_TARGETS as readonly string[]).includes(moveTo ?? "")) throw new InvalidError(`Move to one of: ${MOVE_TARGETS.join(", ")}.`);
 
   const answers = new Map<string, string>();
+  const unanswered = new Set<string>();
   for (const [id, raw] of Object.entries(input.answers ?? {})) {
     const asked = before.questions.find((entry) => entry.id === id);
     if (!asked) throw new InvalidError(`No question ${id} on ${title}.`);
+    if (raw === null) { unanswered.add(id); continue; }
     const answer = raw.trim();
     if (!answer) continue;
     if (asked.kind === "choice" && !asked.options?.includes(answer)) throw new InvalidError(`Answer ${id} with one of: ${asked.options?.join(", ")}.`);
@@ -103,17 +112,20 @@ export function respond(previous: Review | null, input: RespondInput, at: string
     answers.set(id, answer);
   }
   const checked = new Map<string, true | string>();
+  const unchecked = new Set<string>();
   for (const [id, value] of Object.entries(input.checks ?? {})) {
     if (!before.checks.some((entry) => entry.id === id)) throw new InvalidError(`No step ${id} on ${title}.`);
-    checked.set(id, value === true ? true : String(value).trim() || "Does not work.");
+    if (value === false) unchecked.add(id);
+    else checked.set(id, value === true ? true : String(value).trim() || "Does not work.");
   }
   if ((input.verdict === "send-back" || input.verdict === "answer") && !comment && !answers.size && ![...checked.values()].some((value) => value !== true)) {
     throw new InvalidError("Say what the agent should do: a comment, an answer or a step that fails.");
   }
 
-  const questions = before.questions.map((entry) => (answers.has(entry.id) ? { ...entry, answer: answers.get(entry.id)! } : entry));
+  const questions = before.questions.map((entry) => (answers.has(entry.id) ? { ...entry, answer: answers.get(entry.id)! } : unanswered.has(entry.id) ? { ...entry, answer: null } : entry));
   const checks: ReviewCheck[] = before.checks.map((entry) => {
     const value = checked.get(entry.id);
+    if (unchecked.has(entry.id)) return { ...entry, done: false, problem: null };
     if (value === undefined) return entry;
     return value === true ? { ...entry, done: true, problem: null } : { ...entry, done: false, problem: value };
   });

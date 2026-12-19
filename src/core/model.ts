@@ -33,12 +33,24 @@ export interface Decision {
   commits: string[];
 }
 
+/** A picture or video an agent attached to a review, served at /api/boards/<board>/media/<id>. */
+export interface Media {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  /** What it shows, in a few words. */
+  caption?: string | null;
+}
+
 export interface ReviewQuestion {
   id: string;
   prompt: string;
   kind: "choice" | "yes-no" | "text";
   options?: string[];
   answer: string | null;
+  /** The variants to choose between, or what the question is about. */
+  media?: Media[];
 }
 
 export interface ReviewCheck {
@@ -47,6 +59,8 @@ export interface ReviewCheck {
   done: boolean;
   /** What the owner found wrong when the step failed. */
   problem?: string | null;
+  /** What it should look like. */
+  media?: Media[];
 }
 
 export interface ReviewTurn {
@@ -54,6 +68,8 @@ export interface ReviewTurn {
   by: Actor;
   kind: "note" | "answered" | "approved" | "changes-requested" | "moved";
   text: string | null;
+  /** Proof of the work, attached to the agent's note. */
+  media?: Media[];
 }
 
 /** The conversation between the agent and the owner on a card in Review. */

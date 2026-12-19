@@ -61,7 +61,7 @@ test("the app refuses requests without a valid Access token", async () => {
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const store = new Store(openDb(join(mkdtempSync(join(tmpdir(), "boardchief-access-")), "board.db")));
-  const app = createApp(store, { sessionsRoot: join(tmpdir(), "boardchief-access-sessions"), verifyAccess: async (token) => { if (token !== "good") throw new AccessDenied("Sign in through Cloudflare Access to open this board."); } });
+  const app = createApp(store, { sessionsRoot: join(tmpdir(), "boardchief-access-sessions"), mediaRoot: join(tmpdir(), "boardchief-access-media"), verifyAccess: async (token) => { if (token !== "good") throw new AccessDenied("Sign in through Cloudflare Access to open this board."); } });
   const refused = await app.request("/api/boards");
   assert.equal(refused.status, 403);
   assert.match((await refused.json() as { error: string }).error, /Sign in/u);

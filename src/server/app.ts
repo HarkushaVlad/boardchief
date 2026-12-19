@@ -1,9 +1,10 @@
-// The HTTP API the board page and agents use. Every change any process makes to the database
-// reaches open pages through /stream, which watches SQLite's data_version.
+// The HTTP API the board page and agents use. Open pages hear about changes over /api/socket
+// (socket.ts).
 import { Hono } from "hono";
-import { streamSSE } from "hono/streaming";
 import { isStatus, type Actor } from "../core/model.ts";
 import { OWNER_VERDICTS, type OwnerVerdict } from "../core/review.ts";
+import { mediaFile, readMedia, saveMedia } from "../core/media.ts";
+import type { Media } from "../core/model.ts";
 import { appendSessionBatch, excerptText, isSessionAgent, readDecisionLinks, readSessionMessages, readSessionMeta, readSessionWindow, sessionOffsets, type DecisionLink } from "../core/sessions.ts";
 import { InvalidError, NotFoundError, Store } from "../core/store.ts";
 import { AccessDenied } from "./access.ts";
@@ -32,6 +33,8 @@ export interface AppOptions {
   verifyAccess?: (token: string | undefined) => Promise<unknown>;
   /** Where the agents' conversations are archived. */
   sessionsRoot: string;
+  /** Where pictures and videos attached to reviews are kept. */
+  mediaRoot: string;
 }
 
 export function createApp(store: Store, options: AppOptions) {
@@ -40,7 +43,7 @@ export function createApp(store: Store, options: AppOptions) {
   // For the container's health check; says nothing about the board.
   app.get("/healthz", (c) => c.text("ok"));
 
-  const { verifyAccess, sessionsRoot } = options;
+  const { verifyAccess, sessionsRoot, mediaRoot } = options;
   if (verifyAccess) {
     app.use("*", async (c, next) => {
       try {
@@ -150,13 +153,50 @@ export function createApp(store: Store, options: AppOptions) {
     return c.body(null, 204);
   });
 
+  // ---------- media ----------
+
+  /** The raw file in the body; its name in x-file-name. */
+  api.post("/boards/:board/media", async (c) => {
+    const boardId = c.req.param("board");
+    store.board(boardId);
+    const media = await saveMedia(mediaRoot, boardId, {
+      name: decodeURIComponent(c.req.header("x-file-name") ?? ""),
+      type: (c.req.header("content-type") ?? "").split(";")[0]!.trim(),
+      bytes: new Uint8Array(await c.req.arrayBuffer()),
+    });
+    return c.json({ media }, 201);
+  });
+
+  api.get("/boards/:board/media/:id", async (c) => {
+    const { media, bytes } = await mediaFile(mediaRoot, c.req.param("board"), c.req.param("id"));
+    return c.body(new Uint8Array(bytes), 200, { "content-type": media.type, "cache-control": "private, max-age=31536000, immutable" });
+  });
+
+  /** Media the agent named by id (with an optional caption), as stored references. */
+  async function attached(boardId: string, value: unknown): Promise<Media[] | undefined> {
+    if (!Array.isArray(value)) return undefined;
+    return Promise.all(value.map(async (entry) => {
+      const ref = typeof entry === "string" ? { id: entry } : entry as { id?: unknown; caption?: unknown };
+      if (typeof ref.id !== "string") throw new InvalidError("Name attached files by their id, from the upload.");
+      const media = await readMedia(mediaRoot, boardId, ref.id);
+      return typeof ref.caption === "string" && ref.caption.trim() ? { ...media, caption: ref.caption.trim() } : media;
+    }));
+  }
+
   api.post("/boards/:board/cards/:card/review/ask", async (c) => {
+    const boardId = c.req.param("board");
     const body = await c.req.json<Body>();
-    const questions = Array.isArray(body.questions) ? body.questions as Array<{ prompt: string; kind: "choice" | "yes-no" | "text"; options?: string[] }> : undefined;
-    const card = store.askOwner(c.req.param("board"), c.req.param("card"), defined({
+    const questions = Array.isArray(body.questions)
+      ? await Promise.all((body.questions as Body[]).map(async (entry) => ({ ...(entry as { prompt: string; kind: "choice" | "yes-no" | "text"; options?: string[] }), media: await attached(boardId, entry.media) })))
+      : undefined;
+    const checks = Array.isArray(body.checks)
+      ? await Promise.all((body.checks as unknown[]).map(async (entry) => (typeof entry === "string" ? entry : { text: String((entry as Body).text ?? ""), media: await attached(boardId, (entry as Body).media) })))
+      : undefined;
+    const card = store.askOwner(boardId, c.req.param("card"), defined({
       note: nullableString(body.note),
-      questions,
-      checks: stringList(body.checks),
+      media: await attached(boardId, body.media),
+      questions: questions?.map((question) => defined(question)),
+      checks: checks?.map((check) => (typeof check === "string" ? check : defined(check))),
     }), "agent");
     return c.json({ card });
   });
@@ -166,8 +206,8 @@ export function createApp(store: Store, options: AppOptions) {
     if (!(OWNER_VERDICTS as readonly unknown[]).includes(body.verdict)) throw new InvalidError(`verdict must be one of: ${OWNER_VERDICTS.join(", ")}.`);
     const card = store.respondToReview(c.req.param("board"), c.req.param("card"), defined({
       verdict: body.verdict as OwnerVerdict,
-      answers: body.answers && typeof body.answers === "object" ? body.answers as Record<string, string> : undefined,
-      checks: body.checks && typeof body.checks === "object" ? body.checks as Record<string, true | string> : undefined,
+      answers: body.answers && typeof body.answers === "object" ? body.answers as Record<string, string | null> : undefined,
+      checks: body.checks && typeof body.checks === "object" ? body.checks as Record<string, boolean | string> : undefined,
       comment: nullableString(body.comment),
       moveTo: isStatus(body.moveTo) ? body.moveTo : undefined,
     }));
@@ -218,29 +258,6 @@ export function createApp(store: Store, options: AppOptions) {
     return c.json({ ...found, link, meta: await readSessionMeta(sessionsRoot, link.agent, link.sessionId), excerpt });
   });
 
-  /** Tells open pages that something changed, so they read the board again. */
-  api.get("/stream", (c) => streamSSE(c, async (stream) => {
-    let version = dataVersion(store);
-    let alive = true;
-    stream.onAbort(() => { alive = false; });
-    await stream.writeSSE({ event: "ready", data: String(version) });
-    while (alive) {
-      await stream.sleep(500);
-      const next = dataVersion(store);
-      if (next !== version) {
-        version = next;
-        await stream.writeSSE({ event: "changed", data: String(version) });
-      }
-    }
-  }));
-
   app.route("/api", api);
   return app;
-}
-
-/** Changes when any connection, this process's or another's, commits a write. */
-function dataVersion(store: Store): string {
-  const pragma = (store.db.prepare("PRAGMA data_version").get() as { data_version: number }).data_version;
-  const latest = (store.db.prepare("SELECT max(id) AS id FROM events").get() as { id: number | null }).id ?? 0;
-  return `${pragma}:${latest}`;
 }

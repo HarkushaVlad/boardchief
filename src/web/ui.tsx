@@ -1,4 +1,5 @@
 // Small pieces the pages share, built from BoardUI parts and tokens.
+import type { ChipColor } from "@/components/base/badges/chip";
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { useHref, useLinkClickHandler } from "react-router";
 import { ButtonLink } from "@/components/base/buttons/button";
@@ -81,3 +82,7 @@ export function useShortcuts(handler: (event: KeyboardEvent) => boolean | void) 
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 }
+
+const TAG_COLORS: Record<string, ChipColor> = { owner: "yellow", agent: "blue" };
+/** "owner" and "agent" say who can act, and keep their colour everywhere; other tags are neutral. */
+export const tagColor = (tag: string): ChipColor => TAG_COLORS[tag] ?? "neutral";

@@ -9,7 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 
 export const SETTINGS = join(homedir(), ".config", "boardchief", "agent.env");
 if (existsSync(SETTINGS)) process.loadEnvFile(SETTINGS);
@@ -34,9 +34,33 @@ function headers(): Record<string, string> {
 }
 
 export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  let response: Response;
+  return request<T>(method, path, body === undefined ? {} : { body: JSON.stringify({ ...body as object, actor: "agent" }) });
+}
+
+const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", avif: "image/avif", mp4: "video/mp4", webm: "video/webm" };
+
+/** Uploads a picture or video from this computer to a board; returns its id for the review. */
+export async function upload(board: string, path: string): Promise<{ id: string; name: string }> {
+  const name = basename(path);
+  const type = TYPES[extname(name).slice(1).toLowerCase()];
+  if (!type) throw new BoardError(`${name}: attach a picture or video (${Object.keys(TYPES).join(", ")}).`);
+  let bytes: Buffer;
   try {
-    response = await fetch(`${BASE}/api${path}`, { method, headers: headers(), ...(body === undefined ? {} : { body: JSON.stringify({ ...body as object, actor: "agent" }) }) });
+    bytes = readFileSync(path);
+  } catch {
+    throw new BoardError(`Cannot read ${path}: give the file's absolute path.`);
+  }
+  const { media } = await request<{ media: { id: string; name: string } }>("POST", `/boards/${enc(board)}/media`, { body: new Uint8Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer), contentType: type, fileName: name });
+  return media;
+}
+
+async function request<T>(method: string, path: string, init: { body?: string | Uint8Array<ArrayBuffer>; contentType?: string; fileName?: string }): Promise<T> {
+  let response: Response;
+  const sent = headers();
+  if (init.contentType) sent["content-type"] = init.contentType;
+  if (init.fileName) sent["x-file-name"] = encodeURIComponent(init.fileName);
+  try {
+    response = await fetch(`${BASE}/api${path}`, { method, headers: sent, ...(init.body === undefined ? {} : { body: init.body }) });
   } catch (failure) {
     throw new BoardError(`The board's server at ${BASE} does not answer (${failure instanceof Error ? failure.message : String(failure)}).`);
   }

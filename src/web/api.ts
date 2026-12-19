@@ -25,25 +25,34 @@ export interface BoardData {
   decisions: Decision[];
 }
 
-let source: EventSource | null = null;
+let socket: WebSocket | null = null;
 const listeners = new Set<() => void>();
 
-/** Calls `onChange` whenever anything on the server changes, from this page or anywhere else. */
+/**
+ * Calls `onChange` whenever anything on the server changes, from this page or anywhere else. One
+ * socket serves the whole page and stays open while it lives; when it drops, it comes back and the
+ * page reads again, in case it missed a change.
+ */
 function useServerChanges(onChange: () => void) {
   useEffect(() => {
     listeners.add(onChange);
-    if (!source) {
-      source = new EventSource("/api/stream");
-      source.addEventListener("changed", () => { for (const listener of listeners) listener(); });
-    }
-    return () => {
-      listeners.delete(onChange);
-      if (!listeners.size && source) {
-        source.close();
-        source = null;
-      }
-    };
+    openSocket();
+    return () => { listeners.delete(onChange); };
   }, [onChange]);
+}
+
+function openSocket(retry = 0) {
+  if (socket) return;
+  const url = new URL("/api/socket", window.location.href);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  socket = new WebSocket(url);
+  const notify = () => { for (const listener of listeners) listener(); };
+  socket.addEventListener("open", () => { if (retry) notify(); retry = 0; });
+  socket.addEventListener("message", notify);
+  socket.addEventListener("close", () => {
+    socket = null;
+    window.setTimeout(() => openSocket(retry + 1), Math.min(10_000, 500 * 2 ** retry));
+  });
 }
 
 export function useBoard(boardId: string) {

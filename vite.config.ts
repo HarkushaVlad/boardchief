@@ -8,5 +8,5 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src/web", import.meta.url)) } },
   build: { outDir: "../../dist", emptyOutDir: true },
-  server: { port: 5173, proxy: { "/api": { target: "http://127.0.0.1:4317", changeOrigin: false } } },
+  server: { port: 5173, proxy: { "/api": { target: "http://127.0.0.1:4317", changeOrigin: false, ws: true } } },
 });

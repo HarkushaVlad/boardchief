@@ -678,7 +678,7 @@ function BackCard({ y, children }: { y: MotionValue<number>; children: ReactNode
   const filter = useTransform(near, (value) => `blur(${((1 - value) * 2).toFixed(2)}px)`);
   return (
     <motion.div aria-hidden="true" inert className="pointer-events-none absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
-      <motion.div className="flex h-full origin-top flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-secondary-default" style={{ scale, y: lift, filter }}>
+      <motion.div className="flex h-full origin-top flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-secondary-default will-change-[transform,filter]" style={{ scale, y: lift, filter }}>
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-hidden p-4 sm:p-6">{children}</div>
       </motion.div>
     </motion.div>
@@ -715,7 +715,8 @@ function Sheet({ depth, out, children }: { depth: number; out: MotionValue<numbe
   const opacity = useTransform(place, (value) => Math.max(0, Math.min(1, 4 - value)));
   return (
     <motion.div
-      className="absolute inset-0 flex origin-bottom flex-col overflow-hidden rounded-3xl border border-border-button-hover bg-background-secondary-default shadow-md"
+      // Its own layer, drawn once: moving, scaling, blurring and darkening it then costs the GPU, not a repaint per frame.
+      className="absolute inset-0 flex origin-bottom flex-col overflow-hidden rounded-3xl border border-border-button-hover bg-background-secondary-default shadow-md will-change-[transform,filter,opacity]"
       style={{ zIndex: -depth, y, scale, filter, opacity }}
     >
       {/* The real step, laid out as the front card lays it out, so coming forward changes nothing. */}
@@ -763,7 +764,10 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
   const shownX = useTransform(() => x.get() + driftX.get());
   const shownY = useTransform(() => y.get() + driftY.get());
   const rotate = useTransform(shownX, [-300, 0, 300], [-10, 0, 10]);
-  const [lean, setLean] = useState<{ side: Side | null; strength: number }>({ side: null, strength: 0 });
+  // Which way the card leans: React state only when it changes side; how strongly is a motion
+  // value, so a drag re-renders nothing frame by frame.
+  const [leanSide, setLeanSide] = useState<Side | null>(null);
+  const leanStrength = useTransform(x, (value) => Math.min(1, Math.abs(value) / 120));
   const article = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const fade = useScrollFade();
@@ -778,7 +782,10 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
     void animate(x, 0, reduce ? { duration: 0 } : BACK_SPRING);
   }, [refusals, reduce, x]);
 
-  useMotionValueEvent(x, "change", (value) => setLean({ side: value > 24 ? "right" : value < -24 ? "left" : null, strength: Math.min(1, Math.abs(value) / 120) }));
+  useMotionValueEvent(x, "change", (value) => {
+    const next = value > 24 ? "right" : value < -24 ? "left" : null;
+    setLeanSide((current) => (current === next ? current : next));
+  });
 
   useEffect(() => {
     if (!leaving) return;
@@ -943,8 +950,8 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
     : entering === "back" ? { opacity: 0 }
     : entering === "card" ? { scale: 0.94, opacity: 0.5 }
     : false;
-  const side = leaving ?? lean.side;
-  const strength = leaving ? 1 : lean.strength;
+  const side = leaving ?? leanSide;
+  const strength = leaving ? 1 : leanStrength;
   return (
     <motion.article
       ref={article}
@@ -952,20 +959,20 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
       // the nearest scroller, so the card's own scroll region (or a wide code block) would pan by
       // itself on a phone and cancel the gesture; the gesture scrolls the card's region by hand. Fields keep
       // their own touch, as the gesture leaves them alone.
-      className="absolute inset-0 flex origin-bottom cursor-grab touch-none flex-col rounded-3xl border border-border-button-default bg-background-secondary-default shadow-lg select-none active:cursor-grabbing [&_*]:touch-none [&_textarea]:touch-auto [&_textarea]:select-text"
+      className="absolute inset-0 flex origin-bottom cursor-grab touch-none flex-col will-change-transform rounded-3xl border border-border-button-default bg-background-secondary-default shadow-lg select-none active:cursor-grabbing [&_*]:touch-none [&_textarea]:touch-auto [&_textarea]:select-text"
       style={{ x: shownX, y: shownY, rotate }}
       initial={reduce ? false : from}
       animate={{ scale: 1, opacity: 1 }}
       transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
     >
       {side && labels[side] ? (
-        <span
+        <motion.span
           aria-hidden="true"
           className={cx("pointer-events-none absolute top-5 z-3 rounded-lg border-2 px-3 py-1 text-headline-semibold", side === "right" ? "end-5 rotate-6 text-state-success-text" : "start-5 -rotate-6 text-text-error-primary")}
           style={{ opacity: strength }}
         >
           {labels[side]}
-        </span>
+        </motion.span>
       ) : null}
       {/* Long content scrolls inside the card: a thin bar kept clear of the rounded corners, and
           the top edge softens once scrolled (BoardUI's ScrollFade). */}

@@ -6,6 +6,7 @@
 //   BOARDCHIEF_URL        where the board's server is (default http://127.0.0.1:4317)
 //   BOARDCHIEF_ACCESS_ID  with BOARDCHIEF_ACCESS_SECRET: a Cloudflare Access service token, when the
 //                         board sits behind Cloudflare Access
+//   BOARDCHIEF_CARD_LANGUAGE  the language agents write cards in (e.g. Ukrainian); unset: no rule
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";

@@ -1,5 +1,9 @@
 // What agents are told about working with the board: the MCP server's instructions, and what
 // connecting a project prints, so an agent that switches BoardChief on mid-session reads them too.
+import "./connection.ts"; // loads agent.env, which may name the language cards are written in
+
+/** The language of everything written on cards, from BOARDCHIEF_CARD_LANGUAGE in agent.env. */
+const LANGUAGE = process.env.BOARDCHIEF_CARD_LANGUAGE?.trim();
 
 export const INSTRUCTIONS = `BoardChief is the owner's planning board: each piece of work is a card. The project's board is found from its folder; pass board only for another one.
 
@@ -21,4 +25,6 @@ Write like an engineer's notebook: facts, numbers, paths, commits. No filler, no
 
 New cards go to Backlog unless the owner chose them (Todo) or you start them now. Tags: "owner" when the owner must act, "agent" when an agent can, plus a topic word or two. "Your turn" and "Blocked" are not tags: the board shows them from the review and blockedBy.
 
-References: a card is “<title>” · boardchief:<board>/<card>, a decision boardchief:<board>/<card>#<decision>. Resolve them with boardchief_get_card and boardchief_read_decision; trust the ids over a quoted title. After changing the board for the owner, end the reply with the link from the tool result.`;
+References: a card is “<title>” · boardchief:<board>/<card>, a decision boardchief:<board>/<card>#<decision>. Resolve them with boardchief_get_card and boardchief_read_decision; trust the ids over a quoted title. After changing the board for the owner, end the reply with the link from the tool result.${LANGUAGE ? `
+
+Write cards in ${LANGUAGE}: titles, every part, decisions, review notes, questions and steps. Keep code, paths, commands, ids and the board's own words (column and button names such as Review, Swipeview) as they are.` : ""}`;

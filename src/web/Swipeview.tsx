@@ -1,10 +1,11 @@
-// Swipeview: a stack of every card that waits on the owner, endless: up and down (a drag, the arrow
-// keys or a click) go round it. The card in front is open at its review, a step at a time; left and
+// Swipeview: a deck of every card that waits on the owner, endless: the next card lies behind the
+// one in front, blurred; dragging the front card down (or up, for the one before) sends it away and
+// brings the one behind forward, round and round. The card in front is open at its review, a step at a time; left and
 // right answer the step: no / yes, problem / works, skip / send, send back / done. Text goes in the
 // field on the card, and the swipe sends it. A decided card leaves the stack. From a card's page,
 // Swipeview holds only that card. A decision waits a few seconds before it is sent, so it can be undone.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform } from "motion/react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform, type MotionValue } from "motion/react";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { ButtonGroup, ButtonGroupItem } from "@/components/base/buttons/button-group";
@@ -31,19 +32,18 @@ import { sortCards } from "./sorting.ts";
 import { PageMessage, reportProblem, RouteLink, SectionLabel, STATUS_ICONS, useGoBack, useShortcuts } from "./ui.tsx";
 
 type Side = "left" | "right";
-/** How the card in front came in: the next or previous step, or from elsewhere in the stack. */
-type Entering = "next" | "back" | "card";
+/** How the card in front came in: the next or previous step, from behind (decided), or forward (switched). */
+type Entering = "next" | "back" | "card" | "forward";
 type Verdict = "done" | "send-back" | "save" | "move";
 
 const UNDO_MS = 5000;
 const FLY_MS = 200;
 const UNDO_TOAST = "swipeview-undo";
 const MOVE_TARGETS: Status[] = ["backlog", "todo", "in-progress", "archived"];
-/** How many cards of the stack show above and below the open one. */
-/** How many cards of the stack show around the open one: fewer on a phone, so the open card keeps its room. */
-const SHOWN = { roomy: { above: 2, below: 4 }, tight: { above: 1, below: 2 } };
-const TIGHT = "(max-width: 639px), (max-height: 760px)";
-const STACK_SPRING = { type: "spring", stiffness: 520, damping: 42, mass: 0.8 } as const;
+const SWITCH_MS = 280;
+const BACK_SPRING = { type: "spring", stiffness: 520, damping: 40, mass: 0.8 } as const;
+/** How far the front card travels before the one behind is fully forward. */
+const REVEAL_PX = 320;
 
 /** Where the owner is in one card's review. */
 interface Progress { step: number; draft: ReviewDraft; text: string }
@@ -60,7 +60,17 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   const leave = useGoBack(cardId ? cardPath(boardId, cardId) : boardPath(boardId));
   // The cards are taken once: the stack does not reshuffle while the owner works through it.
   const [queue, setQueue] = useState<Card[] | null>(null);
-  const tight = useMedia(TIGHT);
+  const reduce = useReducedMotion();
+  // Where the front card is dragged: shared with the card behind, which comes forward as it goes.
+  const x = useMotionValue(0);
+  const y = useMotionValue(0);
+  const [switching, setSwitching] = useState(false);
+  // The card behind is the next one; dragging up shows the one before instead.
+  const [behind, setBehind] = useState<1 | -1>(1);
+  useMotionValueEvent(y, "change", (value) => {
+    const next = value < -2 ? -1 : 1;
+    if (next !== behind) setBehind(next);
+  });
   // A swipe that cannot answer yet: the card shakes back and the step shows what it still needs.
   const [refusal, setRefusal] = useState<{ count: number; text: string | null }>({ count: 0, text: null });
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -138,13 +148,21 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     update({ step: here.step - 1, text: textFor(previous, here.draft) });
   }
 
-  /** Up and down the stack, round and round: +1 is the card below. */
+  /** Round the deck: +1 sends the front card down and brings the next forward, -1 sends it up for the one before. */
   function moveBy(delta: number) {
     const next = visible.length > 1 && delta ? visible[(((position + delta) % visible.length) + visible.length) % visible.length] : undefined;
-    if (!next || leaving) return;
+    if (!next || leaving || switching) {
+      void animate(y, 0, BACK_SPRING);
+      return;
+    }
     buzz();
-    setEntering("card");
-    setActiveId(next.id);
+    setSwitching(true);
+    const away = (delta > 0 ? 1 : -1) * window.innerHeight;
+    void animate(y, away, reduce ? { duration: 0 } : { duration: SWITCH_MS / 1000, ease: [0.32, 0, 0.67, 0] }).then(() => {
+      setEntering("forward");
+      setActiveId(next.id);
+      setSwitching(false);
+    });
   }
 
   function decide(verdict: Verdict, draft: ReviewDraft, moveTo: Status | null = null) {
@@ -191,7 +209,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     if (step.kind === "question") {
       const id = step.question.id;
       if (side === "left" && step.question.kind !== "yes-no") return fly("left", () => nextStep(withoutAnswer(draft, id)));
-      const value = step.question.kind === "yes-no" ? (side === "right" ? "yes" : "no") : step.question.kind === "text" ? text : draft.answers[id];
+      const value = step.question.kind === "yes-no" ? (side === "right" ? "yes" : "no") : step.question.kind === "text" ? text : text || draft.answers[id];
       if (!value) return;
       return fly(side, () => nextStep({ ...draft, answers: { ...draft.answers, [id]: value } }));
     }
@@ -226,110 +244,91 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
 
   if (!queue) return <PageMessage loading>Loading the review…</PageMessage>;
   const decidedCount = Object.keys(decided).length;
-  // The stack goes round: the cards above are the ones before, from its end too; each shows once.
-  const others = visible.length - 1;
-  const shown = tight ? SHOWN.tight : SHOWN.roomy;
-  const belowCount = Math.min(shown.below, others);
-  const aboveCount = Math.min(shown.above, others - belowCount);
   const around = (offset: number) => visible[(((position + offset) % visible.length) + visible.length) % visible.length]!;
-  const above = Array.from({ length: aboveCount }, (_, index) => ({ card: around(index - aboveCount), offset: index - aboveCount }));
-  const below = Array.from({ length: belowCount }, (_, index) => ({ card: around(index + 1), offset: index + 1 }));
-  const hidden = others - aboveCount - belowCount;
+  const backCard = card && visible.length > 1 ? around(behind) : null;
+
+  /** A card's face: its title, where its review stands, what the agent said and the step it is at. */
+  const face = (entry: Card, live: boolean) => {
+    const at = progress[entry.id] ?? fresh();
+    const entrySteps = stepsFor(entry);
+    const entryStep = entrySteps[at.step];
+    if (!entryStep) return null;
+    return (
+      <>
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 truncate text-body-medium text-text-primary">{entry.title}</span>
+          <RouteLink to={cardPath(boardId, entry.id)} variant="secondary" size="xs" leadingIcon={RiExternalLinkLine} aria-label="Open the card" />
+          <span className="ms-auto shrink-0 text-caption-1-regular text-text-tertiary tabular-nums">{at.step + 1} / {entrySteps.length}</span>
+        </div>
+        <ProgressTrack size="sm" percentage={(at.step / Math.max(1, entrySteps.length - 1)) * 100} aria-label="Steps of this card" />
+        <AgentNote boardId={boardId} card={entry} />
+        <StepBody key={`${entry.id}:${at.step}`} refusal={live ? refusal : IDLE} boardId={boardId} card={entry} step={entryStep} progress={at} onText={(text) => update({ text })} onPick={pickOption} onSubmit={() => answer((entryStep.kind === "check" || entryStep.kind === "verdict") && at.text.trim() ? "left" : "right")} />
+        {entryStep.kind === "verdict" ? (
+          <>
+            <Divider className="mt-2" />
+            <div className="flex flex-wrap items-center gap-2 text-body-2-regular text-text-tertiary">
+              <Button variant="secondary" size="small" onClick={() => decide("save", at.draft)}>Later</Button>
+              <span className="ms-auto">Move to</span>
+              <ButtonGroup size="small" aria-label="Move to">
+                {MOVE_TARGETS.map((status) => <ButtonGroupItem key={status} size="small" leadingIcon={STATUS_ICONS[status]} aria-label={STATUS_LABELS[status]} title={STATUS_LABELS[status]} onClick={() => fly("right", () => decide("move", at.draft, status))}><span className="max-sm:hidden">{STATUS_LABELS[status]}</span></ButtonGroupItem>)}
+              </ButtonGroup>
+            </div>
+          </>
+        ) : null}
+      </>
+    );
+  };
 
   return (
-    <main className="mx-auto flex h-dvh w-full max-w-xl flex-col gap-3 overflow-x-clip px-3 py-3 sm:px-4 sm:py-4">
-      <header className="flex items-center gap-2">
-        <Button variant="secondary" size="small" iconOnly leadingIcon={RiArrowLeftLine} aria-label={cardId ? "Back to the card" : "Back to the board"} onClick={leave} />
-        <h1 className="text-headline-medium text-text-primary">Swipeview</h1>
-        {card && (queue.length > 1) ? (
-          <span className="ms-auto text-body-2-regular text-text-secondary tabular-nums">
-            {position + 1} of {visible.length}{decidedCount ? <span className="text-text-tertiary"> · {decidedCount} decided</span> : null}
-          </span>
-        ) : null}
-      </header>
+    // The page clips, not the column: a card thrown sideways flies to the edge of the screen.
+    <div className="h-dvh overflow-hidden">
+      <main className="mx-auto flex h-full w-full max-w-xl flex-col gap-3 px-3 py-3 sm:px-4 sm:py-4">
+        <header className="flex items-center gap-2">
+          <Button variant="secondary" size="small" iconOnly leadingIcon={RiArrowLeftLine} aria-label={cardId ? "Back to the card" : "Back to the board"} onClick={leave} />
+          <h1 className="text-headline-medium text-text-primary">Swipeview</h1>
+          {card && (queue.length > 1) ? (
+            <span className="ms-auto text-body-2-regular text-text-secondary tabular-nums">
+              {position + 1} of {visible.length}{decidedCount ? <span className="text-text-tertiary"> · {decidedCount} decided</span> : null}
+            </span>
+          ) : null}
+        </header>
 
-      {card && step ? (
-        <>
-          {/* The stack: every card that waits on you. The one in front is open; drag it up or down, or click another. */}
-          <ol className="flex min-h-0 flex-1 flex-col gap-1.5" aria-label="Cards waiting on you">
-            {above.map(({ card: entry, offset }, index) => (
-              <motion.li key={entry.id} layout transition={STACK_SPRING} className="shrink-0" style={{ opacity: 0.55 + 0.2 * index }}>
-                <Strip card={entry} progress={progress[entry.id]} onOpen={() => moveBy(offset)} />
-              </motion.li>
-            ))}
-            <motion.li key={card.id} layout transition={STACK_SPRING} className="my-1 flex min-h-0 flex-1 flex-col gap-2.5" aria-current="true">
+        {card && step ? (
+          <>
+            {/* The deck: the card behind peeks out above the one in front, blurred, until the front one goes. */}
+            <section className="relative z-10 mt-5 min-h-0 flex-1" aria-label="Cards waiting on you">
+              {backCard ? <BackCard key={`back:${backCard.id}`} y={y}>{face(backCard, false)}</BackCard> : null}
               <SwipeCard
                 key={`${card.id}:${here.step}`}
+                x={x}
+                y={y}
                 refusals={refusal.count}
                 entering={entering}
                 leaving={leaving}
                 canLeft={sides.leftReady}
                 canRight={sides.rightReady}
-                canUp={visible.length > 1}
-                canDown={visible.length > 1}
+                canVertical={visible.length > 1 && !switching}
                 labels={{ left: sides.left ?? "", right: sides.right ?? "" }}
-                onSwipe={(direction) => (direction === "left" || direction === "right" ? answer(direction) : moveBy(direction === "up" ? 1 : -1))}
+                onSwipe={(direction) => (direction === "left" || direction === "right" ? answer(direction) : moveBy(direction === "down" ? 1 : -1))}
               >
-                <div className="flex items-center gap-2">
-                  <span className="min-w-0 truncate text-body-medium text-text-primary">{card.title}</span>
-                  <RouteLink to={cardPath(boardId, card.id)} variant="secondary" size="xs" leadingIcon={RiExternalLinkLine} aria-label="Open the card" />
-                  <span className="ms-auto shrink-0 text-caption-1-regular text-text-tertiary tabular-nums">{here.step + 1} / {steps.length}</span>
-                </div>
-                <ProgressTrack size="sm" percentage={(here.step / Math.max(1, steps.length - 1)) * 100} aria-label="Steps of this card" />
-                <AgentNote boardId={boardId} card={card} />
-                <StepBody key={`${card.id}:${here.step}`} refusal={refusal} boardId={boardId} card={card} step={step} progress={here} onText={(text) => update({ text })} onPick={pickOption} onSubmit={() => answer((step.kind === "check" || step.kind === "verdict") && here.text.trim() ? "left" : "right")} />
-                {step.kind === "verdict" ? (
-                  <>
-                    <Divider className="mt-2" />
-                    <div className="flex flex-wrap items-center gap-2 text-body-2-regular text-text-tertiary">
-                      <Button variant="secondary" size="small" onClick={() => decide("save", here.draft)}>Later</Button>
-                      <span className="ms-auto">Move to</span>
-                      <ButtonGroup size="small" aria-label="Move to">
-                        {MOVE_TARGETS.map((status) => <ButtonGroupItem key={status} size="small" leadingIcon={STATUS_ICONS[status]} aria-label={STATUS_LABELS[status]} title={STATUS_LABELS[status]} onClick={() => fly("right", () => decide("move", here.draft, status))}><span className="max-sm:hidden">{STATUS_LABELS[status]}</span></ButtonGroupItem>)}
-                      </ButtonGroup>
-                    </div>
-                  </>
-                ) : null}
+                {face(card, true)}
               </SwipeCard>
-              <div className="grid shrink-0 grid-cols-[auto_1fr_1fr] gap-2.5">
-                <Button variant="secondary" className="h-12 rounded-2xl" iconOnly leadingIcon={RiArrowGoBackLine} aria-label="Back a step" disabled={here.step === 0} onClick={back} />
-                <Action side="left" label={sides.left} ready={sides.leftReady} onPress={() => answer("left")} />
-                <Action side="right" label={sides.right} ready={sides.rightReady} onPress={() => answer("right")} />
-              </div>
-            </motion.li>
-            {below.map(({ card: entry, offset }, index) => (
-              <motion.li key={entry.id} layout transition={STACK_SPRING} className="shrink-0" style={{ opacity: 1 - 0.14 * index, scale: 1 - 0.02 * (index + 1) }}>
-                <Strip card={entry} progress={progress[entry.id]} onOpen={() => moveBy(offset)} />
-              </motion.li>
-            ))}
-            {hidden ? <li className="shrink-0 text-center text-caption-1-regular text-text-tertiary">{hidden} more in the stack</li> : null}
-          </ol>
-          <p className="flex flex-wrap items-center justify-center gap-1 text-caption-1-regular text-text-tertiary pointer-coarse:hidden">
-            <Kbd>←</Kbd><Kbd>→</Kbd> answer{visible.length > 1 ? <> · drag up or down, <Kbd>↑</Kbd><Kbd>↓</Kbd> cards</> : null} · <Kbd>⌫</Kbd> back · <Kbd>Z</Kbd> undo · <Kbd>Esc</Kbd> leave
-          </p>
-        </>
-      ) : (
-        <Finished reviewed={decidedCount} total={queue.length} leave={leave} cardId={cardId} />
-      )}
-    </main>
-  );
-}
-
-/** A card further down (or up) the stack: its title and where its review stands. Click to open it. */
-function Strip({ card, progress, onOpen }: { card: Card; progress: Progress | undefined; onOpen: () => void }) {
-  const steps = stepsFor(card).length;
-  const questions = card.review?.questions.filter((question) => !question.answer).length ?? 0;
-  const checks = card.review?.checks.filter((check) => !check.done && !check.problem).length ?? 0;
-  const summary = progress?.step ? `step ${progress.step + 1} of ${steps}` : [questions ? `${questions} ${questions === 1 ? "question" : "questions"}` : null, checks ? `${checks} ${checks === 1 ? "step" : "steps"}` : null].filter(Boolean).join(" · ") || "decide";
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="flex w-full items-center gap-2 rounded-2xl border border-border-button-default bg-background-secondary-default px-4 py-2.5 text-start outline-none transition-colors duration-150 hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-    >
-      <span className="min-w-0 truncate text-body-2-medium text-text-primary">{card.title}</span>
-      <span className="ms-auto shrink-0 text-caption-1-regular text-text-tertiary">{summary}</span>
-    </button>
+            </section>
+            <div className="grid shrink-0 grid-cols-[auto_1fr_1fr] gap-2.5">
+              <Button variant="secondary" className="h-12 rounded-2xl" iconOnly leadingIcon={RiArrowGoBackLine} aria-label="Back a step" disabled={here.step === 0} onClick={back} />
+              <Action side="left" label={sides.left} ready={sides.leftReady} onPress={() => answer("left")} />
+              <Action side="right" label={sides.right} ready={sides.rightReady} onPress={() => answer("right")} />
+            </div>
+            <p className="flex flex-wrap items-center justify-center gap-1 text-caption-1-regular text-text-tertiary pointer-coarse:hidden">
+              <Kbd>←</Kbd><Kbd>→</Kbd> answer{visible.length > 1 ? <> · drag down or up, <Kbd>↓</Kbd><Kbd>↑</Kbd> next card</> : null} · <Kbd>⌫</Kbd> back · <Kbd>Z</Kbd> undo · <Kbd>Esc</Kbd> leave
+            </p>
+            {visible.length > 1 ? <p className="text-center text-caption-1-regular text-text-tertiary pointer-fine:hidden">Swipe to answer · pull down for the next card</p> : null}
+          </>
+        ) : (
+          <Finished reviewed={decidedCount} total={queue.length} leave={leave} cardId={cardId} />
+        )}
+      </main>
+    </div>
   );
 }
 
@@ -403,6 +402,8 @@ function withoutAnswer(draft: ReviewDraft, id: string): ReviewDraft {
 /** The text a step's field shows when the owner comes back to it. */
 function textFor(step: ReviewStep, draft: ReviewDraft) {
   if (step.kind === "question" && step.question.kind === "text") return draft.answers[step.question.id] ?? "";
+  // A choice answered in the owner's own words comes back into the field.
+  if (step.kind === "question" && step.question.kind === "choice") { const value = draft.answers[step.question.id] ?? ""; return step.question.options?.includes(value) ? "" : value; }
   if (step.kind === "check") { const value = draft.checks[step.check.id]; return typeof value === "string" ? value : ""; }
   if (step.kind === "verdict") return draft.comment;
   return "";
@@ -415,7 +416,7 @@ function sidesOf(step: ReviewStep, progress: Progress): Sides {
   const sides = labelsOf(step, progress);
   const text = progress.text.trim();
   const rightReady = step.kind === "question" && step.question.kind === "text" ? Boolean(text)
-    : step.kind === "question" && step.question.kind === "choice" ? Boolean(progress.draft.answers[step.question.id]) : Boolean(sides.right);
+    : step.kind === "question" && step.question.kind === "choice" ? Boolean(text || progress.draft.answers[step.question.id]) : Boolean(sides.right);
   return { ...sides, leftReady: Boolean(sides.left), rightReady };
 }
 
@@ -433,7 +434,7 @@ function labelsOf(step: ReviewStep, progress: Progress): { left: string | null; 
 
 /** What a step still needs before this side can answer it. */
 function needsOf(step: ReviewStep, side: Side): string | null {
-  if (step.kind === "question" && side === "right") return step.question.kind === "text" ? "Type an answer first, or skip it" : "Pick an option first, or skip it";
+  if (step.kind === "question" && side === "right") return step.question.kind === "text" ? "Type an answer first, or skip it" : "Pick an option or write your own, or skip it";
   if (step.kind === "verdict" && side === "left") return "To send it back, write what to change";
   return null;
 }
@@ -504,6 +505,7 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
             ))}
           </RadioGroup>,
         ) : null}
+        {question.kind === "choice" ? field(`Your own answer: ${question.prompt}`, "Or your own answer, then swipe right") : null}
         {question.kind === "text" ? needed(field(question.prompt, "Your answer, then swipe right")) : null}
       </div>
     );
@@ -544,82 +546,215 @@ function Kicker({ icon: Icon, children }: { icon: typeof RiRobot2Line; children:
   return <SectionLabel className="flex items-center gap-1.5"><Icon size={14} aria-hidden="true" />{children}</SectionLabel>;
 }
 
-/** The open card: thrown left or right to answer, dragged up or down to move through the stack. */
-function SwipeCard({ entering, leaving, refusals, canLeft, canRight, canUp, canDown, labels, onSwipe, children }: {
+/** Nothing refused: the card behind never shows a refusal. */
+const IDLE = { count: 0, text: null };
+
+/**
+ * The card behind the front one: a still copy of its face, smaller, raised so its top peeks out,
+ * blurred and dim, as if further away. As the front card is dragged off it comes forward.
+ */
+function BackCard({ y, children }: { y: MotionValue<number>; children: ReactNode }) {
+  const near = useTransform(y, (value) => Math.min(1, Math.abs(value) / REVEAL_PX));
+  const scale = useTransform(near, [0, 1], [0.92, 1]);
+  const lift = useTransform(near, [0, 1], [-22, 0]);
+  const filter = useTransform(near, (value) => `blur(${((1 - value) * 2).toFixed(2)}px)`);
+  const opacity = useTransform(near, [0, 1], [0.75, 1]);
+  return (
+    <motion.div aria-hidden="true" inert className="pointer-events-none absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
+      <motion.div className="flex h-full origin-top flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-secondary-default" style={{ scale, y: lift, filter, opacity }}>
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-hidden p-4 sm:p-6">{children}</div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+/**
+ * The card in front. Thrown left or right it answers the step; pulled down or up it goes and the
+ * card behind comes forward. The gesture is read from pointer events by hand (one path for mouse,
+ * pen and touch): it locks to the direction it starts in, and a vertical pull over content that
+ * can still scroll scrolls it, with a glide, before it moves the card.
+ */
+function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVertical, labels, onSwipe, children }: {
+  x: MotionValue<number>;
+  y: MotionValue<number>;
   entering: Entering;
   refusals: number;
   leaving: Side | null;
   canLeft: boolean;
   canRight: boolean;
-  canUp: boolean;
-  canDown: boolean;
+  canVertical: boolean;
   labels: { left: string; right: string };
   onSwipe: (direction: Side | "up" | "down") => void;
   children: ReactNode;
 }) {
   const reduce = useReducedMotion();
-  const x = useMotionValue(0);
-  const y = useMotionValue(0);
   const rotate = useTransform(x, [-300, 0, 300], [-10, 0, 10]);
   const [lean, setLean] = useState<{ side: Side | null; strength: number }>({ side: null, strength: 0 });
+  const article = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const [overflows, setOverflows] = useState(false);
-  // A refused answer: the card shakes where it stands.
+  const latest = useRef({ canLeft, canRight, canVertical, onSwipe });
+  latest.current = { canLeft, canRight, canVertical, onSwipe };
+
+  // A refused answer: the card shakes back from wherever the finger left it.
   const shaken = useRef(refusals);
   useEffect(() => {
     if (refusals === shaken.current) return;
     shaken.current = refusals;
-    if (!reduce) void animate(x, [0, -14, 11, -7, 4, 0], { duration: 0.38, ease: "easeOut" });
+    void animate(x, reduce ? 0 : [x.get(), -14, 11, -7, 4, 0], reduce ? { duration: 0 } : { duration: 0.4, ease: "easeOut" });
   }, [refusals, reduce, x]);
-  useEffect(() => {
-    const element = scroller.current;
-    if (!element) return;
-    const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    for (const child of element.children) observer.observe(child);
-    measure();
-    return () => observer.disconnect();
-  }, []);
+
   useMotionValueEvent(x, "change", (value) => setLean({ side: value > 24 ? "right" : value < -24 ? "left" : null, strength: Math.min(1, Math.abs(value) / 120) }));
 
   useEffect(() => {
     if (!leaving) return;
     const spec = reduce ? { duration: 0 } : { duration: FLY_MS / 1000, ease: [0.32, 0, 0.67, 0] as const };
-    void animate(x, leaving === "right" ? window.innerWidth : -window.innerWidth, spec);
+    void animate(x, (leaving === "right" ? 1 : -1) * (window.innerWidth + 80), spec);
   }, [leaving, reduce, x]);
 
-  const from = entering === "back" ? { x: -60, opacity: 0 } : entering === "card" ? { scale: 0.98, opacity: 0.4 } : { scale: 0.97, y: 10, opacity: 0 };
+  useEffect(() => {
+    const element = article.current!;
+    const content = scroller.current!;
+    let start: { x: number; y: number; id: number } | null = null;
+    let axis: "x" | "y" | null = null;
+    let scrolling = false;
+    let scrollFrom = 0;
+    let samples: { t: number; x: number; y: number }[] = [];
+    let swallowClick = false;
+    let quieting = false;
+    let glide = 0;
+    const canScroll = (dy: number) => (dy < 0 ? content.scrollTop + content.clientHeight < content.scrollHeight - 1 : content.scrollTop > 0);
+
+    function down(event: PointerEvent) {
+      if (event.button !== 0 || start) return;
+      // Typing and selecting text in a field is left alone.
+      if ((event.target as Element).closest("textarea, input, [contenteditable]")) return;
+      cancelAnimationFrame(glide);
+      start = { x: event.clientX, y: event.clientY, id: event.pointerId };
+      axis = null;
+      scrolling = false;
+      swallowClick = false;
+      samples = [{ t: event.timeStamp, x: event.clientX, y: event.clientY }];
+      window.addEventListener("pointermove", move, { passive: false });
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", up);
+    }
+
+    function move(event: PointerEvent) {
+      if (!start || event.pointerId !== start.id) return;
+      const dx = event.clientX - start.x;
+      const dy = event.clientY - start.y;
+      samples.push({ t: event.timeStamp, x: event.clientX, y: event.clientY });
+      if (samples.length > 5) samples.shift();
+      if (!axis) {
+        if (Math.hypot(dx, dy) < 8) return;
+        axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+        // A drag, not a press: the button or option under the finger must not fire.
+        swallowClick = true;
+        quieting = true;
+        document.dispatchEvent(new PointerEvent("pointercancel", { pointerId: event.pointerId, pointerType: event.pointerType }));
+        quieting = false;
+        try { element.setPointerCapture(event.pointerId); } catch { /* the pointer is already gone */ }
+        if (axis === "y" && canScroll(dy)) {
+          scrolling = true;
+          scrollFrom = content.scrollTop + dy;
+        }
+      }
+      event.preventDefault();
+      const { canLeft: left, canRight: right, canVertical: vertical } = latest.current;
+      if (axis === "x") x.set(dx * ((dx > 0 ? right : left) ? 1 : 0.3));
+      else if (scrolling) content.scrollTop = scrollFrom - dy;
+      else y.set(dy * (vertical ? 1 : 0.15));
+    }
+
+    function up(event: PointerEvent) {
+      // The cancel sent to quiet the press under the finger is not the end of this gesture.
+      if (!start || event.pointerId !== start.id || quieting) return;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      const dx = event.clientX - start.x;
+      const dy = event.clientY - start.y;
+      const first = samples[0]!;
+      const last = samples[samples.length - 1]!;
+      const elapsed = Math.max(1, last.t - first.t);
+      const vx = (last.x - first.x) / elapsed;
+      const vy = (last.y - first.y) / elapsed;
+      const was = axis;
+      const cancelled = event.type === "pointercancel";
+      start = null;
+      axis = null;
+      const { canLeft: left, canRight: right, canVertical: vertical, onSwipe: swipe } = latest.current;
+      if (was === "x") {
+        const side: Side = dx > 0 ? "right" : "left";
+        const ready = side === "right" ? right : left;
+        if (!cancelled && (Math.abs(dx) > 110 || Math.abs(vx) > 0.6 || (!ready && Math.abs(dx) > 40))) {
+          // Ready: the card flies off; not ready: the parent refuses it and the card shakes back.
+          swipe(side);
+          return;
+        }
+        void animate(x, 0, BACK_SPRING);
+      } else if (was === "y") {
+        if (scrolling) {
+          let speed = -vy * 16;
+          const step = () => {
+            if (Math.abs(speed) < 0.4) return;
+            content.scrollTop += speed;
+            speed *= 0.95;
+            glide = requestAnimationFrame(step);
+          };
+          glide = requestAnimationFrame(step);
+        } else if (!cancelled && vertical && (Math.abs(dy) > 90 || Math.abs(vy) > 0.5)) {
+          swipe(dy > 0 ? "down" : "up");
+        } else {
+          void animate(y, 0, BACK_SPRING);
+        }
+      }
+    }
+
+    function click(event: MouseEvent) {
+      if (!swallowClick) return;
+      swallowClick = false;
+      event.stopPropagation();
+      event.preventDefault();
+    }
+
+    element.addEventListener("pointerdown", down);
+    element.addEventListener("click", click, true);
+    return () => {
+      cancelAnimationFrame(glide);
+      element.removeEventListener("pointerdown", down);
+      element.removeEventListener("click", click, true);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, [x, y]);
+
+  // The way in. x and y are shared with the card behind, so they are set here by hand, never
+  // through Motion's initial/animate, which would fight the drag and the throw for them.
+  useLayoutEffect(() => {
+    x.stop();
+    y.stop();
+    const spec = { duration: 0.22, ease: [0.2, 0, 0, 1] as const };
+    x.set(!reduce && entering === "back" ? -60 : 0);
+    y.set(!reduce && entering === "next" ? 10 : 0);
+    if (x.get()) void animate(x, 0, spec);
+    if (y.get()) void animate(y, 0, spec);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, as the card comes in
+  const from = entering === "forward" ? false
+    : entering === "back" ? { opacity: 0 }
+    : entering === "card" ? { scale: 0.94, opacity: 0.5 }
+    : { scale: 0.97, opacity: 0 };
   const side = leaving ?? lean.side;
   const strength = leaving ? 1 : lean.strength;
   return (
     <motion.article
-      className="relative flex min-h-0 flex-1 cursor-grab flex-col rounded-3xl border border-border-button-default bg-background-secondary-default shadow-lg touch-none select-none active:cursor-grabbing [&_a,&_button,&_textarea,&_label]:cursor-auto [&_textarea]:touch-auto [&_textarea]:select-text"
+      ref={article}
+      className="absolute inset-0 flex cursor-grab touch-none flex-col rounded-3xl border border-border-button-default bg-background-secondary-default shadow-lg select-none active:cursor-grabbing [&_a,&_button,&_label]:cursor-auto [&_textarea]:select-text"
       style={{ x, y, rotate }}
       initial={reduce ? false : from}
-      animate={{ x: 0, y: 0, scale: 1, opacity: 1 }}
+      animate={{ scale: 1, opacity: 1 }}
       transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
-      drag
-      // A gesture keeps the direction it starts in: sideways answers, up or down changes the card.
-      dragDirectionLock
-      dragSnapToOrigin
-      // Up and down follow the finger where the stack goes on, and resist where it ends.
-      // A side that cannot answer yet still gives a little, so the swipe is felt and then refused.
-      dragElastic={{ left: canLeft ? 0.8 : 0.3, right: canRight ? 0.8 : 0.3, top: canUp ? 0.8 : 0.15, bottom: canDown ? 0.8 : 0.15 }}
-      dragConstraints={{ top: 0, bottom: 0, left: 0, right: 0 }}
-      onDragEnd={(_, info) => {
-        const sideways = Math.abs(info.offset.x) > Math.abs(info.offset.y);
-        if (sideways && (Math.abs(info.offset.x) > 110 || Math.abs(info.velocity.x) > 600)) {
-          // Swiped toward an answer it cannot give yet: the parent refuses it with a knock and a shake.
-          const direction = info.offset.x > 0 ? "right" : "left";
-          onSwipe(direction);
-        } else if (sideways && Math.abs(info.offset.x) > 40 && !(info.offset.x > 0 ? canRight : canLeft)) {
-          onSwipe(info.offset.x > 0 ? "right" : "left");
-        } else if (!sideways && (Math.abs(info.offset.y) > 80 || Math.abs(info.velocity.y) > 500)) {
-          const direction = info.offset.y < 0 ? "up" : "down";
-          if ((direction === "up" && canUp) || (direction === "down" && canDown)) onSwipe(direction);
-        }
-      }}
     >
       {side && labels[side] ? (
         <span
@@ -630,21 +765,9 @@ function SwipeCard({ entering, leaving, refusals, canLeft, canRight, canUp, canD
           {labels[side]}
         </span>
       ) : null}
-      {/* Long content scrolls inside the card; on a touch screen it then pans instead of dragging. */}
-      <div ref={scroller} className={cx("grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-4 sm:p-6", overflows && "touch-pan-y")}>
+      <div ref={scroller} className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
         {children}
       </div>
     </motion.article>
   );
-}
-
-function useMedia(query: string) {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const list = window.matchMedia(query);
-    const change = () => setMatches(list.matches);
-    list.addEventListener("change", change);
-    return () => list.removeEventListener("change", change);
-  }, [query]);
-  return matches;
 }

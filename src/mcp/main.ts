@@ -303,7 +303,7 @@ tool(
     questions: z.array(z.object({
       prompt: z.string().describe("The question, answerable without reading code."),
       kind: z.enum(["choice", "yes-no", "text"]),
-      options: z.array(z.string()).optional().describe("For choice: 2–8 options. With variants attached, name each option after its caption."),
+      options: z.array(z.string()).optional().describe("For choice: 2–8 options; the owner may answer in their own words instead. With variants attached, name each option after its caption."),
       media: mediaSchema.describe("The variants to choose between, or what the question is about."),
     })).optional().describe("What the owner decides."),
     checks: z.array(z.union([

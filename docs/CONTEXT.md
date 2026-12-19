@@ -32,14 +32,16 @@ steps to check, and turns. The owner marks the card done or sends it back with a
 
 **Owner** / **Agent**: who did something. Every change is recorded with one of them.
 
-**Swipeview**: the quick review, a stack of every card that waits on the owner. The card in
+**Swipeview**: the quick review, a deck of every card that waits on the owner. The card in
 front is open at its review, one step at a time (each question, each step to check, then the
-decision), with what the agent said at its top; the others lie above and below it. Left and right
-answer the step: no / yes, problem / works, skip / send (text is typed on the card, the swipe
-sends it), send back / done. Dragging up or down, the arrow keys or a click move to another card
-at any step; the stack goes round, so it never ends. Back returns to the step before. Opened from
-a card's page, Swipeview holds only that card. A decision can be undone for five seconds before it is
-sent. The card page shows the same review as one form.
+decision), with what the agent said at its top; the next card lies behind it, blurred, its top
+showing. Left and right answer the step: no / yes, problem / works, skip / send (text is typed on
+the card, the swipe sends it), send back / done. A choice can also be answered in the owner's own
+words. A swipe that cannot answer yet (nothing picked or typed) gives a little, then knocks and
+shakes back, outlining what is missing. Pulling the front card down sends it away and brings the
+next forward; up brings the one before; the deck goes round, so it never ends. Back returns to the
+step before. Opened from a card's page, Swipeview holds only that card. A decision can be undone
+for five seconds before it is sent. The card page shows the same review as one form.
 
 **Media**: screenshots and videos an agent attaches to a review: proof of the work, or the
 variants a question chooses between.

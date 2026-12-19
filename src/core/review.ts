@@ -107,7 +107,7 @@ export function respond(previous: Review | null, input: RespondInput, at: string
     if (raw === null) { unanswered.add(id); continue; }
     const answer = raw.trim();
     if (!answer) continue;
-    if (asked.kind === "choice" && !asked.options?.includes(answer)) throw new InvalidError(`Answer ${id} with one of: ${asked.options?.join(", ")}.`);
+    // A choice is answered with one of its options, or in the owner's own words when none fits.
     if (asked.kind === "yes-no" && answer !== "yes" && answer !== "no") throw new InvalidError(`Answer ${id} with yes or no.`);
     answers.set(id, answer);
   }

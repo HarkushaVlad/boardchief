@@ -94,9 +94,13 @@ export function ReviewPanel({ boardId, card, deckPath, onRespond }: {
                 {question.kind === "text"
                   ? <Textarea aria-label={question.prompt} rows={2} autoResize isDisabled={!mine} value={value} placeholder="Your answer" onChange={set} />
                   : (
-                    <RadioGroup aria-label={question.prompt} orientation="horizontal" className="flex-row flex-wrap gap-x-5" value={value || null} isDisabled={!mine} onChange={set}>
-                      {options.map((option) => <Radio key={option} value={option}>{option}</Radio>)}
-                    </RadioGroup>
+                    <>
+                      <RadioGroup aria-label={question.prompt} orientation="horizontal" className="flex-row flex-wrap gap-x-5" value={options.includes(value) ? value : null} isDisabled={!mine} onChange={set}>
+                        {options.map((option) => <Radio key={option} value={option}>{option}</Radio>)}
+                      </RadioGroup>
+                      {/* None of the options fits: the owner answers in their own words. */}
+                      {question.kind === "choice" ? <Textarea aria-label={`Your own answer: ${question.prompt}`} rows={1} autoResize isDisabled={!mine} value={options.includes(value) ? "" : value} placeholder="Or your own answer" onChange={set} /> : null}
+                    </>
                   )}
               </fieldset>
             );

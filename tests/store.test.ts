@@ -80,7 +80,9 @@ test("the agent asks, the owner answers: done, send back, or save for later", ()
   assert.equal(saved.status, "review");
   assert.equal(saved.review?.waitingOn, "owner");
   assert.equal(saved.review?.questions[0]?.answer, "yes");
-  assert.throws(() => store.respondToReview("iskra", "alpha", { verdict: "answer", answers: { q2: "Comic Sans" } }), InvalidError);
+  // A choice can be answered in the owner's own words when no option fits.
+  assert.equal(store.respondToReview("iskra", "alpha", { verdict: "save", answers: { q2: "Neither: a serif" } }).review?.questions[1]?.answer, "Neither: a serif");
+  assert.throws(() => store.respondToReview("iskra", "alpha", { verdict: "save", answers: { q1: "maybe" } }), InvalidError);
   assert.throws(() => store.respondToReview("iskra", "alpha", { verdict: "send-back" }), InvalidError);
 
   const back = store.respondToReview("iskra", "alpha", { verdict: "send-back", checks: { c2: "The menu overlaps the title." } });

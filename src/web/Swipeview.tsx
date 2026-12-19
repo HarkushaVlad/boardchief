@@ -546,6 +546,9 @@ function Kicker({ icon: Icon, children }: { icon: typeof RiRobot2Line; children:
   return <SectionLabel className="flex items-center gap-1.5"><Icon size={14} aria-hidden="true" />{children}</SectionLabel>;
 }
 
+/** How far the card drifts across a gesture: about a third of the finger's travel, never past 48px. */
+const soft = (distance: number) => 48 * Math.tanh((distance * 0.35) / 48);
+
 /** Nothing refused: the card behind never shows a refusal. */
 const IDLE = { count: 0, text: null };
 
@@ -588,7 +591,13 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
   children: ReactNode;
 }) {
   const reduce = useReducedMotion();
-  const rotate = useTransform(x, [-300, 0, 300], [-10, 0, 10]);
+  // Drift: the card also follows the finger across the gesture's direction, softly and only a
+  // little, so it feels held. Kept apart from x and y: those decide the answer and the card behind.
+  const driftX = useMotionValue(0);
+  const driftY = useMotionValue(0);
+  const shownX = useTransform(() => x.get() + driftX.get());
+  const shownY = useTransform(() => y.get() + driftY.get());
+  const rotate = useTransform(shownX, [-300, 0, 300], [-10, 0, 10]);
   const [lean, setLean] = useState<{ side: Side | null; strength: number }>({ side: null, strength: 0 });
   const article = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -661,9 +670,14 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
       }
       event.preventDefault();
       const { canLeft: left, canRight: right, canVertical: vertical } = latest.current;
-      if (axis === "x") x.set(dx * ((dx > 0 ? right : left) ? 1 : 0.3));
-      else if (scrolling) content.scrollTop = scrollFrom - dy;
-      else y.set(dy * (vertical ? 1 : 0.15));
+      if (axis === "x") {
+        x.set(dx * ((dx > 0 ? right : left) ? 1 : 0.3));
+        driftY.set(soft(dy));
+      } else if (scrolling) content.scrollTop = scrollFrom - dy;
+      else {
+        y.set(dy * (vertical ? 1 : 0.15));
+        driftX.set(soft(dx));
+      }
     }
 
     function up(event: PointerEvent) {
@@ -683,6 +697,12 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
       const cancelled = event.type === "pointercancel";
       start = null;
       axis = null;
+      // The drift settles back unless the card is thrown, when it flies off at that slight angle.
+      const thrown = !cancelled && (was === "x" ? Math.abs(dx) > 110 || Math.abs(vx) > 0.6 : was === "y" && !scrolling && latest.current.canVertical && (Math.abs(dy) > 90 || Math.abs(vy) > 0.5));
+      if (!thrown) {
+        void animate(driftX, 0, BACK_SPRING);
+        void animate(driftY, 0, BACK_SPRING);
+      }
       const { canLeft: left, canRight: right, canVertical: vertical, onSwipe: swipe } = latest.current;
       if (was === "x") {
         const side: Side = dx > 0 ? "right" : "left";
@@ -728,7 +748,7 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
     };
-  }, [x, y]);
+  }, [x, y, driftX, driftY]);
 
   // The way in. x and y are shared with the card behind, so they are set here by hand, never
   // through Motion's initial/animate, which would fight the drag and the throw for them.
@@ -751,7 +771,7 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
     <motion.article
       ref={article}
       className="absolute inset-0 flex cursor-grab touch-none flex-col rounded-3xl border border-border-button-default bg-background-secondary-default shadow-lg select-none active:cursor-grabbing [&_a,&_button,&_label]:cursor-auto [&_textarea]:select-text"
-      style={{ x, y, rotate }}
+      style={{ x: shownX, y: shownY, rotate }}
       initial={reduce ? false : from}
       animate={{ scale: 1, opacity: 1 }}
       transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}

@@ -4,15 +4,13 @@
 
 **Card**: one piece of work that can be done and checked on its own.
 
-**Group**: a card that holds other cards, one level deep. Its own column is its own; its cards
-keep theirs.
-
 **Column** (status): where a card is in the flow. Backlog (everything not chosen yet) → Todo
 (chosen to do next; agents take work from here) → In Progress → Review (the owner checks) → Done.
 Archived keeps cards out of the way.
 
 **Manual order**: the owner's order of cards in a column, kept as fractional keys so a move
-changes one card. Other sorts (last changed, newest, oldest, title) are views and never change it.
+changes one card. Other sorts (last changed, newest, oldest, title) are views; dragging a card in
+a column shown in one makes the column manual, in the order on screen with the move applied.
 
 **The card's layout**, top to bottom:
 - **Goal**: what it is for, 1–3 sentences, set once.
@@ -38,8 +36,9 @@ steps to check, and turns. The owner marks the card done or sends it back with a
 front is open at its review, one step at a time (each question, each step to check, then the
 decision), with what the agent said at its top; the others lie above and below it. Left and right
 answer the step: no / yes, problem / works, skip / send (text is typed on the card, the swipe
-sends it), send back / done. Dragging up or down, the arrow keys or a click move through the
-stack; Back returns to the step before. A decision can be undone for five seconds before it is
+sends it), send back / done. Dragging up or down, the arrow keys or a click move to another card
+at any step; the stack goes round, so it never ends. Back returns to the step before. Opened from
+a card's page, Swipeview holds only that card. A decision can be undone for five seconds before it is
 sent. The card page shows the same review as one form.
 
 **Media**: screenshots and videos an agent attaches to a review: proof of the work, or the

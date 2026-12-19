@@ -92,8 +92,6 @@ export function createApp(store: Store, options: AppOptions) {
       title: String(body.title ?? ""),
       status,
       position: body.position === "bottom" ? "bottom" as const : body.position === "top" ? "top" as const : undefined,
-      groupId: nullableString(body.groupId),
-      isGroup: body.isGroup === true ? true : undefined,
       goal: nullableString(body.goal),
       doneWhen: stringList(body.doneWhen),
       statusNote: nullableString(body.statusNote),
@@ -115,9 +113,16 @@ export function createApp(store: Store, options: AppOptions) {
       details: typeof body.details === "string" ? body.details : undefined,
       tags: stringList(body.tags),
       blockedBy: nullableString(body.blockedBy),
-      groupId: nullableString(body.groupId),
     }), actorOf(body));
     return c.json({ card });
+  });
+
+  api.post("/boards/:board/columns/:status/order", async (c) => {
+    const body = await c.req.json<Body>();
+    const status = c.req.param("status");
+    if (!isStatus(status)) throw new InvalidError(`Unknown column ${status}.`);
+    store.orderColumn(c.req.param("board"), status, stringList(body.ids) ?? [], actorOf(body));
+    return c.body(null, 204);
   });
 
   api.post("/boards/:board/cards/:card/move", async (c) => {

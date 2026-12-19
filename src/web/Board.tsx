@@ -118,16 +118,31 @@ export function BoardPage({ boardId }: { boardId: string }) {
     const status = columnOf(current, id)!;
     const manual = sortOf(sorts, status) === "manual";
     let ids = current[status];
-    if (manual && overId !== id && ids.includes(overId)) ids = arrayMove(ids, ids.indexOf(id), ids.indexOf(overId));
+    if (overId !== id && ids.includes(overId)) ids = arrayMove(ids, ids.indexOf(id), ids.indexOf(overId));
+    if (!manual) {
+      // A drag in a column shown in another sort makes it manual, in the order on screen.
+      const shown = columnsOf(cards, sorts)[status];
+      setDragColumns(null);
+      if (status === card.status && shown.join() === ids.join()) return;
+      setSorts((value) => ({ ...value, [status]: "manual" }));
+      if (data) setData(optimisticMove(data, id, status, ids));
+      try {
+        if (status !== card.status) await send(cardApi(boardId, id, "/move"), "POST", { status, position: "top" });
+        await send(`/boards/${encodeURIComponent(boardId)}/columns/${status}/order`, "POST", { ids });
+      } catch (failure) {
+        reportProblem(failure, "The card did not move");
+      }
+      reload();
+      return;
+    }
     const index = ids.indexOf(id);
     const afterId = index > 0 ? ids[index - 1]! : null;
     const originalIds = columnsOf(cards, {})[card.status];
     const originalAfter = originalIds[originalIds.indexOf(id) - 1] ?? null;
-    // Another sort is only a view: a drop there changes the column, never the manual order.
-    const move = manual ? { status, afterId } : { status, position: "top" as const };
+    const move = { status, afterId };
     setDragColumns(null);
-    if (status === card.status && (!manual || afterId === originalAfter)) return;
-    if (data) setData(optimisticMove(data, id, status, manual ? ids : null));
+    if (status === card.status && afterId === originalAfter) return;
+    if (data) setData(optimisticMove(data, id, status, ids));
     try {
       await send(cardApi(boardId, id, "/move"), "POST", move);
     } catch (failure) {
@@ -188,7 +203,7 @@ export function BoardPage({ boardId }: { boardId: string }) {
             />
           ))}
         </div>
-        <DragOverlay>{active ? <CardTile card={active} boardId={boardId} group={active.groupId ? byId.get(active.groupId) ?? null : null} lifted /> : null}</DragOverlay>
+        <DragOverlay>{active ? <CardTile card={active} boardId={boardId} lifted /> : null}</DragOverlay>
       </DndContext>
     </main>
   );
@@ -263,10 +278,10 @@ function Column({ boardId, status, cards, byId, sort, onSort, folded, onToggleFo
       <div className={cx("relative flex min-h-0 flex-1 flex-col", folded && "max-md:hidden")}>
         <div ref={setNodeRef} onScroll={fade.onScroll} className="flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 max-md:overflow-visible">
           {composing ? <Composer boardId={boardId} status={status} onClose={onCloseComposer} onCreated={onCreated} /> : null}
-          <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy} disabled={{ draggable: false, droppable: sort !== "manual" }}>
+          <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy}>
             <ol className="flex flex-col gap-2">
               {cards.map((card) => (
-                <SortableTile key={card.id} card={card} boardId={boardId} group={card.groupId ? byId.get(card.groupId) ?? null : null} />
+                <SortableTile key={card.id} card={card} boardId={boardId} />
               ))}
             </ol>
           </SortableContext>
@@ -353,17 +368,17 @@ function ColumnSort({ label, sort, onSort }: { label: string; sort: SortKey; onS
 }
 
 /** A tile opens its card on click; it moves only by its handle, so a click never drags it. */
-function SortableTile({ card, boardId, group }: { card: Card; boardId: string; group: Card | null }) {
+function SortableTile({ card, boardId }: { card: Card; boardId: string }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: card.id });
   // The whole tile drags; a plain click opens it. The pointer turns to a grabbing hand only while dragging.
   return (
     <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={cx("active:cursor-grabbing", isDragging && "opacity-35")} {...attributes} {...listeners}>
-      <CardTile card={card} boardId={boardId} group={group} />
+      <CardTile card={card} boardId={boardId} />
     </li>
   );
 }
 
-function CardTile({ card, boardId, group, lifted = false }: { card: Card; boardId: string; group: Card | null; lifted?: boolean }) {
+function CardTile({ card, boardId, lifted = false }: { card: Card; boardId: string; lifted?: boolean }) {
   const yourTurn = card.status === "review" && card.review?.waitingOn === "owner";
   return (
     <Link
@@ -373,13 +388,11 @@ function CardTile({ card, boardId, group, lifted = false }: { card: Card; boardI
         "flex flex-col gap-1 rounded-2xl border bg-background-primary-default px-3 py-2.5 outline-none select-none",
         "transition-[background-color,border-color] duration-150 hover:border-border-button-hover hover:bg-background-primary-hover",
         "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-        card.isGroup ? "border-dashed border-border-button-default" : "border-separator-border",
+        "border-separator-border",
         lifted && "rotate-1 cursor-grabbing shadow-lg",
       )}
     >
-      {group ? <span className="inline-flex items-center gap-1 text-caption-2-medium text-text-tertiary"><RiStackLine size={11} aria-hidden="true" />{group.title}</span> : null}
       <span className="flex gap-1.5 text-body-medium wrap-anywhere text-text-primary">
-        {card.isGroup ? <RiStackLine size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-foreground-icon-secondary" /> : null}
         {card.title}
       </span>
       {card.nextStep ? <span className="line-clamp-2 text-caption-1-regular text-text-secondary">{card.nextStep}</span> : null}

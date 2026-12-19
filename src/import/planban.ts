@@ -28,8 +28,6 @@ interface OldItem {
   priority: number;
   boardRank: number | null;
   groupRank: number | null;
-  parentId: string | null;
-  isGroup: boolean;
   goal?: string | null;
   doneWhen?: string[];
   summary: string | null;
@@ -89,16 +87,14 @@ export function importPlanbanBoard(store: Store, input: { dir: string; boardId: 
 
   transaction(db, () => {
     const insertCard = db.prepare(`INSERT INTO cards
-      (board_id, id, title, status, rank, group_id, is_group, goal, done_when, status_note, next_step, details, tags, blocked_by, review, created_at, updated_at, completed_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-    // Groups first, so their cards can point at them.
-    for (const item of [...items].sort((a, b) => Number(b.isGroup) - Number(a.isGroup))) {
+      (board_id, id, title, status, rank, goal, done_when, status_note, next_step, details, tags, blocked_by, review, created_at, updated_at, completed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    for (const item of items) {
       const status = STATUS_MAP[item.status];
       if (!status) throw new Error(`${item.id}: unknown status ${item.status}.`);
       const createdAt = [seen.get(item.id), item.updatedAt].filter((value): value is string => Boolean(value)).sort()[0]!;
       insertCard.run(
         input.boardId, item.id, item.title, status, ranks.get(item.id)!,
-        item.parentId, item.isGroup ? 1 : 0,
         item.goal ?? null, JSON.stringify(item.doneWhen ?? []),
         item.summary, item.nextAction, details(input.dir, item.id),
         JSON.stringify(item.tags ?? []), item.blockedBy, item.review ? JSON.stringify(item.review) : null,

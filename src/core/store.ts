@@ -13,7 +13,7 @@ import {
   type Review,
   type Status,
 } from "./model.ts";
-import { rankBetween } from "./rank.ts";
+import { rankBetween, spreadRanks } from "./rank.ts";
 
 import { NotFoundError, InvalidError } from "./store-errors.ts";
 import { ask, respond, type AskInput, type RespondInput } from "./review.ts";
@@ -79,8 +79,6 @@ function cardFromRow(row: Row): Card {
     title: row.title as string,
     status: row.status as Status,
     rank: row.rank as string,
-    groupId: (row.group_id as string | null) ?? null,
-    isGroup: row.is_group === 1,
     goal: (row.goal as string | null) ?? null,
     doneWhen: JSON.parse(row.done_when as string) as string[],
     statusNote: (row.status_note as string | null) ?? null,
@@ -201,8 +199,6 @@ export class Store {
     title: string;
     status?: Status;
     position?: "top" | "bottom";
-    groupId?: string | null;
-    isGroup?: boolean;
     goal?: string | null;
     doneWhen?: string[];
     statusNote?: string | null;
@@ -215,16 +211,14 @@ export class Store {
     if (!title) throw new InvalidError("A card needs a title.");
     const status = input.status ?? "backlog";
     if (!isStatus(status)) throw new InvalidError(`Unknown status ${String(status)}.`);
-    if (input.groupId) this.requireGroup(boardId, input.groupId);
     const at = now();
     return transaction(this.db, () => {
       const id = this.uniqueCardId(boardId, title);
       this.db.prepare(`INSERT INTO cards
-        (board_id, id, title, status, rank, group_id, is_group, goal, done_when, status_note, next_step, details, tags, created_at, updated_at, completed_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        (board_id, id, title, status, rank, goal, done_when, status_note, next_step, details, tags, created_at, updated_at, completed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         boardId, id, title, status,
         this.rankFor(boardId, status, { position: input.position ?? "top" }),
-        input.groupId ?? null, input.isGroup ? 1 : 0,
         input.goal === undefined ? null : optionalText(input.goal, "goal"),
         JSON.stringify(input.doneWhen ? cleanLines(input.doneWhen, "doneWhen") : []),
         input.statusNote === undefined ? null : optionalText(input.statusNote, "statusNote"),
@@ -239,11 +233,6 @@ export class Store {
     });
   }
 
-  private requireGroup(boardId: string, groupId: string) {
-    const group = this.card(boardId, groupId);
-    if (!group.isGroup) throw new InvalidError(`${group.title} is not a group.`);
-  }
-
   updateCard(boardId: string, id: string, patch: {
     title?: string;
     goal?: string | null;
@@ -253,7 +242,6 @@ export class Store {
     details?: string;
     tags?: string[];
     blockedBy?: string | null;
-    groupId?: string | null;
   }, actor: Actor = "owner"): Card {
     const card = this.card(boardId, id);
     const changes: Record<string, unknown> = {};
@@ -271,13 +259,6 @@ export class Store {
     if (patch.blockedBy !== undefined) {
       if (patch.blockedBy !== null) this.card(boardId, patch.blockedBy);
       changes.blocked_by = patch.blockedBy;
-    }
-    if (patch.groupId !== undefined) {
-      if (patch.groupId !== null) {
-        if (card.isGroup) throw new InvalidError("A group cannot sit inside another group.");
-        this.requireGroup(boardId, patch.groupId);
-      }
-      changes.group_id = patch.groupId;
     }
     const fields = Object.keys(changes);
     if (!fields.length) return card;
@@ -311,10 +292,29 @@ export class Store {
     });
   }
 
+  /**
+   * Sets a column's manual order to the one given: every card of the column, once each. The owner
+   * drags in a column shown in another sort; what they see becomes the order.
+   */
+  orderColumn(boardId: string, status: Status, ids: string[], actor: Actor = "owner"): void {
+    if (!isStatus(status)) throw new InvalidError(`Unknown status ${String(status)}.`);
+    const column = this.columnRanks(boardId, status).map((entry) => entry.id);
+    if (ids.length !== column.length || new Set(ids).size !== ids.length || !ids.every((id) => column.includes(id))) {
+      throw new InvalidError(`Give every card of ${status} once, in the new order.`);
+    }
+    const ranks = spreadRanks(ids.length);
+    const at = now();
+    transaction(this.db, () => {
+      const update = this.db.prepare("UPDATE cards SET rank = ? WHERE board_id = ? AND id = ?");
+      ids.forEach((id, index) => update.run(ranks[index]!, boardId, id));
+      this.event(boardId, null, actor, "column.order", `Reordered ${status}`);
+      this.touchBoard(boardId, at);
+    });
+  }
+
   deleteCard(boardId: string, id: string, actor: Actor = "owner"): void {
     const card = this.card(boardId, id);
     transaction(this.db, () => {
-      this.db.prepare("UPDATE cards SET group_id = NULL WHERE board_id = ? AND group_id = ?").run(boardId, id);
       this.db.prepare("DELETE FROM cards WHERE board_id = ? AND id = ?").run(boardId, id);
       this.event(boardId, id, actor, "card.delete", `Deleted ${card.title}`);
       this.touchBoard(boardId, now());
@@ -370,8 +370,7 @@ export class Store {
 
   /**
    * Moves cards to another board with their decisions and review, keeping ids, columns, order and
-   * dates. A group brings its cards. A card that leaves its group behind, or waits on a card that
-   * stays, loses that link. History stays on the board where it happened.
+   * dates. A card that waits on a card that stays loses that link. History stays on the board where it happened.
    */
   transferCards(fromBoard: string, cardIds: string[], toBoard: string, actor: Actor = "owner"): Card[] {
     if (fromBoard === toBoard) throw new InvalidError("The cards are already on that board.");
@@ -382,7 +381,6 @@ export class Store {
       const card = all.find((entry) => entry.id === id);
       if (!card) throw new NotFoundError(`No card ${id} on ${fromBoard}.`);
       ids.add(id);
-      if (card.isGroup) for (const member of all) if (member.groupId === id) ids.add(member.id);
     }
     const taken = this.cards(toBoard).filter((card) => ids.has(card.id)).map((card) => card.id);
     if (taken.length) throw new InvalidError(`${toBoard} already has cards with these ids: ${taken.join(", ")}.`);
@@ -391,9 +389,8 @@ export class Store {
       this.db.exec("PRAGMA defer_foreign_keys = ON");
       for (const id of ids) {
         const card = all.find((entry) => entry.id === id)!;
-        const groupId = card.groupId && ids.has(card.groupId) ? card.groupId : null;
         const blockedBy = card.blockedBy && ids.has(card.blockedBy) ? card.blockedBy : null;
-        this.db.prepare("UPDATE cards SET board_id = ?, group_id = ?, blocked_by = ?, updated_at = ? WHERE board_id = ? AND id = ?").run(toBoard, groupId, blockedBy, at, fromBoard, id);
+        this.db.prepare("UPDATE cards SET board_id = ?, blocked_by = ?, updated_at = ? WHERE board_id = ? AND id = ?").run(toBoard, blockedBy, at, fromBoard, id);
         this.db.prepare("UPDATE decisions SET board_id = ? WHERE board_id = ? AND card_id = ?").run(toBoard, fromBoard, id);
       }
       // Cards that stay and waited on one that left lose that link.

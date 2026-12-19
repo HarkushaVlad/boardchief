@@ -60,6 +60,9 @@ const MIGRATIONS: string[] = [
   `,
   // Which agent recorded a decision: claude-code, codex, or another MCP client's name.
   `ALTER TABLE decisions ADD COLUMN agent TEXT;`,
+  // Groups are gone: a group card stays as a plain card, its cards stand alone.
+  `ALTER TABLE cards DROP COLUMN group_id;
+   ALTER TABLE cards DROP COLUMN is_group;`,
 ];
 
 export type Db = DatabaseSync;

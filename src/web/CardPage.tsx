@@ -272,7 +272,7 @@ function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWith
   const [input, setInput] = useState("");
   const cards = data?.cards ?? [];
   const known = [...new Set(["owner", "agent", ...cards.flatMap((entry) => entry.tags)])].filter((tag) => !card.tags.includes(tag)).sort();
-  const others = cards.filter((entry) => entry.id !== card.id && !entry.isGroup && entry.status !== "archived");
+  const others = cards.filter((entry) => entry.id !== card.id && entry.status !== "archived");
   const blocker = cards.find((entry) => entry.id === card.blockedBy);
   function add(tag: string) {
     const clean = tag.trim().toLowerCase();

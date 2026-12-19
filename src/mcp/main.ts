@@ -46,13 +46,12 @@ function oneLine(text: string, max: number) {
 
 function tile(card: Card): string {
   const flags = [
-    card.isGroup ? "group" : null,
     card.review?.waitingOn === "owner" ? "waiting on the owner" : card.review?.waitingOn === "agent" ? "the owner answered: read its review" : null,
     card.blockedBy ? `blocked by ${card.blockedBy}` : null,
     card.tags.length ? card.tags.join(", ") : null,
   ].filter(Boolean);
   const next = card.nextStep ? `\n    next: ${oneLine(card.nextStep, 140)}` : "";
-  return `- ${card.id} · ${card.title}${flags.length ? ` [${flags.join("; ")}]` : ""}${card.groupId ? ` (in ${card.groupId})` : ""}${next}`;
+  return `- ${card.id} · ${card.title}${flags.length ? ` [${flags.join("; ")}]` : ""}${next}`;
 }
 
 function decisionLine(decision: Decision, link: DecisionLink | undefined) {
@@ -67,7 +66,7 @@ function decisionLine(decision: Decision, link: DecisionLink | undefined) {
 function fullCard(board: string, card: CardWithDecisions, links: Record<string, DecisionLink>): string {
   const parts = [
     `# ${card.title}`,
-    `boardchief:${board}/${card.id} · ${STATUS_LABELS[card.status]}${card.groupId ? ` · in group ${card.groupId}` : ""}${card.isGroup ? " · group" : ""}${card.tags.length ? ` · tags: ${card.tags.join(", ")}` : ""}${card.blockedBy ? ` · blocked by ${card.blockedBy}` : ""}`,
+    `boardchief:${board}/${card.id} · ${STATUS_LABELS[card.status]}${card.tags.length ? ` · tags: ${card.tags.join(", ")}` : ""}${card.blockedBy ? ` · blocked by ${card.blockedBy}` : ""}`,
     `link: ${cardUrl(board, card.id)}`,
     `## Goal\n${card.goal ?? "(not set)"}`,
     `## Done when\n${card.doneWhen.length ? card.doneWhen.map((line) => `- ${line}`).join("\n") : "(not set)"}`,
@@ -184,14 +183,12 @@ tool(
 
 tool(
   "boardchief_create_card",
-  "Create a card with Goal and Done when. Backlog unless the owner chose it (Todo) or you start it now (In Progress); never Done. To group cards, create the group with isGroup, then the cards with its id as groupId.",
+  "Create a card with Goal and Done when. Backlog unless the owner chose it (Todo) or you start it now (In Progress); never Done.",
   {
     ...where,
     title: z.string().describe("Short and specific: what will be true when it is done."),
     status: statusSchema.optional().describe("Column; Backlog by default."),
     position: z.enum(["top", "bottom"]).optional().describe("Where in the column; top by default."),
-    groupId: z.string().nullable().optional().describe("The group card it belongs to."),
-    isGroup: z.boolean().optional().describe("This card is a group that holds others."),
     ...layout,
   },
   write,
@@ -205,13 +202,12 @@ tool(
 
 tool(
   "boardchief_update_card",
-  "Change a card's title, parts, tags, group or blocker. Only the fields sent change; each replaces its old value. Columns: boardchief_move_card. Decisions: boardchief_record_decision.",
+  "Change a card's title, parts, tags or blocker. Only the fields sent change; each replaces its old value. Columns: boardchief_move_card. Decisions: boardchief_record_decision.",
   {
     ...where,
     cardId: cardIdSchema,
     title: z.string().optional(),
     blockedBy: z.string().nullable().optional().describe("The id of the card this one waits for, or null."),
-    groupId: z.string().nullable().optional().describe("The group card it belongs to, or null for none."),
     ...layout,
   },
   write,

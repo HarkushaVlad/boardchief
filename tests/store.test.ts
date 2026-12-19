@@ -35,14 +35,20 @@ test("moving to Done stamps completion; moving back clears it", () => {
   assert.equal(store.moveCard("iskra", "alpha", { status: "todo" }).completedAt, null);
 });
 
-test("the card layout fields are cleaned; groups hold cards one level deep", () => {
+test("the card layout fields are cleaned", () => {
   const store = fresh();
-  store.createCard("iskra", { title: "Voice", isGroup: true });
-  const card = store.createCard("iskra", { title: "Alpha", groupId: "voice", goal: "  Ship it. ", doneWhen: ["- Runs", "Runs", " "] });
+  const card = store.createCard("iskra", { title: "Alpha", goal: "  Ship it. ", doneWhen: ["- Runs", "Runs", " "] });
   assert.equal(card.goal, "Ship it.");
   assert.deepEqual(card.doneWhen, ["Runs"]);
-  assert.throws(() => store.updateCard("iskra", "voice", { groupId: "voice" }), InvalidError);
-  assert.throws(() => store.createCard("iskra", { title: "Beta", groupId: "alpha" }), InvalidError);
+  assert.throws(() => store.updateCard("iskra", "alpha", { blockedBy: "nope" }));
+});
+
+test("a drag in a sorted column sets the whole column's order", () => {
+  const store = fresh();
+  for (const title of ["A", "B", "C"]) store.createCard("iskra", { title, position: "bottom" });
+  store.orderColumn("iskra", "backlog", ["c", "a", "b"]);
+  assert.deepEqual(store.cards("iskra").filter((card) => card.status === "backlog").sort((x, y) => (x.rank < y.rank ? -1 : 1)).map((card) => card.id), ["c", "a", "b"]);
+  assert.throws(() => store.orderColumn("iskra", "backlog", ["c", "a"]), InvalidError);
 });
 
 test("decisions are recorded, amended and withdrawn; history records each change", () => {
@@ -108,18 +114,16 @@ test("an agent cannot mark a card done", () => {
   assert.equal(store.moveCard("iskra", "gamma", { status: "done" }, "owner").status, "done");
 });
 
-test("cards move to another board with their group, decisions and review", () => {
+test("cards move to another board with their decisions and review", () => {
   const store = fresh();
   store.createBoard({ id: "tools", title: "Tools" });
-  store.createCard("iskra", { title: "Planner", isGroup: true, status: "todo" });
-  store.createCard("iskra", { title: "Swipe", groupId: "planner", status: "todo" });
+  store.createCard("iskra", { title: "Swipe", status: "todo" });
   store.createCard("iskra", { title: "Voice", status: "todo" });
   store.updateCard("iskra", "voice", { blockedBy: "swipe" });
   store.recordDecision("iskra", "swipe", { text: "Motion for gestures.", by: "owner" });
   store.askOwner("iskra", "swipe", { checks: ["Swipe right"] });
-  const moved = store.transferCards("iskra", ["planner"], "tools");
-  assert.deepEqual(moved.map((card) => card.id).sort(), ["planner", "swipe"]);
-  assert.equal(store.card("tools", "swipe").groupId, "planner");
+  const moved = store.transferCards("iskra", ["swipe"], "tools");
+  assert.deepEqual(moved.map((card) => card.id), ["swipe"]);
   assert.equal(store.card("tools", "swipe").decisions.length, 1);
   assert.equal(store.card("tools", "swipe").review?.waitingOn, "owner");
   assert.equal(store.card("iskra", "voice").blockedBy, null);

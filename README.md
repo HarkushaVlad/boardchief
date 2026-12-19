@@ -24,8 +24,8 @@ Options: `--port`, `--host`, `--data <file.db>`, or `BOARDCHIEF_PORT`, `BOARDCHI
 node src/import/planban.ts --dir <old ~/.boardchief/repos/<board>> --data data/boardchief.db
 ```
 
-Cards keep their ids, columns, order, groups, Goal, Done when, Status, Next step, Details (from
-spec.md and plan.md), decisions and the review conversation.
+Cards keep their ids, columns, order, Goal, Done when, Status, Next step, Details (from
+spec.md and plan.md), decisions and the review conversation. Planban groups are dropped.
 
 ## Agents (Claude Code and Codex)
 

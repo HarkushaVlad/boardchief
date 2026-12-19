@@ -87,11 +87,8 @@ export interface Card {
   boardId: string;
   title: string;
   status: Status;
-  /** Manual order within its column (and within its group): a fractional key. */
+  /** Manual order within its column: a fractional key. */
   rank: string;
-  /** The group this card belongs to; groups themselves have none. */
-  groupId: string | null;
-  isGroup: boolean;
   /** What the card is for, set once. */
   goal: string | null;
   /** Acceptance criteria, one checkable statement each. */

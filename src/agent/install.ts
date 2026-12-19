@@ -47,12 +47,13 @@ const settingsPath = join(claudeHome, "settings.json");
 const settings = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, "utf8")) as { hooks?: Record<string, Array<{ matcher?: string; hooks: Array<{ type: string; command: string; timeout?: number }> }>> } : {};
 settings.hooks ??= {};
 const command = `node ${JSON.stringify(hook)}`;
-for (const name of ["SessionStart", "Stop", "SessionEnd"]) {
+// UserPromptSubmit and PostToolUse upload as the session goes, so the board shows it live.
+for (const name of ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SessionEnd"]) {
   const kept = (settings.hooks[name] ?? []).filter((group) => !group.hooks.some((entry) => entry.command.includes("src/agent/hook.ts")));
   settings.hooks[name] = [...kept, { hooks: [{ type: "command", command, timeout: 10 }] }];
 }
 writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
-done.push(`${settingsPath}: hooks SessionStart, Stop, SessionEnd`);
+done.push(`${settingsPath}: hooks SessionStart, UserPromptSubmit, PostToolUse, Stop, SessionEnd`);
 
 try {
   execFileSync("claude", ["mcp", "remove", "-s", "user", "boardchief"], { stdio: "ignore" });

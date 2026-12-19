@@ -240,14 +240,16 @@ export function createApp(store: Store, options: AppOptions) {
     const body = await c.req.json<Body>();
     if (!isSessionAgent(body.agent) || typeof body.sessionId !== "string") throw new InvalidError("Say which conversation: agent and sessionId.");
     if (typeof body.offset !== "number" || typeof body.nextOffset !== "number" || !Array.isArray(body.lines)) throw new InvalidError("An upload needs offset, nextOffset and lines.");
-    return c.json(await appendSessionBatch(sessionsRoot, {
+    const result = await appendSessionBatch(sessionsRoot, {
       agent: body.agent,
       sessionId: body.sessionId,
       offset: body.offset,
       nextOffset: body.nextOffset,
       lines: stringList(body.lines) ?? [],
       cwd: nullableString(body.cwd),
-    }));
+    });
+    hub.sessionChanged(body.agent, body.sessionId);
+    return c.json(result);
   });
 
   api.get("/sessions/:agent/:session", async (c) => {

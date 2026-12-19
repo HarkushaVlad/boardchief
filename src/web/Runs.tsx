@@ -1,35 +1,23 @@
 // Conversations started from the board: the card's list of them, starting one, and the live panel
 // where the owner watches the agent work, answers what it asks and writes to it. The computer runs
 // the agents (connector/main.ts); the page sees what they do as they do it.
-import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   RiAddLine,
   RiArrowRightSLine,
-  RiBrainLine,
   RiCheckLine,
-  RiCloseLine,
-  RiDeleteBinLine,
-  RiFileEditLine,
-  RiFileTextLine,
-  RiFileTransferLine,
-  RiGlobalLine,
   RiLockLine,
-  RiSearchLine,
   RiSendPlane2Line,
-  RiStopCircleLine,
-  RiTerminalBoxLine,
-  RiToolsLine,
-  type RemixiconComponentType,
 } from "@remixicon/react";
 import { Focusable } from "react-aria-components";
 import type { SessionAgent, SessionMessage } from "../core/conversation.ts";
 import type { PlanEntry, Run, RunItem, RunState } from "../core/run.ts";
-import { api, cardApi, send, useCardRuns, useRun, type CardSession } from "./api.ts";
+import { api, cardApi, send, useCardRuns, useRun, useSessionGrowth, type CardSession } from "./api.ts";
+import { ChatComposer } from "./ChatComposer.tsx";
+import { Thread } from "./Thread.tsx";
+import { AgentThinking } from "@/components/application/agent-thinking/agent-thinking";
 import { AgentIcon, agentName } from "./Conversation.tsx";
-import { Markdown } from "./Markdown.tsx";
 import { Panel, reportProblem } from "./ui.tsx";
-import { Accordion, AccordionItem } from "@/components/base/accordion/accordion";
 import { Chip, type ChipColor } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
 import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from "@/components/base/drawer/drawer";
@@ -185,19 +173,47 @@ function NewConversation({ boardId, cardId, onClose, onStarted }: { boardId: str
 
 // ---------- the live conversation ----------
 
-function RunDrawer({ runId, onClose }: { runId: string; onClose: () => void }) {
-  const { run, items } = useRun(runId);
+/** Keeps the newest in view as the thread grows, unless the owner scrolled up to read. */
+function useFollow(growth: unknown) {
   const bottom = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  // Keeps the newest in view while the agent streams, unless the owner scrolled up to read.
   useEffect(() => {
     if (follow.current) bottom.current?.scrollIntoView({ block: "end" });
-  }, [items]);
+  }, [growth]);
+  return {
+    bottom,
+    onWheel: (event: React.WheelEvent) => { if (event.deltaY < 0) follow.current = false; },
+    onTouchMove: () => { follow.current = false; },
+    onBottom: () => { follow.current = true; },
+    resume: () => { follow.current = true; },
+  };
+}
+
+function RunDrawer({ runId, onClose }: { runId: string; onClose: () => void }) {
+  const { run, items } = useRun(runId);
+  const follow = useFollow(items);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
   const working = run?.state === "working" || run?.state === "starting";
   const plan = items.find((item) => item.kind === "plan")?.plan ?? null;
-  const shown = items.filter((item) => item.kind !== "plan");
-  const lastText = shown.at(-1);
-  const streaming = working && (lastText?.kind === "assistant" || lastText?.kind === "thinking");
+  const last = items.filter((item) => item.kind !== "plan").at(-1);
+  // Between the owner's message and the agent's first word or step.
+  const waitingForFirst = working && (!last || last.kind === "user" || last.kind === "notice");
+
+  async function sendMessage() {
+    if (!run) return;
+    setBusy(true);
+    try {
+      await send(`/runs/${run.id}/messages`, "POST", { text });
+      setText("");
+      follow.resume();
+    } catch (failure) {
+      reportProblem(failure, "The message was not sent");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const stop = () => { if (run) send(`/runs/${run.id}/cancel`, "POST").catch((failure: unknown) => reportProblem(failure, "Could not stop it")); };
 
   return (
     <Drawer isOpen onOpenChange={(open) => { if (!open) onClose(); }} size="lg" aria-label="Conversation">
@@ -209,26 +225,28 @@ function RunDrawer({ runId, onClose }: { runId: string; onClose: () => void }) {
           >
             <RunSettings run={run} />
           </DrawerHeader>
-          <DrawerBody className="pt-3">
-            <div
-              className="grid gap-3"
-              onWheel={(event) => { if (event.deltaY < 0) follow.current = false; }}
-              onTouchMove={() => { follow.current = false; }}
-            >
+          <DrawerBody className="pt-4">
+            <div className="flex flex-col gap-5" onWheel={follow.onWheel} onTouchMove={follow.onTouchMove}>
               {run.continues && run.sessionId ? <History agent={run.agent} sessionId={run.sessionId} before={run.createdAt} /> : null}
               {plan?.length ? <Plan entries={plan} /> : null}
-              <ol className="grid gap-3">
-                <AnimatePresence initial={false}>
-                  {shown.map((item, index) => <Item key={item.key} item={item} run={run} live={streaming && index === shown.length - 1} />)}
-                </AnimatePresence>
-              </ol>
-              {working && !streaming ? <p className="flex items-center gap-2 text-caption-1-regular text-text-tertiary"><Spinner size="xs" aria-hidden />Working…</p> : null}
-              {run.state === "failed" && run.error ? <p role="status" className="rounded-xl bg-background-tertiary-default px-3 py-2 text-body-2-regular text-text-error-primary">{run.error}</p> : null}
-              <div ref={bottom} onPointerEnter={() => { follow.current = true; }} />
+              <Thread items={items} live={working} renderPermission={(item) => <Permission item={item} run={run} />} />
+              {waitingForFirst ? <AgentThinking variant="wave" tone="subtle" label="Working" /> : null}
+              {run.state === "failed" && run.error ? <p role="status" className="rounded-xl bg-background-secondary-default px-3 py-2 text-body-2-regular text-text-error-primary">{run.error}</p> : null}
+              <div ref={follow.bottom} onPointerEnter={follow.onBottom} />
             </div>
           </DrawerBody>
-          <DrawerFooter className="block pb-4">
-            <Composer run={run} onSent={() => { follow.current = true; }} />
+          <DrawerFooter className="block pb-3">
+            <ChatComposer
+              value={text}
+              onValueChange={setText}
+              onSubmit={() => void sendMessage()}
+              onStop={stop}
+              busy={busy}
+              working={working || run.state === "waiting"}
+              placeholder={working ? "It reads this when the turn ends" : "Write to the agent"}
+              status={STATE[run.state].label}
+              statusEnd={usageText(run)}
+            />
           </DrawerFooter>
         </>
       ) : (
@@ -238,47 +256,60 @@ function RunDrawer({ runId, onClose }: { runId: string; onClose: () => void }) {
   );
 }
 
+function usageText(run: Run) {
+  if (!run.usage) return null;
+  const share = run.usage.size ? `${Math.round((run.usage.used / run.usage.size) * 100)}% of context` : null;
+  const cost = run.usage.cost !== null ? `$${run.usage.cost.toFixed(2)}` : null;
+  return [share, cost].filter(Boolean).join(" · ") || null;
+}
+
 // ---------- a session begun in a terminal ----------
 
 /** How many of a session's last messages show first; "Show earlier" adds as many again. */
 const PAGE = 120;
 
-/** The archive's messages, drawn like a live conversation's items. */
+/** The archive's messages as a thread's items; a call keeps its name and input for the thread to describe. */
 function archiveItems(messages: SessionMessage[]): RunItem[] {
   return messages.map((message): RunItem => {
-    const base = { seq: message.i, rev: 0, key: `archive:${message.i}`, at: message.at ?? "" };
+    const item = { seq: message.i, rev: 0, key: `archive:${message.i}`, at: message.at ?? "" };
     if (message.role === "tool" && message.tool) {
-      const name = message.tool.name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/u, "");
-      return { ...base, kind: "tool", tool: { title: name, toolKind: "other", status: "completed", input: message.tool.input, output: message.tool.result ?? "", paths: [] } };
+      return { ...item, kind: "tool", tool: { title: message.tool.name, toolKind: "call", status: "completed", input: message.tool.input, output: message.tool.result, paths: [] } };
     }
-    if (message.role === "note") return { ...base, kind: "notice", text: message.text };
-    return { ...base, kind: message.role, text: message.text };
+    if (message.role === "note") return { ...item, kind: "notice", text: message.text };
+    return { ...item, kind: message.role, text: message.text };
   });
 }
 
-/** The archived part of a session: the last messages, and the earlier ones on request. */
+/**
+ * The archived part of a session: its last messages, the earlier ones on request. A session still
+ * going on in a terminal grows here as the computer uploads it; `before` keeps a fixed part.
+ */
 function useArchive(agent: SessionAgent, sessionId: string, before?: string) {
   const [state, setState] = useState<{ items: RunItem[]; from: number } | null>(null);
-  const load = async (last: number) => {
-    const query = new URLSearchParams({ last: String(last), ...(before ? { before } : {}) });
+  const shown = useRef(PAGE);
+  const load = useCallback(async () => {
+    const query = new URLSearchParams({ last: String(shown.current), ...(before ? { before } : {}) });
     const window = await api<{ from: number; messages: SessionMessage[] }>(`/sessions/${encodeURIComponent(agent)}/${encodeURIComponent(sessionId)}?${query}`);
     setState({ items: archiveItems(window.messages), from: window.from });
-  };
-  useEffect(() => {
-    load(PAGE).catch((failure: unknown) => reportProblem(failure, "The conversation did not load"));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent, sessionId, before]);
-  const more = () => { if (state) load(state.items.length + PAGE).catch((failure: unknown) => reportProblem(failure, "The conversation did not load")); };
+  const fail = (failure: unknown) => reportProblem(failure, "The conversation did not load");
+  useEffect(() => { shown.current = PAGE; load().catch(fail); }, [load]);
+  useSessionGrowth((grownAgent, grownSession) => {
+    if (before || grownAgent !== agent || grownSession !== sessionId) return;
+    // The new messages join the ones on screen.
+    shown.current += 40;
+    load().catch(fail);
+  });
+  const more = () => { shown.current += PAGE; load().catch(fail); };
   return { items: state?.items ?? null, earlier: state ? state.from > 0 : false, more };
 }
 
-function ArchiveList({ agent, items, earlier, more }: { agent: SessionAgent; items: RunItem[] | null; earlier: boolean; more: () => void }) {
+function ArchiveThread({ items, earlier, more }: { items: RunItem[] | null; earlier: boolean; more: () => void }) {
   if (!items) return <div className="flex justify-center py-6"><Spinner /></div>;
-  const shape = { agent } as Run;
   return (
     <>
-      {earlier ? <Button variant="secondary" size="small" className="justify-self-center" onClick={more}>Show earlier</Button> : null}
-      <ol className="grid gap-3">{items.map((item) => <Item key={item.key} item={item} run={shape} live={false} />)}</ol>
+      {earlier ? <Button variant="secondary" size="small" className="self-center" onClick={more}>Show earlier</Button> : null}
+      <Thread items={items} live={false} />
     </>
   );
 }
@@ -288,29 +319,24 @@ function History({ agent, sessionId, before }: { agent: SessionAgent; sessionId:
   const { items, earlier, more } = useArchive(agent, sessionId, before);
   return (
     <>
-      <ArchiveList agent={agent} items={items} earlier={earlier} more={more} />
+      <ArchiveThread items={items} earlier={earlier} more={more} />
       <p className="flex items-center gap-3 text-caption-1-regular text-text-tertiary before:h-px before:flex-1 before:bg-separator-border after:h-px after:flex-1 after:bg-separator-border">Continued on the board</p>
     </>
   );
 }
 
 /**
- * A session begun in a terminal, as a chat. Writing here takes it over: the computer resumes the
- * same session, and it carries on as a conversation of this card.
+ * A session begun in a terminal, as a chat that follows it while it goes on there. Writing here takes
+ * it over: the computer resumes the same session, and it carries on as a conversation of this card.
  */
 function SessionDrawer({ boardId, cardId, session, offline, onClose, onContinued }: { boardId: string; cardId: string; session: CardSession; offline: boolean; onClose: () => void; onContinued: (run: Run) => void }) {
   const { items, earlier, more } = useArchive(session.agent, session.sessionId);
-  const bottom = useRef<HTMLDivElement>(null);
-  const first = useRef(true);
-  useEffect(() => {
-    if (items && first.current) { first.current = false; bottom.current?.scrollIntoView({ block: "end" }); }
-  }, [items]);
+  const follow = useFollow(items);
   // A session written to in the last minutes may still be open in a terminal.
   const recent = session.updatedAt ? Date.now() - Date.parse(session.updatedAt) < 15 * 60_000 : false;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   async function continueHere() {
-    if (!text.trim() || busy) return;
     setBusy(true);
     try {
       const { run } = await api<{ run: Run }>(cardApi(boardId, cardId, "/runs"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ agent: session.agent, sessionId: session.sessionId, text }) });
@@ -326,20 +352,22 @@ function SessionDrawer({ boardId, cardId, session, offline, onClose, onContinued
         title={<span className="inline-flex items-center gap-2"><AgentMark agent={session.agent} working={false} size="sm" />{session.title ?? `${agentName(session.agent)} session`}</span>}
         description={`${agentName(session.agent)} in a terminal${session.updatedAt ? ` · ${at(session.updatedAt)}` : ""}`}
       />
-      <DrawerBody className="pt-3">
-        <div className="grid gap-3">
-          <ArchiveList agent={session.agent} items={items} earlier={earlier} more={more} />
-          <div ref={bottom} />
+      <DrawerBody className="pt-4">
+        <div className="flex flex-col gap-5" onWheel={follow.onWheel} onTouchMove={follow.onTouchMove}>
+          <ArchiveThread items={items} earlier={earlier} more={more} />
+          <div ref={follow.bottom} onPointerEnter={follow.onBottom} />
         </div>
       </DrawerBody>
-      <DrawerFooter className="grid gap-2 pb-4">
-        <p className="text-caption-1-regular text-text-tertiary">
-          {offline ? "The computer is offline: the session continues here once it is back." : recent ? "Written to in the last minutes: if it is still open in a terminal, close it there first." : "Writing here continues this session on your computer."}
-        </p>
-        <div className="flex items-end gap-2">
-          <Textarea aria-label="Message to the agent" className="flex-1" rows={1} autoResize maxRows={8} value={text} placeholder="Continue here" isDisabled={offline} onChange={setText} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void continueHere(); } }} />
-          <Button variant="primary" iconOnly leadingIcon={RiSendPlane2Line} aria-label="Continue here" isDisabled={offline || !text.trim() || busy} onClick={() => void continueHere()} />
-        </div>
+      <DrawerFooter className="block pb-3">
+        <ChatComposer
+          value={text}
+          onValueChange={setText}
+          onSubmit={() => void continueHere()}
+          busy={busy}
+          disabled={offline}
+          placeholder="Continue here"
+          status={offline ? "The computer is offline" : recent ? "Still open in a terminal? Close it there first" : "Continues this session on your computer"}
+        />
       </DrawerFooter>
     </Drawer>
   );
@@ -388,69 +416,6 @@ function Plan({ entries }: { entries: PlanEntry[] }) {
   );
 }
 
-const TOOL_ICONS: Record<string, RemixiconComponentType> = {
-  read: RiFileTextLine,
-  edit: RiFileEditLine,
-  delete: RiDeleteBinLine,
-  move: RiFileTransferLine,
-  search: RiSearchLine,
-  execute: RiTerminalBoxLine,
-  think: RiBrainLine,
-  fetch: RiGlobalLine,
-};
-
-function Item({ item, run, live }: { item: RunItem; run: Run; live: boolean }) {
-  const reduce = useReducedMotion();
-  const motionProps = reduce ? {} : { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.18, ease: "easeOut" as const } };
-  if (item.kind === "user") {
-    return (
-      <motion.li {...motionProps} className="flex justify-end">
-        <p className="max-w-[88%] rounded-2xl bg-accent-500/12 px-3 py-2 text-body-2-regular whitespace-pre-wrap break-words text-text-primary">{item.text}</p>
-      </motion.li>
-    );
-  }
-  if (item.kind === "assistant") {
-    return (
-      <motion.li {...motionProps} className="grid gap-1">
-        <span className="inline-flex items-center gap-1.5 text-caption-1-semibold text-text-tertiary"><AgentIcon agent={run.agent} size={12} />{agentName(run.agent)}</span>
-        <div className={cx("text-body-2-regular text-text-primary", live && "bc-caret")}><Markdown>{item.text ?? ""}</Markdown></div>
-      </motion.li>
-    );
-  }
-  if (item.kind === "thinking") {
-    return (
-      <motion.li {...motionProps} className={cx("border-s-2 border-separator-border ps-3 text-body-2-regular whitespace-pre-wrap text-text-tertiary", live ? "line-clamp-4" : "line-clamp-2")}>
-        {item.text}
-      </motion.li>
-    );
-  }
-  if (item.kind === "tool" && item.tool) return <motion.li {...motionProps}><ToolRow tool={item.tool} /></motion.li>;
-  if (item.kind === "permission" && item.permission) return <motion.li {...motionProps}><Permission item={item} run={run} /></motion.li>;
-  return <motion.li {...motionProps} className="text-center text-caption-1-regular text-text-tertiary">{item.text}</motion.li>;
-}
-
-function ToolRow({ tool }: { tool: NonNullable<RunItem["tool"]> }) {
-  const Icon = TOOL_ICONS[tool.toolKind] ?? RiToolsLine;
-  const running = tool.status === "pending" || tool.status === "in_progress";
-  const status = running ? <Spinner size="xs" aria-label="Running" /> : tool.status === "failed" ? <RiCloseLine size={14} aria-label="Failed" className="text-text-error-primary" /> : <RiCheckLine size={14} aria-label="Done" className="text-state-success-text" />;
-  const title = (
-    <span className="flex min-w-0 items-center gap-2">
-      <Icon size={14} aria-hidden="true" className="shrink-0 text-foreground-icon-tertiary" />
-      <span className="truncate font-mono text-body-2-regular text-text-primary">{tool.title}</span>
-      <span className="ms-auto flex shrink-0 items-center">{status}</span>
-    </span>
-  );
-  if (!tool.input && !tool.output) return <div className="px-3 py-2">{title}</div>;
-  return (
-    <Accordion variant="contained">
-      <AccordionItem id="call" title={title}>
-        {tool.input && tool.input !== tool.title ? <pre className="font-mono text-caption-1-regular whitespace-pre-wrap break-words text-text-secondary">{tool.input}</pre> : null}
-        {tool.output ? <pre className="mt-2 max-h-80 overflow-y-auto font-mono text-caption-1-regular whitespace-pre-wrap break-words text-text-tertiary">{tool.output}</pre> : null}
-      </AccordionItem>
-    </Accordion>
-  );
-}
-
 /** The agent asks before a step; the owner answers here, as in the terminal. */
 function Permission({ item, run }: { item: RunItem; run: Run }) {
   const permission = item.permission!;
@@ -480,41 +445,5 @@ function Permission({ item, run }: { item: RunItem; run: Run }) {
         </div>
       )}
     </section>
-  );
-}
-
-function Composer({ run, onSent }: { run: Run; onSent: () => void }) {
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const working = run.state === "working" || run.state === "starting" || run.state === "waiting";
-  async function sendMessage() {
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    try {
-      await send(`/runs/${run.id}/messages`, "POST", { text });
-      setText("");
-      onSent();
-    } catch (failure) {
-      reportProblem(failure, "The message was not sent");
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="flex items-end gap-2">
-      <Textarea
-        aria-label="Message to the agent"
-        className="flex-1"
-        rows={1}
-        autoResize
-        maxRows={8}
-        value={text}
-        placeholder={working ? "It takes this when the turn ends" : "Write to the agent"}
-        onChange={setText}
-        onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendMessage(); } }}
-      />
-      {working ? <Button variant="secondary" iconOnly leadingIcon={RiStopCircleLine} aria-label="Stop the agent" onClick={() => send(`/runs/${run.id}/cancel`, "POST").catch((failure: unknown) => reportProblem(failure, "Could not stop it"))} /> : null}
-      <Button variant="primary" iconOnly leadingIcon={RiSendPlane2Line} aria-label="Send" isDisabled={!text.trim() || busy} onClick={() => void sendMessage()} />
-    </div>
   );
 }

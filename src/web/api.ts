@@ -1,5 +1,5 @@
 // Talking to the board's server, and keeping a board fresh while it is open.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Board, Card, CardWithDecisions, Decision, Media } from "../core/model.ts";
 import type { CardSessionLink, DecisionLink } from "../core/conversation.ts";
 import type { Run, RunItem } from "../core/run.ts";
@@ -75,8 +75,11 @@ function openSocket(retry = 0) {
   socket.addEventListener("message", (event) => {
     const data = String(event.data);
     if (data === "changed") return notify();
-    const message = JSON.parse(data) as { type: string; run: Run; items: RunItem[] };
-    if (message.type !== "run") return;
+    const message = JSON.parse(data) as { type: "run"; run: Run; items: RunItem[] } | { type: "session"; agent: string; sessionId: string };
+    if (message.type === "session") {
+      for (const listener of sessionListeners) listener(message.agent, message.sessionId);
+      return;
+    }
     const entry = watched.get(message.run.id);
     if (!entry) return;
     entry.rev = Math.max(entry.rev, message.run.rev);
@@ -86,6 +89,20 @@ function openSocket(retry = 0) {
     socket = null;
     window.setTimeout(() => openSocket(retry + 1), Math.min(10_000, 500 * 2 ** retry));
   });
+}
+
+/** Pages told when a conversation in the archive grows (an agent in a terminal said more). */
+const sessionListeners = new Set<(agent: string, sessionId: string) => void>();
+
+export function useSessionGrowth(listener: (agent: string, sessionId: string) => void) {
+  const latest = useRef(listener);
+  latest.current = listener;
+  useEffect(() => {
+    const call = (agent: string, sessionId: string) => latest.current(agent, sessionId);
+    sessionListeners.add(call);
+    openSocket();
+    return () => { sessionListeners.delete(call); };
+  }, []);
 }
 
 /** Keeps a conversation started from the board live: its run and its items as the agent streams them. */
@@ -142,6 +159,8 @@ export function useCardRuns(boardId: string, cardId: string) {
   }, [boardId, cardId]);
   useEffect(reload, [reload]);
   useServerChanges(reload);
+  // A terminal session that just worked with this card joins the list.
+  useSessionGrowth(reload);
   return data;
 }
 

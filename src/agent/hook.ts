@@ -2,7 +2,8 @@
 // as JSON on stdin. In a project with a board:
 //   SessionStart        prints a short orientation (Claude Code adds stdout to the session's context)
 //                       and starts uploading the project's conversations
-//   Stop, SessionEnd    upload the conversation so far, in the background
+//   UserPromptSubmit, PostToolUse, Stop, SessionEnd
+//                       upload the conversation so far, in the background (the board shows it live)
 // In any other folder it does nothing.
 import { readFileSync } from "node:fs";
 import type { Card } from "../core/model.ts";

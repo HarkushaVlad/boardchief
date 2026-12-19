@@ -181,9 +181,14 @@ export async function syncSessions(requestedDir: string): Promise<SyncStatus> {
   if (!project) return { at: new Date().toISOString(), ok: true, skipped: "no board" };
   const name = stateName(project.dir);
   const lockPath = join(STATE, `${name}.lock`);
+  // Asked for while another upload runs: that one goes round once more, so nothing said waits for the next turn.
+  const againPath = join(STATE, `${name}.again`);
   mkdirSync(STATE, { recursive: true });
   try {
-    if (Date.now() - statSync(lockPath).mtimeMs < LOCK_STALE_MS) return { at: new Date().toISOString(), ok: true, skipped: "another upload is running" };
+    if (Date.now() - statSync(lockPath).mtimeMs < LOCK_STALE_MS) {
+      writeFileSync(againPath, "");
+      return { at: new Date().toISOString(), ok: true, skipped: "another upload is running" };
+    }
   } catch {
     // No lock: go ahead.
   }
@@ -214,6 +219,10 @@ export async function syncSessions(requestedDir: string): Promise<SyncStatus> {
     rmSync(lockPath, { force: true });
   }
   writeJson(join(STATE, `${name}.status.json`), status);
+  if (status.ok && existsSync(againPath)) {
+    rmSync(againPath, { force: true });
+    return syncSessions(requestedDir);
+  }
   return status;
 }
 

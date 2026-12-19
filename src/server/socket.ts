@@ -91,6 +91,12 @@ export class Hub {
     this.computer!.socket.send(JSON.stringify(message));
   }
 
+  /** A conversation in the archive grew: pages showing it read its new part. */
+  sessionChanged(agent: string, sessionId: string) {
+    const text = JSON.stringify({ type: "session", agent, sessionId });
+    for (const client of this.pages.clients) if (client.readyState === client.OPEN) client.send(text);
+  }
+
   /** Tells the pages watching a conversation what changed in it. */
   runChanged(runId: string, items: RunItem[]) {
     const message: RunMessage = { type: "run", run: this.runs.run(runId), items };

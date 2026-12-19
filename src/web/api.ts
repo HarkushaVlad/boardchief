@@ -1,6 +1,6 @@
 // Talking to the board's server, and keeping a board fresh while it is open.
 import { useCallback, useEffect, useState } from "react";
-import type { Board, Card, CardWithDecisions, Decision } from "../core/model.ts";
+import type { Board, Card, CardWithDecisions, Decision, Media } from "../core/model.ts";
 import type { DecisionLink } from "../core/conversation.ts";
 
 export class ApiError extends Error {}
@@ -18,6 +18,16 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const send = <T,>(path: string, method: string, body?: unknown) =>
   api<T>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
+/** Sends a picture or video to a board; the server keeps pictures small (WebP, 2560px). */
+export async function uploadMedia(boardId: string, file: File): Promise<Media> {
+  const { media } = await api<{ media: Media }>(`/boards/${encodeURIComponent(boardId)}/media`, {
+    method: "POST",
+    body: file,
+    headers: { "Content-Type": file.type, "x-file-name": encodeURIComponent(file.name) },
+  });
+  return media;
+}
 
 export interface BoardData {
   board: Board;

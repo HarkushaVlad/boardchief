@@ -43,6 +43,11 @@ export interface Media {
   size: number;
   /** What it shows, in a few words. */
   caption?: string | null;
+  /** Pixel size of a picture, as stored. */
+  width?: number;
+  height?: number;
+  /** A picture also kept small, for previews. */
+  thumb?: boolean;
 }
 
 export interface ReviewQuestion {
@@ -51,6 +56,8 @@ export interface ReviewQuestion {
   kind: "choice" | "yes-no" | "text";
   options?: string[];
   answer: string | null;
+  /** Answered but not sent yet: kept as the owner gave it, still theirs to change. */
+  saved?: boolean;
   /** The variants to choose between, or what the question is about. */
   media?: Media[];
 }
@@ -61,6 +68,8 @@ export interface ReviewCheck {
   done: boolean;
   /** What the owner found wrong when the step failed. */
   problem?: string | null;
+  /** Tried but not sent yet. */
+  saved?: boolean;
   /** What it should look like. */
   media?: Media[];
 }
@@ -70,7 +79,7 @@ export interface ReviewTurn {
   by: Actor;
   kind: "note" | "answered" | "approved" | "changes-requested" | "moved";
   text: string | null;
-  /** Proof of the work, attached to the agent's note. */
+  /** Pictures or videos on the turn: the agent's proof of the work, or what the owner sees. */
   media?: Media[];
 }
 

@@ -68,7 +68,10 @@ the card or in Swipeview.
 When the work can be seen, `boardchief_ask_owner` takes screenshots and short videos as proof
 (to the note or to a step) and the variants of a choice (to the question): the MCP server
 uploads the files from the agent's computer; the server keeps them beside the database, in
-`media/<board>/`, at most 8 MB each.
+`media/<board>/`, at most 8 MB each. Still pictures are stored as WebP, at most 2560px on the
+longest side, with a 720px copy for previews (sharp); GIFs and videos are kept as sent. The
+owner attaches pictures to an answer the same way, and `boardchief_get_card` saves those on the
+agent's computer (in the temp folder) and gives their paths.
 
 ### Conversations
 

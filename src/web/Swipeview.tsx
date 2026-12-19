@@ -25,11 +25,11 @@ import {
   RiArrowGoBackLine, RiArrowLeftLine, RiArrowRightLine, RiCheckboxCircleLine,
   RiCheckLine, RiCloseLine, RiEditLine, RiExternalLinkLine, RiQuestionLine, RiRobot2Line, RiTestTubeLine,
 } from "@remixicon/react";
-import { STATUS_LABELS, type Card, type Status } from "../core/model.ts";
+import { STATUS_LABELS, type Card, type Media, type Status } from "../core/model.ts";
 import { boardPath, cardApi, cardPath, send, useBoard } from "./api.ts";
 import { Markdown } from "./Markdown.tsx";
-import { MediaRow } from "./Media.tsx";
-import { draftSaysSomething, emptyDraft, latestAgentMedia, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
+import { AttachButton, MediaRow, useAttach } from "./Media.tsx";
+import { draftSaysSomething, emptyDraft, responseBody, latestAgentMedia, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
 import { sortCards } from "./sorting.ts";
 import { PageMessage, reportProblem, RouteLink, SectionLabel, STATUS_ICONS, useGoBack, useShortcuts } from "./ui.tsx";
 
@@ -53,6 +53,22 @@ interface Progress { step: number; draft: ReviewDraft; text: string }
 interface Pending { card: Card; verdict: Verdict; moveTo: Status | null; draft: ReviewDraft; timer: number }
 
 const fresh = (): Progress => ({ step: 0, draft: emptyDraft(), text: "" });
+
+/**
+ * Where a card's review stands as the server keeps it: the answers and step results already given
+ * (each is saved as it is given), opened at the first step still to do.
+ */
+function restored(card: Card): Progress {
+  const review = card.review;
+  if (!review) return fresh();
+  const draft = emptyDraft();
+  for (const question of review.questions) if (question.answer) draft.answers[question.id] = question.answer;
+  for (const check of review.checks) if (check.done || check.problem) draft.checks[check.id] = check.done ? true : check.problem!;
+  const steps = stepsFor(card);
+  const open = steps.findIndex((entry) => (entry.kind === "question" ? !draft.answers[entry.question.id] : entry.kind === "check" ? draft.checks[entry.check.id] === undefined : true));
+  const step = Math.max(0, open);
+  return { step, draft, text: steps[step] ? textFor(steps[step]!, draft) : "" };
+}
 const buzz = () => navigator.vibrate?.(8);
 /** A refused swipe: a rough double knock, unlike the light tick of an answer. */
 const knock = () => navigator.vibrate?.([35, 45, 35]);
@@ -94,7 +110,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   const card = visible.find((entry) => entry.id === activeId) ?? visible[0] ?? null;
   const position = card ? visible.indexOf(card) : -1;
   const steps = useMemo(() => (card ? stepsFor(card) : []), [card]);
-  const here = card ? progress[card.id] ?? fresh() : fresh();
+  const here = card ? progress[card.id] ?? restored(card) : fresh();
   const step: ReviewStep | null = steps[here.step] ?? null;
 
   const update = (next: Partial<Progress>) => { if (card) setProgress((value) => ({ ...value, [card.id]: { ...here, ...next } })); };
@@ -102,13 +118,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   const commit = useCallback(async (entry: Pending) => {
     window.clearTimeout(entry.timer);
     try {
-      await send(cardApi(boardId, entry.card.id, "/review/respond"), "POST", {
-        verdict: entry.verdict,
-        answers: entry.draft.answers,
-        checks: entry.draft.checks,
-        comment: entry.draft.comment.trim() || null,
-        ...(entry.moveTo ? { moveTo: entry.moveTo } : {}),
-      });
+      await send(cardApi(boardId, entry.card.id, "/review/respond"), "POST", responseBody(entry.verdict, entry.draft, entry.moveTo));
     } catch (failure) {
       reportProblem(failure, `${entry.card.title}: not sent`);
     }
@@ -120,6 +130,19 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   pendingRef.current = pending;
   const leftRef = useRef({ progress, decided, queue });
   leftRef.current = { progress, decided, queue };
+  // A reload or a closed tab ends the page without unmounting it: the decision still in its
+  // undo window goes out then, with keepalive so the request outlives the page.
+  useEffect(() => {
+    const flush = () => {
+      const entry = pendingRef.current;
+      if (!entry) return;
+      window.clearTimeout(entry.timer);
+      pendingRef.current = null;
+      void fetch(`/api${cardApi(boardId, entry.card.id, "/review/respond")}`, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(responseBody(entry.verdict, entry.draft, entry.moveTo)) });
+    };
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, [boardId]);
   useEffect(() => () => {
     if (pendingRef.current) void commit(pendingRef.current);
     const { progress: open, decided: done, queue: cards } = leftRef.current;
@@ -140,7 +163,20 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
 
   function nextStep(draft: ReviewDraft) {
     setEntering("next");
+    if (card && step) keep(card, step, draft);
     update({ step: here.step + 1, draft, text: "" });
+  }
+
+  /**
+   * An answer is kept the moment it is given: a reload, or another device, opens the card where it
+   * was left. Back a step still changes it; a skip takes it back.
+   */
+  function keep(entry: Card, given: ReviewStep, draft: ReviewDraft) {
+    const body = given.kind === "question" ? { answers: { [given.question.id]: draft.answers[given.question.id] ?? null } }
+      : given.kind === "check" ? { checks: { [given.check.id]: draft.checks[given.check.id] ?? false } }
+      : null;
+    if (!body) return;
+    send(cardApi(boardId, entry.id, "/review/respond"), "POST", { verdict: "save", ...body }).catch((failure: unknown) => reportProblem(failure, `${entry.title}: answer not kept`));
   }
 
   function back() {
@@ -223,6 +259,14 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     fly(side, () => decide(side === "right" ? "done" : "send-back", { ...draft, comment }));
   }
 
+  /** The owner's attachments on a card's answer; a function of the list, as uploads end at their own time. */
+  function changeMedia(cardId: string, change: (media: Media[]) => Media[]) {
+    setProgress((value) => {
+      const current = value[cardId] ?? restored(queue!.find((entry) => entry.id === cardId)!);
+      return { ...value, [cardId]: { ...current, draft: { ...current.draft, media: change(current.draft.media) } } };
+    });
+  }
+
   /** Picks an option, or clears the pick (null). The card stays: the owner swipes it on. */
   function pickOption(option: string | null) {
     if (step?.kind !== "question") return;
@@ -253,7 +297,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
 
   /** A card's face: its title, where its review stands, what the agent said and the step it is at. */
   const face = (entry: Card, live: boolean, stepAt?: number) => {
-    const saved = progress[entry.id] ?? fresh();
+    const saved = progress[entry.id] ?? restored(entry);
     // A step further on (the stack under the front card) shows as it will when it comes forward.
     const ahead = stepAt === undefined ? null : stepsFor(entry)[stepAt];
     const at = stepAt === undefined || !ahead ? saved : { ...saved, step: stepAt, text: textFor(ahead, saved.draft) };
@@ -269,7 +313,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
         </div>
         <ProgressTrack size="sm" percentage={(at.step / Math.max(1, entrySteps.length - 1)) * 100} aria-label="Steps of this card" />
         <AgentNote boardId={boardId} card={entry} />
-        <StepBody key={`${entry.id}:${at.step}`} refusal={live ? refusal : IDLE} boardId={boardId} card={entry} step={entryStep} progress={at} onText={(text) => update({ text })} onPick={pickOption} onSubmit={() => answer((entryStep.kind === "check" || entryStep.kind === "verdict") && at.text.trim() ? "left" : "right")} />
+        <StepBody key={`${entry.id}:${at.step}`} refusal={live ? refusal : IDLE} boardId={boardId} card={entry} step={entryStep} progress={at} onText={(text) => update({ text })} onPick={pickOption} onMedia={(change) => changeMedia(entry.id, change)} onSubmit={() => answer((entryStep.kind === "check" || entryStep.kind === "verdict") && at.text.trim() ? "left" : "right")} />
         {entryStep.kind === "verdict" ? (
           <>
             <Divider className="mt-2" />
@@ -464,7 +508,7 @@ function toastText(pending: Pending) {
   return "Saved for later";
 }
 
-function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSubmit }: {
+function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onMedia, onSubmit }: {
   boardId: string;
   refusal: { count: number; text: string | null };
   card: Card;
@@ -472,9 +516,18 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
   progress: Progress;
   onText: (text: string) => void;
   onPick: (option: string | null) => void;
+  onMedia: (change: (media: Media[]) => Media[]) => void;
   onSubmit: () => void;
 }) {
   const prompt = "text-title-3-semibold text-pretty text-text-primary";
+  // Pictures for the agent: by the Attach button, or pasted or dropped onto a field.
+  const attach = useAttach(boardId, (media) => onMedia((list) => [...list, ...media]));
+  const files = (
+    <div className="grid justify-items-start gap-2">
+      <MediaRow boardId={boardId} media={progress.draft.media} compact onRemove={(item) => onMedia((list) => list.filter((entry) => entry.id !== item.id))} />
+      <AttachButton busy={attach.busy} onFiles={(files) => void attach.attach(files)} />
+    </div>
+  );
   // A choice's own answer hides behind an option of its own until picked.
   const [ownOpen, setOwnOpen] = useState(() => Boolean(progress.text));
   const ownShown = useRef(ownOpen);
@@ -513,6 +566,7 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
       value={progress.text}
       placeholder={placeholder}
       onChange={onText}
+      onPaste={attach.onPaste}
       onKeyDown={(event) => {
         if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); onSubmit(); }
         if (event.key === "Escape") (event.target as HTMLTextAreaElement).blur();
@@ -533,7 +587,7 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
       if (value === OWN) { setOwnOpen(true); onPick(null); } else { setOwnOpen(false); onPick(value); }
     };
     return (
-      <div className="grid gap-3">
+      <div className="grid gap-3" onDragOver={attach.onDragOver} onDrop={attach.onDrop}>
         <Kicker icon={RiQuestionLine}>The agent asks</Kicker>
         <h2 className={prompt}>{question.prompt}</h2>
         <MediaRow boardId={boardId} media={question.media ?? []} labels />
@@ -560,18 +614,20 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
               {field(`Your own answer: ${question.prompt}`, "Type it, then swipe right", true, "-mx-1 bg-transparent p-0 ring-0")}
             </motion.div>
           ) : null}
+          {chosen === OWN ? files : null}
         </>) : null}
-        {question.kind === "text" ? needed(field(question.prompt, "Your answer, then swipe right")) : null}
+        {question.kind === "text" ? <>{needed(field(question.prompt, "Your answer, then swipe right"))}{files}</> : null}
       </div>
     );
   }
   if (step.kind === "check") {
     return (
-      <div className="grid gap-3">
+      <div className="grid gap-3" onDragOver={attach.onDragOver} onDrop={attach.onDrop}>
         <Kicker icon={RiTestTubeLine}>Try this</Kicker>
         <h2 className={prompt}>{step.check.text}</h2>
         <MediaRow boardId={boardId} media={step.check.media ?? []} />
         {needed(field(`What is wrong: ${step.check.text}`, "If it does not work: what is wrong"))}
+        {files}
       </div>
     );
   }
@@ -579,7 +635,7 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
   const answered = review?.questions.filter((question) => progress.draft.answers[question.id] ?? question.answer) ?? [];
   const checks = review?.checks.filter((check) => progress.draft.checks[check.id] !== undefined || check.done || check.problem) ?? [];
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-3" onDragOver={attach.onDragOver} onDrop={attach.onDrop}>
       <Kicker icon={RiCheckboxCircleLine}>Decide</Kicker>
       {answered.length || checks.length ? (
         <ul className="grid gap-1.5 text-body-regular text-text-secondary">
@@ -593,6 +649,7 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
         </ul>
       ) : <p className="text-body-regular text-text-secondary">{card.statusNote ?? "Nothing was asked: decide on the work itself."}</p>}
       {needed(field("What should the agent change", "To send it back: what to change"))}
+      {files}
     </div>
   );
 }

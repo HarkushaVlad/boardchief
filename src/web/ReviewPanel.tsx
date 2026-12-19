@@ -8,7 +8,7 @@ import { Textarea } from "@/components/base/textarea/textarea";
 import { cx } from "@/utils/cx";
 import { RiCheckLine, RiCloseLine, RiRobot2Line, RiStackLine, RiUserLine } from "@remixicon/react";
 import { Markdown } from "./Markdown.tsx";
-import { MediaRow } from "./Media.tsx";
+import { AttachButton, MediaRow, useAttach } from "./Media.tsx";
 import { Panel, RouteButton, SectionLabel } from "./ui.tsx";
 import type { Card, ReviewTurn } from "../core/model.ts";
 import { SWIPEVIEW, draftSaysSomething, emptyDraft, waitsOnOwner, type ReviewDraft } from "./review.ts";
@@ -45,6 +45,7 @@ export function ReviewPanel({ boardId, card, deckPath, onRespond }: {
   const earlier = review.thread.length - recent.length;
   const turns = showEarlier ? review.thread : recent;
   const say = draftSaysSomething(draft);
+  const attach = useAttach(boardId, (media) => setDraft((value) => ({ ...value, media: [...value.media, ...media] })));
 
   async function send(verdict: "done" | "send-back" | "answer" | "save") {
     setBusy(true);
@@ -141,7 +142,12 @@ export function ReviewPanel({ boardId, card, deckPath, onRespond }: {
       {mine ? (
         <div className="mt-4 grid gap-3">
           <SectionLabel>For the agent</SectionLabel>
-          <Textarea aria-label="For the agent" rows={2} autoResize value={draft.comment} placeholder="What to change, or anything the agent should know" onChange={(comment) => setDraft({ ...draft, comment })} />
+          {/* Pictures attach by the button, or by pasting or dropping them on the field. */}
+          <div onDragOver={attach.onDragOver} onDrop={attach.onDrop} className="grid gap-2">
+            <Textarea aria-label="For the agent" rows={2} autoResize value={draft.comment} placeholder="What to change, or anything the agent should know (paste or drop pictures here)" onChange={(comment) => setDraft({ ...draft, comment })} onPaste={attach.onPaste} />
+            <MediaRow boardId={boardId} media={draft.media} compact onRemove={(item) => setDraft((value) => ({ ...value, media: value.media.filter((entry) => entry.id !== item.id) }))} />
+            <AttachButton className="justify-self-start" busy={attach.busy} onFiles={(files) => void attach.attach(files)} />
+          </div>
           <div className="flex flex-wrap gap-1.5">
             <Button size="small" leadingIcon={RiCheckLine} disabled={busy} onClick={() => void send("done")}>Mark done</Button>
             <Button variant="secondary" size="small" disabled={busy || !say} title={say ? undefined : "Write a comment, answer a question or mark a step as a problem first"} onClick={() => void send("send-back")}>Send back to the agent</Button>

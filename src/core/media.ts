@@ -1,10 +1,12 @@
 // Pictures and videos agents attach to a review: proof that the work does what it should, or the
 // variants a question asks the owner to choose between. The files live beside the database,
 //   <root>/<board>/<id>.<ext>   and   <root>/<board>/<id>.json (name, type, size)
-// and the review keeps references to them (Media).
+// and the review keeps references to them (Media). Still pictures are made small on the way in
+// (optimize): WebP, at most 2560px, plus a 720px <id>.thumb.webp for previews.
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import sharp from "sharp";
 import type { Media } from "./model.ts";
 import { InvalidError, NotFoundError } from "./store-errors.ts";
 
@@ -28,12 +30,42 @@ export async function saveMedia(root: string, boardId: string, input: { name: st
   if (!ext) throw new InvalidError(`A ${input.type || "file of unknown type"} cannot be shown on the board: send ${Object.keys(MEDIA_TYPES).join(", ")}.`);
   if (!input.bytes.length) throw new InvalidError("The file is empty.");
   if (input.bytes.length > MEDIA_LIMIT) throw new InvalidError(`${input.name} is ${(input.bytes.length / 1024 / 1024).toFixed(1)} MB; the board takes ${MEDIA_LIMIT / 1024 / 1024} MB at most. Shorten or compress it.`);
-  const media: Media = { id: `m-${randomBytes(6).toString("hex")}`, name: input.name.trim() || `file.${ext}`, type: input.type, size: input.bytes.length };
+  const id = `m-${randomBytes(6).toString("hex")}`;
   const dir = join(root, boardId);
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, `${media.id}.${ext}`), input.bytes);
-  await writeFile(join(dir, `${media.id}.json`), JSON.stringify(media));
+  const name = input.name.trim() || `file.${ext}`;
+  if (STILL.has(input.type)) {
+    const picture = await optimize(input.bytes).catch((failure: unknown) => {
+      throw new InvalidError(`${name} could not be read as a picture (${failure instanceof Error ? failure.message : String(failure)}).`);
+    });
+    const media: Media = { id, name: name.replace(/\.[a-z0-9]+$/iu, "") + ".webp", type: "image/webp", size: picture.full.length, width: picture.width, height: picture.height, thumb: true };
+    await writeFile(join(dir, `${id}.webp`), picture.full);
+    await writeFile(join(dir, `${id}.thumb.webp`), picture.thumb);
+    await writeFile(join(dir, `${id}.json`), JSON.stringify(media));
+    return media;
+  }
+  const media: Media = { id, name, type: input.type, size: input.bytes.length };
+  await writeFile(join(dir, `${id}.${ext}`), input.bytes);
+  await writeFile(join(dir, `${id}.json`), JSON.stringify(media));
   return media;
+}
+
+/** Still pictures are stored as WebP: animated GIFs and videos are kept as sent. */
+const STILL = new Set(["image/png", "image/jpeg", "image/webp", "image/avif"]);
+/** The longest side kept: sharp on a large screen, a fraction of a phone photo's bytes. */
+const FULL_PX = 2560;
+const THUMB_PX = 720;
+
+/**
+ * A picture as the board keeps it: turned upright from its EXIF, no larger than FULL_PX on its
+ * longest side, as WebP at a quality where screenshots keep crisp text; and a THUMB_PX copy for
+ * previews, so a card with several pictures loads a few kilobytes, not megabytes.
+ */
+export async function optimize(bytes: Uint8Array): Promise<{ full: Buffer; thumb: Buffer; width: number; height: number }> {
+  const source = sharp(bytes, { failOn: "error" }).rotate();
+  const full = await source.clone().resize({ width: FULL_PX, height: FULL_PX, fit: "inside", withoutEnlargement: true }).webp({ quality: 88, smartSubsample: true, effort: 5 }).toBuffer({ resolveWithObject: true });
+  const thumb = await source.clone().resize({ width: THUMB_PX, height: THUMB_PX, fit: "inside", withoutEnlargement: true }).webp({ quality: 80, effort: 5 }).toBuffer();
+  return { full: full.data, thumb, width: full.info.width, height: full.info.height };
 }
 
 export async function readMedia(root: string, boardId: string, id: string): Promise<Media> {
@@ -45,7 +77,8 @@ export async function readMedia(root: string, boardId: string, id: string): Prom
   }
 }
 
-export async function mediaFile(root: string, boardId: string, id: string): Promise<{ media: Media; bytes: Buffer }> {
+export async function mediaFile(root: string, boardId: string, id: string, thumb = false): Promise<{ media: Media; bytes: Buffer }> {
   const media = await readMedia(root, boardId, id);
-  return { media, bytes: await readFile(join(root, boardId, `${id}.${MEDIA_TYPES[media.type]}`)) };
+  if (thumb && !media.thumb) throw new NotFoundError(`${id} has no small copy.`);
+  return { media, bytes: await readFile(join(root, boardId, thumb ? `${id}.thumb.webp` : `${id}.${MEDIA_TYPES[media.type]}`)) };
 }

@@ -35,6 +35,8 @@ export interface RespondInput {
   /** Steps by id: true when it works; a text when it does not, saying what is wrong; false takes the result back. */
   checks?: Record<string, true | false | string>;
   comment?: string | null;
+  /** Pictures or videos the owner attaches: what they see, what it should look like. */
+  media?: Media[];
   /** The column for "move". */
   moveTo?: Status;
 }
@@ -118,7 +120,8 @@ export function respond(previous: Review | null, input: RespondInput, at: string
     if (value === false) unchecked.add(id);
     else checked.set(id, value === true ? true : String(value).trim() || "Does not work.");
   }
-  if ((input.verdict === "send-back" || input.verdict === "answer") && !comment && !answers.size && ![...checked.values()].some((value) => value !== true)) {
+  const media = input.media?.length ? input.media : undefined;
+  if ((input.verdict === "send-back" || input.verdict === "answer") && !comment && !media && !answers.size && ![...checked.values()].some((value) => value !== true)) {
     throw new InvalidError("Say what the agent should do: a comment, an answer or a step that fails.");
   }
 
@@ -130,21 +133,36 @@ export function respond(previous: Review | null, input: RespondInput, at: string
     return value === true ? { ...entry, done: true, problem: null } : { ...entry, done: false, problem: value };
   });
   if (input.verdict === "save") {
-    return { review: { ...before, questions, checks }, status: null };
+    // Kept, not sent: marked saved so the owner still sees them as their own to change.
+    const mark = <T extends { id: string; saved?: boolean }>(entry: T, given: boolean, taken: boolean): T => {
+      if (given) return { ...entry, saved: true };
+      if (!taken) return entry;
+      const { saved: _, ...rest } = entry;
+      return rest as T;
+    };
+    return {
+      review: {
+        ...before,
+        questions: questions.map((entry) => mark(entry, answers.has(entry.id), unanswered.has(entry.id))),
+        checks: checks.map((entry) => mark(entry, checked.has(entry.id), unchecked.has(entry.id))),
+      },
+      status: null,
+    };
   }
   const lines = [
     comment,
-    ...questions.filter((entry) => answers.has(entry.id)).map((entry) => `${entry.prompt} → ${entry.answer}`),
-    ...checks.filter((entry) => checked.get(entry.id) !== undefined && entry.problem).map((entry) => `✗ ${entry.text}: ${entry.problem}`),
+    ...questions.filter((entry) => entry.answer && (answers.has(entry.id) || entry.saved)).map((entry) => `${entry.prompt} → ${entry.answer}`),
+    ...checks.filter((entry) => entry.problem && (checked.get(entry.id) !== undefined || entry.saved)).map((entry) => `✗ ${entry.text}: ${entry.problem}`),
   ].filter(Boolean);
   if (moveTo) lines.push(`Moved to ${STATUS_LABELS[moveTo]}.`);
   const kind: ReviewTurn["kind"] = input.verdict === "done" ? "approved" : input.verdict === "send-back" ? "changes-requested" : input.verdict === "move" ? "moved" : "answered";
   return {
     review: {
       waitingOn: input.verdict === "done" || input.verdict === "move" ? null : "agent",
-      questions,
-      checks,
-      thread: appended(before.thread, { at, by: "owner" satisfies Actor, kind, text: lines.join("\n") || null }),
+      // Sent now: nothing is only saved any more.
+      questions: questions.map(({ saved: _, ...entry }) => entry),
+      checks: checks.map(({ saved: _, ...entry }) => entry),
+      thread: appended(before.thread, { at, by: "owner" satisfies Actor, kind, text: lines.join("\n") || null, ...(media ? { media } : {}) }),
     },
     status: moveTo ?? (input.verdict === "done" ? "done" : "todo"),
   };

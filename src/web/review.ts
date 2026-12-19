@@ -21,9 +21,23 @@ export interface ReviewDraft {
   answers: Record<string, string | null>;
   checks: Record<string, true | false | string>;
   comment: string;
+  /** Pictures or videos the owner attaches to the answer. */
+  media: Media[];
 }
 
-export const emptyDraft = (): ReviewDraft => ({ answers: {}, checks: {}, comment: "" });
+export const emptyDraft = (): ReviewDraft => ({ answers: {}, checks: {}, comment: "", media: [] });
+
+/** What the server takes for a response. */
+export function responseBody(verdict: string, draft: ReviewDraft, moveTo?: string | null) {
+  return {
+    verdict,
+    answers: draft.answers,
+    checks: draft.checks,
+    comment: draft.comment.trim() || null,
+    ...(draft.media.length ? { media: draft.media.map((item) => item.id) } : {}),
+    ...(moveTo ? { moveTo } : {}),
+  };
+}
 
 export function waitsOnOwner(card: Card): boolean {
   return card.status === "review" && card.review?.waitingOn === "owner";
@@ -37,8 +51,9 @@ export function stepsFor(card: Card): ReviewStep[] {
   const review = card.review;
   if (!review) return [{ kind: "verdict" }];
   return [
-    ...review.questions.filter((question) => !question.answer).map((question) => ({ kind: "question" as const, question })),
-    ...review.checks.filter((check) => !check.done && !check.problem).map((check) => ({ kind: "check" as const, check })),
+    // Answers already sent are behind the owner; saved ones are still theirs to change.
+    ...review.questions.filter((question) => !question.answer || question.saved).map((question) => ({ kind: "question" as const, question })),
+    ...review.checks.filter((check) => (!check.done && !check.problem) || check.saved).map((check) => ({ kind: "check" as const, check })),
     { kind: "verdict" as const },
   ];
 }
@@ -54,11 +69,12 @@ export function latestAgentMedia(card: Card): Media[] {
   return [];
 }
 
-export const mediaUrl = (boardId: string, media: Media) => `/api/boards/${encodeURIComponent(boardId)}/media/${encodeURIComponent(media.id)}`;
+/** A file's address; small asks for its preview copy, where the picture has one. */
+export const mediaUrl = (boardId: string, media: Media, small = false) => `/api/boards/${encodeURIComponent(boardId)}/media/${encodeURIComponent(media.id)}${small && media.thumb ? "?thumb" : ""}`;
 
 /** Whether sending back says anything: the agent must get a comment, an answer or a failed step. */
 export function draftSaysSomething(draft: ReviewDraft): boolean {
-  return Boolean(draft.comment.trim()) || Object.values(draft.answers).some((answer) => answer?.trim()) || Object.values(draft.checks).some((value) => typeof value === "string");
+  return Boolean(draft.comment.trim()) || draft.media.length > 0 || Object.values(draft.answers).some((answer) => answer?.trim()) || Object.values(draft.checks).some((value) => typeof value === "string");
 }
 
 export function latestAgentNote(card: Card): string | null {

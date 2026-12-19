@@ -10,7 +10,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { STATUS_LABELS, STATUSES, type Board, type BoardEvent, type Card, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
 import type { DecisionLink, SessionMeta } from "../core/sessions.ts";
-import { BASE, BoardError, boardOf, call, cardPath, enc, findProject, projectDirs, upload } from "../agent/connection.ts";
+import { BASE, BoardError, boardOf, call, cardPath, download, enc, findProject, projectDirs, upload } from "../agent/connection.ts";
 import { INSTRUCTIONS } from "../agent/instructions.ts";
 import { syncInBackground } from "../agent/sync.ts";
 
@@ -63,7 +63,7 @@ function decisionLine(decision: Decision, link: DecisionLink | undefined) {
   ].filter(Boolean).join("\n");
 }
 
-function fullCard(board: string, card: CardWithDecisions, links: Record<string, DecisionLink>): string {
+function fullCard(board: string, card: CardWithDecisions, links: Record<string, DecisionLink>, files: Record<string, string> = {}): string {
   const parts = [
     `# ${card.title}`,
     `boardchief:${board}/${card.id} · ${STATUS_LABELS[card.status]}${card.tags.length ? ` · tags: ${card.tags.join(", ")}` : ""}${card.blockedBy ? ` · blocked by ${card.blockedBy}` : ""}`,
@@ -82,7 +82,11 @@ function fullCard(board: string, card: CardWithDecisions, links: Record<string, 
     for (const check of review.checks) lines.push(`- step ${check.id}: ${check.text} → ${check.done ? "works" : check.problem ? `problem: ${check.problem}` : "(not checked)"}`);
     const recent = review.thread.slice(-6);
     if (review.thread.length > recent.length) lines.push(`(${review.thread.length - recent.length} earlier turns)`);
-    for (const turn of recent) lines.push(`- ${turn.at.slice(0, 16).replace("T", " ")} ${turn.by}${turn.kind === "note" ? "" : ` (${turn.kind})`}: ${turn.text ?? ""}`);
+    for (const turn of recent) {
+      lines.push(`- ${turn.at.slice(0, 16).replace("T", " ")} ${turn.by}${turn.kind === "note" ? "" : ` (${turn.kind})`}: ${turn.text ?? ""}`);
+      // The owner's pictures, brought to this computer so the agent can look at them.
+      for (const item of turn.media ?? []) if (files[item.id]) lines.push(`  attached: ${item.caption ?? item.name} → ${files[item.id]}`);
+    }
     parts.push(lines.join("\n"));
   }
   return parts.join("\n\n");
@@ -171,13 +175,15 @@ tool(
 
 tool(
   "boardchief_get_card",
-  "One card in full: its parts, decisions (and which have a conversation), Details, and the review: the owner's answers, checked steps, the thread.",
+  "One card in full: its parts, decisions (and which have a conversation), Details, and the review: the owner's answers, checked steps, the thread. Pictures the owner attached are saved on this computer; their paths follow the turn: look at them.",
   { ...where, cardId: cardIdSchema },
   read,
   async (input) => {
     const { board, cardId } = cardRef(input);
     const { card, conversations } = await call<{ card: CardWithDecisions; conversations: Record<string, DecisionLink> }>("GET", cardPath(board, cardId));
-    return fullCard(board, card, conversations);
+    const owners = (card.review?.thread.slice(-6) ?? []).filter((turn) => turn.by === "owner").flatMap((turn) => turn.media ?? []);
+    const files = Object.fromEntries(await Promise.all(owners.map(async (item) => [item.id, await download(board, item)] as const)));
+    return fullCard(board, card, conversations, files);
   },
 );
 

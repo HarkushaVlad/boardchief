@@ -40,13 +40,15 @@ below. Left and right answer the step: no / yes, problem / works, skip / send (t
 the card, the swipe sends it), send back / done. Picking an option only marks it (a second press
 clears it); the swipe sends it. A choice's last option opens, in place, into a field for the owner's own words. A
 swipe that cannot answer yet (nothing picked or typed) gives a little and springs back, and what
-still needs an answer shakes. Pulling the front card down sends it away and brings the
+still needs an answer shakes. Each answer is kept on the server as it is given, so a reload or
+another device opens the card at the first step still to do; Back still changes it. Pulling the front card down sends it away and brings the
 next forward; up brings the one before; the deck goes round, so it never ends. Back returns to the
 step before. Opened from a card's page, Swipeview holds only that card. A decision can be undone
 for five seconds before it is sent. The card page shows the same review as one form.
 
-**Media**: screenshots and videos an agent attaches to a review: proof of the work, or the
-variants a question chooses between.
+**Media**: screenshots and videos on a review. The agent attaches proof of the work, or the
+variants a question chooses between; the owner attaches what they see to an answer (Attach, or
+paste or drop onto a field), and the agent gets those files on its computer with the card.
 
 **Tags**: free words on a card; "owner" and "agent" say who can act. "Your turn" and "Blocked"
 are states, not tags: the board shows them from the review and from Blocked by.

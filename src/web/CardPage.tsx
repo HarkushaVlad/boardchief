@@ -18,7 +18,7 @@ import { ComboBox, ComboBoxItem } from "@/components/base/combobox/combobox";
 import { Tag, TagGroup } from "@/components/base/tag-group/tag-group";
 import { cx } from "@/utils/cx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
-import { cardSwipeviewPath } from "./review.ts";
+import { cardSwipeviewPath, responseBody } from "./review.ts";
 import { PageMessage, Panel, reportProblem, RouteLink, SectionLabel, STATUS_ICONS, tagColor, useGoBack } from "./ui.tsx";
 
 function formatDay(iso: string) {
@@ -71,7 +71,7 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
       <EditableTitle value={card.title} onSave={(title) => patch({ title })} />
       <TagsRow boardId={boardId} card={card} onSave={patch} />
 
-      <ReviewPanel card={card} deckPath={cardSwipeviewPath(boardId, cardId)} boardId={boardId} onRespond={(verdict, draft) => act(() => send(cardApi(boardId, cardId, "/review/respond"), "POST", { verdict, answers: draft.answers, checks: draft.checks, comment: draft.comment.trim() || null }))} />
+      <ReviewPanel card={card} deckPath={cardSwipeviewPath(boardId, cardId)} boardId={boardId} onRespond={(verdict, draft) => act(() => send(cardApi(boardId, cardId, "/review/respond"), "POST", responseBody(verdict, draft)))} />
       <Brief card={card} onSave={patch} />
       <Decisions boardId={boardId} card={card} conversations={conversations} onSave={(body) => act(() => send(cardApi(boardId, cardId, "/decisions"), "POST", body))} onWithdraw={(id) => act(() => send(cardApi(boardId, cardId, `/decisions/${id}`), "DELETE"))} />
       <Details value={card.details} onSave={(details) => patch({ details })} />

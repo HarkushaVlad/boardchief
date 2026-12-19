@@ -174,7 +174,7 @@ export function createApp(store: Store, options: AppOptions) {
   });
 
   api.get("/boards/:board/media/:id", async (c) => {
-    const { media, bytes } = await mediaFile(mediaRoot, c.req.param("board"), c.req.param("id"));
+    const { media, bytes } = await mediaFile(mediaRoot, c.req.param("board"), c.req.param("id"), c.req.query("thumb") !== undefined);
     return c.body(new Uint8Array(bytes), 200, { "content-type": media.type, "cache-control": "private, max-age=31536000, immutable" });
   });
 
@@ -215,6 +215,7 @@ export function createApp(store: Store, options: AppOptions) {
       answers: body.answers && typeof body.answers === "object" ? body.answers as Record<string, string | null> : undefined,
       checks: body.checks && typeof body.checks === "object" ? body.checks as Record<string, boolean | string> : undefined,
       comment: nullableString(body.comment),
+      media: await attached(c.req.param("board"), body.media),
       moveTo: isStatus(body.moveTo) ? body.moveTo : undefined,
     }));
     return c.json({ card });

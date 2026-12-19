@@ -8,8 +8,8 @@
 //                         board sits behind Cloudflare Access
 //   BOARDCHIEF_CARD_LANGUAGE  the language agents write cards in (e.g. Ukrainian); unset: no rule
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 
 export const SETTINGS = join(homedir(), ".config", "boardchief", "agent.env");
@@ -53,6 +53,28 @@ export async function upload(board: string, path: string): Promise<{ id: string;
   }
   const { media } = await request<{ media: { id: string; name: string } }>("POST", `/boards/${enc(board)}/media`, { body: new Uint8Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer), contentType: type, fileName: name });
   return media;
+}
+
+/**
+ * Brings a picture or video from a board to this computer, so the agent can look at it; returns
+ * its path. Kept by id, so a second look reads the copy already here.
+ */
+export async function download(board: string, media: { id: string; type: string }): Promise<string> {
+  const ext = Object.entries(TYPES).find(([, type]) => type === media.type)?.[0];
+  if (!ext) throw new BoardError(`${media.id} is a ${media.type}, which the board does not keep.`);
+  const dir = join(tmpdir(), "boardchief-media", board);
+  const path = join(dir, `${media.id}.${ext}`);
+  if (existsSync(path)) return path;
+  let response: Response;
+  try {
+    response = await fetch(`${BASE}/api/boards/${enc(board)}/media/${enc(media.id)}`, { headers: headers() });
+  } catch (failure) {
+    throw new BoardError(`The board's server at ${BASE} does not answer (${failure instanceof Error ? failure.message : String(failure)}).`);
+  }
+  if (!response.ok) throw new BoardError(`The board answered ${response.status} for ${media.id}.`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path, new Uint8Array(await response.arrayBuffer()));
+  return path;
 }
 
 async function request<T>(method: string, path: string, init: { body?: string | Uint8Array<ArrayBuffer>; contentType?: string; fileName?: string }): Promise<T> {

@@ -252,8 +252,11 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   const backCard = card && visible.length > 1 ? around(behind) : null;
 
   /** A card's face: its title, where its review stands, what the agent said and the step it is at. */
-  const face = (entry: Card, live: boolean) => {
-    const at = progress[entry.id] ?? fresh();
+  const face = (entry: Card, live: boolean, stepAt?: number) => {
+    const saved = progress[entry.id] ?? fresh();
+    // A step further on (the stack under the front card) shows as it will when it comes forward.
+    const ahead = stepAt === undefined ? null : stepsFor(entry)[stepAt];
+    const at = stepAt === undefined || !ahead ? saved : { ...saved, step: stepAt, text: textFor(ahead, saved.draft) };
     const entrySteps = stepsFor(entry);
     const entryStep = entrySteps[at.step];
     if (!entryStep) return null;
@@ -302,7 +305,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
             {/* The deck: the card behind peeks out above the one in front, blurred, until the front one goes. */}
             <section className="relative z-10 mt-5 mb-8 min-h-0 flex-1" aria-label="Cards waiting on you">
               {backCard ? <BackCard key={`back:${backCard.id}`} y={y}>{face(backCard, false)}</BackCard> : null}
-              <StepSheets y={y} cardId={card.id} step={here.step} left={steps.length - here.step - 1} />
+              <StepSheets y={y} cardId={card.id} step={here.step} left={steps.length - here.step - 1} render={(stepAt) => face(card, false, stepAt)} />
               <SwipeCard
                 key={`${card.id}:${here.step}`}
                 x={x}
@@ -627,27 +630,34 @@ function BackCard({ y, children }: { y: MotionValue<number>; children: ReactNode
  * out below it, each a little smaller and solid, so the owner sees how much is left. They follow
  * the front card when it is pulled up or down, and close up as each step is answered.
  */
-function StepSheets({ y, cardId, step, left }: { y: MotionValue<number>; cardId: string; step: number; left: number }) {
+function StepSheets({ y, cardId, step, left, render }: { y: MotionValue<number>; cardId: string; step: number; left: number; render: (step: number) => ReactNode }) {
   const reduce = useReducedMotion();
   const shown = Math.min(3, Math.max(0, left));
   return (
-    <motion.div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ y }}>
+    <motion.div aria-hidden="true" inert className="pointer-events-none absolute inset-0" style={{ y }}>
       {Array.from({ length: shown }, (_, index) => {
         const depth = index + 1;
         return (
           <motion.div
             key={`${cardId}:${step + depth}`}
-            className="absolute inset-0 origin-bottom rounded-3xl border border-border-button-hover bg-background-secondary-default shadow-md"
+            className="absolute inset-0 flex origin-bottom flex-col overflow-hidden rounded-3xl border border-border-button-hover bg-background-secondary-default shadow-md"
             style={{ zIndex: -depth }}
-            initial={reduce ? false : { y: (depth + 1) * 11, scale: 1 - (depth + 1) * 0.05, opacity: 0 }}
-            animate={{ y: depth * 11, scale: 1 - depth * 0.05, opacity: 1 }}
+            initial={reduce ? false : { y: (depth + 1) * SHEET_Y, scale: 1 - (depth + 1) * SHEET_SCALE }}
+            animate={{ y: depth * SHEET_Y, scale: 1 - depth * SHEET_SCALE }}
             transition={{ duration: reduce ? 0 : 0.25, ease: [0.2, 0, 0, 1] }}
-          />
+          >
+            {/* The real step, laid out as the front card lays it out, so coming forward changes nothing. */}
+            <div className="my-2 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-hidden px-4 py-2 sm:ps-6 sm:pe-5 sm:py-4 me-1">{render(step + depth)}</div>
+          </motion.div>
         );
       })}
     </motion.div>
   );
 }
+
+/** How far each step under the front card sits lower, and how much smaller. */
+const SHEET_Y = 11;
+const SHEET_SCALE = 0.05;
 
 /**
  * The card in front. Thrown left or right it answers the step; pulled down or up it goes and the
@@ -846,26 +856,29 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
   useLayoutEffect(() => {
     x.stop();
     y.stop();
-    const spec = { duration: 0.22, ease: [0.2, 0, 0, 1] as const };
+    const spec = { duration: 0.25, ease: [0.2, 0, 0, 1] as const };
     x.set(!reduce && entering === "back" ? -60 : 0);
-    y.set(!reduce && entering === "next" ? 10 : 0);
+    y.set(0);
+    // The next step comes up from where it lay in the stack. Its own offset, not the shared y,
+    // which the stack follows too.
+    driftY.set(!reduce && entering === "next" ? SHEET_Y : 0);
     if (x.get()) void animate(x, 0, spec);
-    if (y.get()) void animate(y, 0, spec);
+    if (driftY.get()) void animate(driftY, 0, spec);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, as the card comes in
   const from = entering === "forward" ? false
     : entering === "back" ? { opacity: 0 }
     : entering === "card" ? { scale: 0.94, opacity: 0.5 }
-    : { scale: 0.97, opacity: 0 };
+    : { scale: 1 - SHEET_SCALE, opacity: 1 };
   const side = leaving ?? lean.side;
   const strength = leaving ? 1 : lean.strength;
   return (
     <motion.article
       ref={article}
-      className="absolute inset-0 flex cursor-grab touch-none flex-col rounded-3xl border border-border-button-default bg-background-secondary-default shadow-lg select-none active:cursor-grabbing [&_textarea]:select-text"
+      className="absolute inset-0 flex origin-bottom cursor-grab touch-none flex-col rounded-3xl border border-border-button-default bg-background-secondary-default shadow-lg select-none active:cursor-grabbing [&_textarea]:select-text"
       style={{ x: shownX, y: shownY, rotate }}
       initial={reduce ? false : from}
       animate={{ scale: 1, opacity: 1 }}
-      transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
+      transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
     >
       {side && labels[side] ? (
         <span

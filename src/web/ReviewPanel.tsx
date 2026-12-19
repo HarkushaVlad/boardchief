@@ -93,10 +93,10 @@ export function ReviewPanel({ boardId, card, deckPath, onRespond }: {
                 <legend className="mb-2 text-body-medium text-text-primary">{question.prompt}</legend>
                 {question.media?.length ? <MediaRow boardId={boardId} media={question.media} labels className="mb-1" /> : null}
                 {question.kind === "text"
-                  ? <Textarea aria-label={question.prompt} rows={2} autoResize isDisabled={!mine} value={value} placeholder="Your answer" onChange={set} />
+                  ? <Textarea aria-label={question.prompt} rows={2} autoResize isDisabled={!mine} value={value} placeholder="Your answer" onChange={set} onPaste={attach.onPaste} />
                   : (
                     <>
-                      <ChoiceAnswer prompt={question.prompt} options={options} own={question.kind === "choice"} value={value} disabled={!mine} onChange={set} />
+                      <ChoiceAnswer prompt={question.prompt} options={options} own={question.kind === "choice"} value={value} disabled={!mine} onChange={set} onPaste={attach.onPaste} />
                     </>
                   )}
               </fieldset>
@@ -129,7 +129,7 @@ export function ReviewPanel({ boardId, card, deckPath, onRespond }: {
                   {check.media?.length ? <MediaRow boardId={boardId} media={check.media} className="col-span-full" /> : null}
                   {problem !== null ? (
                     mine
-                      ? <Textarea className="col-span-full" aria-label={`What is wrong: ${check.text}`} rows={2} autoResize autoFocus={problem === ""} value={problem} placeholder="What is wrong?" onChange={(text) => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: text } })} />
+                      ? <Textarea className="col-span-full" aria-label={`What is wrong: ${check.text}`} rows={2} autoResize autoFocus={problem === ""} value={problem} placeholder="What is wrong?" onChange={(text) => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: text } })} onPaste={attach.onPaste} />
                       : <p className="col-span-full text-body-regular text-text-error-primary">{problem}</p>
                   ) : null}
                 </li>
@@ -174,13 +174,14 @@ const OWN = "\u0000own";
  * Options to pick, one more for the owner's own words (its field opens when picked), and a second
  * press on the chosen option clears it.
  */
-function ChoiceAnswer({ prompt, options, own, value, disabled, onChange }: {
+function ChoiceAnswer({ prompt, options, own, value, disabled, onChange, onPaste }: {
   prompt: string;
   options: string[];
   own: boolean;
   value: string;
   disabled: boolean;
   onChange: (value: string) => void;
+  onPaste: (event: React.ClipboardEvent) => void;
 }) {
   const [ownOpen, setOwnOpen] = useState(() => own && Boolean(value) && !options.includes(value));
   const chosen = ownOpen ? OWN : options.includes(value) ? value : null;
@@ -200,7 +201,7 @@ function ChoiceAnswer({ prompt, options, own, value, disabled, onChange }: {
         {options.map((option) => <Radio key={option} value={option} onPress={unpick(option)}>{option}</Radio>)}
         {own ? <Radio value={OWN} onPress={unpick(OWN)}>Own answer</Radio> : null}
       </RadioGroup>
-      {chosen === OWN ? <Textarea aria-label={`Your own answer: ${prompt}`} rows={1} autoResize autoFocus isDisabled={disabled} value={value} placeholder="Your answer" onChange={onChange} /> : null}
+      {chosen === OWN ? <Textarea aria-label={`Your own answer: ${prompt}`} rows={1} autoResize autoFocus isDisabled={disabled} value={value} placeholder="Your answer" onChange={onChange} onPaste={onPaste} /> : null}
     </>
   );
 }

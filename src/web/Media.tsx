@@ -90,7 +90,9 @@ export function useAttach(boardId: string, onAdd: (media: Media[]) => void) {
     busy: busy > 0,
     attach,
     onPaste(event: ClipboardEvent) {
-      const files = [...event.clipboardData.files];
+      // The clipboard's items, not its files list: Safari (iPhone included) leaves files empty
+      // for a pasted picture and gives it only as an item.
+      const files = [...event.clipboardData.items].filter((item) => item.kind === "file").map((item) => item.getAsFile()).filter((file): file is File => file !== null);
       if (!files.some(ATTACHABLE)) return;
       event.preventDefault();
       void attach(files);

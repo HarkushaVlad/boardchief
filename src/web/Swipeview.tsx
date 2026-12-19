@@ -4,7 +4,7 @@
 // right answer the step: no / yes, problem / works, skip / send, send back / done. Text goes in the
 // field on the card, and the swipe sends it. A decided card leaves the stack. From a card's page,
 // Swipeview holds only that card. A decision waits a few seconds before it is sent, so it can be undone.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform, type MotionValue } from "motion/react";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
@@ -14,7 +14,7 @@ import { Divider } from "@/components/base/divider/divider";
 import { Kbd } from "@/components/base/kbd/kbd";
 import { ProgressTrack } from "@/components/base/progress/progress";
 import { RadioCard } from "@/components/base/radio/radio-card";
-import { RadioGroup } from "@/components/base/radio/radio";
+import { RadioDot, RadioGroup } from "@/components/base/radio/radio";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { toast } from "@/components/base/toast/toast";
 import { Focusable } from "react-aria-components";
@@ -300,8 +300,9 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
         {card && step ? (
           <>
             {/* The deck: the card behind peeks out above the one in front, blurred, until the front one goes. */}
-            <section className="relative z-10 mt-5 min-h-0 flex-1" aria-label="Cards waiting on you">
+            <section className="relative z-10 mt-5 mb-8 min-h-0 flex-1" aria-label="Cards waiting on you">
               {backCard ? <BackCard key={`back:${backCard.id}`} y={y}>{face(backCard, false)}</BackCard> : null}
+              <StepSheets y={y} cardId={card.id} step={here.step} left={steps.length - here.step - 1} />
               <SwipeCard
                 key={`${card.id}:${here.step}`}
                 x={x}
@@ -470,6 +471,7 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
   const prompt = "text-title-3-semibold text-pretty text-text-primary";
   // A choice's own answer hides behind an option of its own until picked.
   const [ownOpen, setOwnOpen] = useState(() => Boolean(progress.text));
+  const ownShown = useRef(ownOpen);
   // After a refused swipe, the part still to fill shakes, with what it needs under it for a moment.
   const reduce = useReducedMotion();
   const [flash, setFlash] = useState<string | null>(null);
@@ -493,9 +495,10 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
       {flash ? <p role="status" className="text-body-2-regular text-text-secondary">{flash}</p> : null}
     </div>
   );
-  const field = (label: string, placeholder: string, autoFocus = false) => (
+  const field = (label: string, placeholder: string, autoFocus = false, fieldClassName?: string) => (
     <Textarea
       aria-label={label}
+      fieldClassName={fieldClassName}
       autoFocus={autoFocus}
       rows={2}
       autoResize
@@ -513,12 +516,12 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
     const question = step.question;
     const picked = progress.draft.answers[question.id] ?? null;
     const chosen = ownOpen || progress.text ? OWN : picked;
-    // A second press on the chosen option clears it (a radio cannot be unpicked on its own).
-    const unpick = (value: string) => (event: ReactMouseEvent) => {
-      if (value !== chosen) return;
-      event.preventDefault();
-      if (value === OWN) { setOwnOpen(false); onText(""); } else onPick(null);
-    };
+    // A second press on the chosen option clears it. React Aria runs onPress before it selects,
+    // and selecting the value already chosen changes nothing, so the clear stands.
+    const unpick = (value: string) => () => { if (value === chosen) onPick(null); };
+    const closeOwn = () => { setOwnOpen(false); onText(""); };
+    if (chosen === OWN && !ownShown.current) queueMicrotask(() => target.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+    ownShown.current = chosen === OWN;
     const pick = (value: string) => {
       if (value === OWN) { setOwnOpen(true); onPick(null); } else { setOwnOpen(false); onPick(value); }
     };
@@ -530,11 +533,26 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
         {question.kind === "choice" ? needed(<>
           <RadioGroup aria-label={question.prompt} value={chosen} onChange={pick}>
             {question.options?.map((option, index) => (
-              <RadioCard key={option} value={option} onClickCapture={unpick(option)} title={<span className="inline-flex items-center gap-3"><Kbd className="min-w-5 pointer-coarse:hidden">{index + 1}</Kbd>{option}</span>} />
+              <RadioCard key={option} value={option} onPress={unpick(option)} title={<span className="inline-flex items-center gap-3"><Kbd className="min-w-5 pointer-coarse:hidden">{index + 1}</Kbd>{option}</span>} />
             ))}
-            <RadioCard value={OWN} onClickCapture={unpick(OWN)} title={<span className="inline-flex items-center gap-3 text-text-secondary"><RiEditLine aria-hidden className="size-5 text-foreground-icon-tertiary pointer-coarse:hidden" />Write your own answer</span>} />
+            {chosen === OWN ? null : <RadioCard value={OWN} title={<span className="inline-flex items-center gap-3 text-text-secondary"><RiEditLine aria-hidden className="size-5 text-foreground-icon-tertiary" />Write your own answer</span>} />}
           </RadioGroup>
-          {chosen === OWN ? field(`Your own answer: ${question.prompt}`, "Your answer, then swipe right", true) : null}
+          {/* Picked, the own-answer option opens up in place with its field inside; its top row
+              clears it, like a second press on any option. */}
+          {chosen === OWN ? (
+            <motion.div
+              initial={reduce ? false : { opacity: 0.6, scale: 0.98 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.18, ease: "easeOut" }}
+              className="grid gap-1 rounded-2lg border border-border-button-default bg-background-primary-default py-2 pe-5 ps-4"
+            >
+              <button type="button" aria-label="Clear your own answer" onClick={closeOwn} className="-me-5 -ms-4 flex items-center justify-between gap-3 rounded-xl py-1 pe-5 ps-4 text-start outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring">
+                <span className="inline-flex items-center gap-3 text-body-medium text-text-primary"><RiEditLine aria-hidden className="size-5 text-foreground-icon-tertiary" />Your own answer</span>
+                <RadioDot size="md" selected />
+              </button>
+              {field(`Your own answer: ${question.prompt}`, "Type it, then swipe right", true, "-mx-1 bg-transparent p-0 ring-0")}
+            </motion.div>
+          ) : null}
         </>) : null}
         {question.kind === "text" ? needed(field(question.prompt, "Your answer, then swipe right")) : null}
       </div>
@@ -600,6 +618,33 @@ function BackCard({ y, children }: { y: MotionValue<number>; children: ReactNode
       <motion.div className="flex h-full origin-top flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-secondary-default" style={{ scale, y: lift, filter, opacity }}>
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-hidden p-4 sm:p-6">{children}</div>
       </motion.div>
+    </motion.div>
+  );
+}
+
+/**
+ * The steps still to come on this card, as a stack under the front one: up to three edges peeking
+ * out below it, each a little smaller and dimmer, so the owner sees how much is left. They follow
+ * the front card when it is pulled up or down, and close up as each step is answered.
+ */
+function StepSheets({ y, cardId, step, left }: { y: MotionValue<number>; cardId: string; step: number; left: number }) {
+  const reduce = useReducedMotion();
+  const shown = Math.min(3, Math.max(0, left));
+  return (
+    <motion.div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ y }}>
+      {Array.from({ length: shown }, (_, index) => {
+        const depth = index + 1;
+        return (
+          <motion.div
+            key={`${cardId}:${step + depth}`}
+            className="absolute inset-0 origin-bottom rounded-3xl border border-border-button-hover bg-background-secondary-default shadow-md"
+            style={{ zIndex: -depth }}
+            initial={reduce ? false : { y: (depth + 1) * 11, scale: 1 - (depth + 1) * 0.05, opacity: 0 }}
+            animate={{ y: depth * 11, scale: 1 - depth * 0.05, opacity: 1 - depth * 0.2 }}
+            transition={{ duration: reduce ? 0 : 0.25, ease: [0.2, 0, 0, 1] }}
+          />
+        );
+      })}
     </motion.div>
   );
 }

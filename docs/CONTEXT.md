@@ -35,9 +35,10 @@ steps to check, and turns. The owner marks the card done or sends it back with a
 **Swipeview**: the quick review, a deck of every card that waits on the owner. The card in
 front is open at its review, one step at a time (each question, each step to check, then the
 decision), with what the agent said at its top; the next card lies behind it, blurred, its top
-showing. Left and right answer the step: no / yes, problem / works, skip / send (text is typed on
+showing. The steps still to come on the front card lie stacked under it, their edges peeking out
+below. Left and right answer the step: no / yes, problem / works, skip / send (text is typed on
 the card, the swipe sends it), send back / done. Picking an option only marks it (a second press
-clears it); the swipe sends it. A choice's last option opens a field for the owner's own words. A
+clears it); the swipe sends it. A choice's last option opens, in place, into a field for the owner's own words. A
 swipe that cannot answer yet (nothing picked or typed) gives a little and springs back, and what
 still needs an answer shakes. Pulling the front card down sends it away and brings the
 next forward; up brings the one before; the deck goes round, so it never ends. Back returns to the

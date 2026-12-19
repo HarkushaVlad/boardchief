@@ -166,7 +166,12 @@ export function BoardPage({ boardId }: { boardId: string }) {
         {SWIPEVIEW}<Counter color="primary" className="ms-1.5">{waiting}</Counter>
       </Button>
     </BorderGlow>
-  ) : null;
+  ) : (
+    // Nothing waits on the owner: the button stays in its place, quiet and inactive.
+    <Button variant="secondary" size={size} className={cx("justify-center", className)} leadingIcon={RiStackLine} disabled title="Nothing waits on you">
+      {SWIPEVIEW}
+    </Button>
+  );
   const newCard = (size: "small" | "medium", className?: string) => (
     <Button variant="primary" size={size} leadingIcon={RiAddLine} className={cx("justify-center", className)} title="New card (N)" onClick={() => setComposerIn("backlog")}>
       New card

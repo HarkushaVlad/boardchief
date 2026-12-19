@@ -1,4 +1,4 @@
-import { useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useState } from "react";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { ButtonGroup, ButtonGroupItem } from "@/components/base/buttons/button-group";
@@ -178,9 +178,9 @@ function ChoiceAnswer({ prompt, options, own, value, disabled, onChange }: {
 }) {
   const [ownOpen, setOwnOpen] = useState(() => own && Boolean(value) && !options.includes(value));
   const chosen = ownOpen ? OWN : options.includes(value) ? value : null;
-  const unpick = (option: string) => (event: ReactMouseEvent) => {
+  // React Aria runs onPress before it selects; selecting the chosen value again changes nothing.
+  const unpick = (option: string) => () => {
     if (option !== chosen || disabled) return;
-    event.preventDefault();
     setOwnOpen(false);
     onChange("");
   };
@@ -191,8 +191,8 @@ function ChoiceAnswer({ prompt, options, own, value, disabled, onChange }: {
   return (
     <>
       <RadioGroup aria-label={prompt} orientation="horizontal" className="flex-row flex-wrap gap-x-5" value={chosen} isDisabled={disabled} onChange={pick}>
-        {options.map((option) => <Radio key={option} value={option} onClickCapture={unpick(option)}>{option}</Radio>)}
-        {own ? <Radio value={OWN} onClickCapture={unpick(OWN)}>Own answer</Radio> : null}
+        {options.map((option) => <Radio key={option} value={option} onPress={unpick(option)}>{option}</Radio>)}
+        {own ? <Radio value={OWN} onPress={unpick(OWN)}>Own answer</Radio> : null}
       </RadioGroup>
       {chosen === OWN ? <Textarea aria-label={`Your own answer: ${prompt}`} rows={1} autoResize autoFocus isDisabled={disabled} value={value} placeholder="Your answer" onChange={onChange} /> : null}
     </>

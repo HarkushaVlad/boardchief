@@ -432,7 +432,9 @@ function sidesOf(step: ReviewStep, progress: Progress): Sides {
   const text = progress.text.trim();
   const rightReady = step.kind === "question" && step.question.kind === "text" ? Boolean(text)
     : step.kind === "question" && step.question.kind === "choice" ? Boolean(text || progress.draft.answers[step.question.id]) : Boolean(sides.right);
-  return { ...sides, leftReady: Boolean(sides.left), rightReady };
+  // A problem is sent with what is wrong, never empty.
+  const leftReady = step.kind === "check" ? Boolean(text) : Boolean(sides.left);
+  return { ...sides, leftReady, rightReady };
 }
 
 function labelsOf(step: ReviewStep, progress: Progress): { left: string | null; right: string | null } {
@@ -450,6 +452,7 @@ function labelsOf(step: ReviewStep, progress: Progress): { left: string | null; 
 /** What a step still needs before this side can answer it. */
 function needsOf(step: ReviewStep, side: Side): string | null {
   if (step.kind === "question" && side === "right") return step.question.kind === "text" ? "Type an answer first, or skip it" : "Pick an option or write your own, or skip it";
+  if (step.kind === "check" && side === "left") return "To report a problem, write what is wrong";
   if (step.kind === "verdict" && side === "left") return "To send it back, write what to change";
   return null;
 }
@@ -568,7 +571,7 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
         <Kicker icon={RiTestTubeLine}>Try this</Kicker>
         <h2 className={prompt}>{step.check.text}</h2>
         <MediaRow boardId={boardId} media={step.check.media ?? []} />
-        {field(`What is wrong: ${step.check.text}`, "If it does not work: what is wrong")}
+        {needed(field(`What is wrong: ${step.check.text}`, "If it does not work: what is wrong"))}
       </div>
     );
   }

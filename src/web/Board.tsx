@@ -228,7 +228,7 @@ function Column({ boardId, status, cards, byId, sort, onSort, folded, onToggleFo
       <header className="flex items-center gap-1.5 ps-4 pe-2 pt-3 pb-2 max-md:ps-2">
         {/* Folding helps only on a phone, where columns stack; on a wide screen every column is in view. */}
         <LinkButton variant="secondary" size="xs" className="md:hidden" leadingIcon={folded ? RiArrowRightSLine : RiArrowDownSLine} aria-expanded={!folded} aria-label={`${folded ? "Show" : "Hide"} ${label}`} onClick={onToggleFold} />
-        <h2 className="text-caption-1-semibold uppercase text-text-secondary">{label}</h2>
+        <h2 className="text-body-2-semibold text-text-primary">{label}</h2>
         <Counter>{cards.length}</Counter>
         <ColumnSort label={label} sort={sort} onSort={onSort} />
         {cards.length || composing ? <LinkButton variant="secondary" size="xs" leadingIcon={RiAddLine} aria-label={`New card in ${label}`} title={`New card in ${label}`} onClick={onCompose} /> : null}

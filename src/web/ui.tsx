@@ -50,7 +50,7 @@ export function Panel({ title, action, className, children }: { title: ReactNode
 
 /** The small upper-case label above a block of a panel. */
 export function SectionLabel({ children, className }: { children: ReactNode; className?: string }) {
-  return <h3 className={cx("text-caption-1-semibold uppercase text-text-tertiary", className)}>{children}</h3>;
+  return <h3 className={cx("text-body-2-medium text-text-secondary", className)}>{children}</h3>;
 }
 
 /** A failed request, shown as an error toast. */

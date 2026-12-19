@@ -132,7 +132,7 @@ tool("boardchief_list_boards", "List the boards on the server, with their links.
 
 tool(
   "boardchief_get_board",
-  "The board at a glance, with its link: cards by column in the owner's order, with next steps and flags (waiting on the owner, the owner answered, blocked). Done and Archived are only counted unless asked for. Narrow it with query (words that must all appear in a card's title, goal, status, next step or tags) or status.",
+  "The board and its link: cards by column in the owner's order, with next steps and flags (your turn, answered, blocked). Done and Archived are counted, not listed, unless asked for. Narrow with query or status.",
   {
     ...where,
     query: z.string().optional().describe("Only cards whose text contains all these words."),
@@ -163,7 +163,7 @@ tool(
 
 tool(
   "boardchief_get_card",
-  "One card in full: Goal, Done when, Status, Next step, Decisions (and which have a conversation to read), Details, and its review: the owner's answers, checked steps and the thread.",
+  "One card in full: its parts, decisions (and which have a conversation), Details, and the review: the owner's answers, checked steps, the thread.",
   { ...where, cardId: cardIdSchema },
   read,
   async (input) => {
@@ -175,7 +175,7 @@ tool(
 
 tool(
   "boardchief_create_card",
-  "Create a card. It goes to Backlog unless the owner chose it (Todo) or you start it now (In Progress); never Done. Fill Goal and Done when. Related cards can share a group: create the group with isGroup, then the cards with its id as groupId.",
+  "Create a card with Goal and Done when. Backlog unless the owner chose it (Todo) or you start it now (In Progress); never Done. To group cards, create the group with isGroup, then the cards with its id as groupId.",
   {
     ...where,
     title: z.string().describe("Short and specific: what will be true when it is done."),
@@ -196,7 +196,7 @@ tool(
 
 tool(
   "boardchief_update_card",
-  "Change a card's title, parts, tags, group or what blocks it. Only the fields you send change, and each replaces the old value. Columns change with boardchief_move_card, decisions with boardchief_record_decision.",
+  "Change a card's title, parts, tags, group or blocker. Only the fields sent change; each replaces its old value. Columns: boardchief_move_card. Decisions: boardchief_record_decision.",
   {
     ...where,
     cardId: cardIdSchema,
@@ -215,7 +215,7 @@ tool(
 
 tool(
   "boardchief_move_card",
-  "Move a card to a column, at its top or bottom or right after another card. Move a card to In Progress when you start it. Finished work goes through boardchief_ask_owner instead; only the owner moves a card to Done.",
+  "Move a card to a column: top, bottom, or after another card. In Progress when you start it. Finished work goes through boardchief_ask_owner; only the owner moves a card to Done.",
   {
     ...where,
     cardId: cardIdSchema,
@@ -233,11 +233,11 @@ tool(
 
 tool(
   "boardchief_record_decision",
-  "Add a decision to a card the moment it is made: the owner chose an option or agreed to an approach, a cause was found, an option was dropped. Call it then, not at the end of the work: the call marks this place in the conversation, and the card links the decision to it. Pass decisionId only to amend one, for example to add the commits that carried it out.",
+  "Record a decision the moment it is made (the owner chose, an approach was agreed, a cause found, an option dropped), not at the end: the call marks this place in the conversation, and the card links to it. decisionId amends one, e.g. to add its commits.",
   {
     ...where,
     cardId: cardIdSchema,
-    text: z.string().optional().describe("What was decided and why, in 1–3 plain sentences a newcomer understands without the conversation. Required for a new decision."),
+    text: z.string().optional().describe("What was decided and why, 1–3 sentences a newcomer understands without the conversation. Required for a new one."),
     rejected: z.string().nullable().optional().describe("What was set aside and why, in one sentence. Leave it out when nothing was."),
     by: z.enum(["owner", "agent"]).optional().describe('"owner" when the owner decided or agreed, even to your proposal; "agent" when you decided on your own.'),
     commits: z.array(z.string()).optional().describe("Hashes of the commits that carry it out."),
@@ -255,7 +255,7 @@ tool(
 
 tool(
   "boardchief_read_decision",
-  "Read one decision and the part of the conversation where it was made: from the previous decision in that conversation (or `before` messages back) to a few messages after. Use it for a boardchief:<board>/<card>#<decision> reference, or to learn why a card's decision was made.",
+  "One decision and the part of the conversation it was made in, from the decision before it to a few messages after. For a boardchief:<board>/<card>#<decision> reference, or to learn why.",
   {
     decisionId: z.string().describe("The decision's id (d-…), or a boardchief:<board>/<card>#<decision> reference."),
     before: z.number().int().min(1).max(400).optional().describe("Messages before the decision at most; 40 by default."),
@@ -289,7 +289,7 @@ async function attach(board: string, media: Array<{ path: string; caption?: stri
 
 tool(
   "boardchief_ask_owner",
-  "Hand the work to the owner: the card goes to Review, waiting on them, and shows in their Swipeview. Send what is new since they last looked, steps to try (one action each), and questions only where their decision is needed. When the result is visible (a screen, a layout, a render, a sound shown as a waveform), attach a screenshot or short video as proof, to the note or to the step it belongs to; when the owner chooses between looks, attach each variant to the question. Questions or steps start a new round; a note alone replies within the current one.",
+  "Hand the work to the owner: the card goes to Review, waiting on them, and into their Swipeview. Send what is new since they last looked, steps to try (one action each), and questions only where they decide. If the result can be seen, attach a screenshot or short video as proof, to the note or its step; if they choose between looks, attach each variant to the question. Questions or steps start a new round; a note alone replies in the current one.",
   {
     ...where,
     cardId: cardIdSchema,
@@ -322,7 +322,7 @@ tool(
 
 tool(
   "boardchief_history",
-  "What happened on the board lately, newest first: what changed, when, and whether the owner or an agent did it.",
+  "Recent changes on the board, newest first: what, when, owner or agent.",
   { ...where, limit: z.number().int().min(1).max(200).optional().describe("How many entries; 30 by default.") },
   read,
   async (input) => {

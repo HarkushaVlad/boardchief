@@ -36,9 +36,10 @@ steps to check, and turns. The owner marks the card done or sends it back with a
 front is open at its review, one step at a time (each question, each step to check, then the
 decision), with what the agent said at its top; the next card lies behind it, blurred, its top
 showing. Left and right answer the step: no / yes, problem / works, skip / send (text is typed on
-the card, the swipe sends it), send back / done. A choice can also be answered in the owner's own
-words. A swipe that cannot answer yet (nothing picked or typed) gives a little, then knocks and
-shakes back, outlining what is missing. Pulling the front card down sends it away and brings the
+the card, the swipe sends it), send back / done. Picking an option only marks it (a second press
+clears it); the swipe sends it. A choice's last option opens a field for the owner's own words. A
+swipe that cannot answer yet (nothing picked or typed) gives a little and springs back, and what
+still needs an answer shakes. Pulling the front card down sends it away and brings the
 next forward; up brings the one before; the deck goes round, so it never ends. Back returns to the
 step before. Opened from a card's page, Swipeview holds only that card. A decision can be undone
 for five seconds before it is sent. The card page shows the same review as one form.

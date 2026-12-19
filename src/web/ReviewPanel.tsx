@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { ButtonGroup, ButtonGroupItem } from "@/components/base/buttons/button-group";
@@ -95,11 +95,7 @@ export function ReviewPanel({ boardId, card, deckPath, onRespond }: {
                   ? <Textarea aria-label={question.prompt} rows={2} autoResize isDisabled={!mine} value={value} placeholder="Your answer" onChange={set} />
                   : (
                     <>
-                      <RadioGroup aria-label={question.prompt} orientation="horizontal" className="flex-row flex-wrap gap-x-5" value={options.includes(value) ? value : null} isDisabled={!mine} onChange={set}>
-                        {options.map((option) => <Radio key={option} value={option}>{option}</Radio>)}
-                      </RadioGroup>
-                      {/* None of the options fits: the owner answers in their own words. */}
-                      {question.kind === "choice" ? <Textarea aria-label={`Your own answer: ${question.prompt}`} rows={1} autoResize isDisabled={!mine} value={options.includes(value) ? "" : value} placeholder="Or your own answer" onChange={set} /> : null}
+                      <ChoiceAnswer prompt={question.prompt} options={options} own={question.kind === "choice"} value={value} disabled={!mine} onChange={set} />
                     </>
                   )}
               </fieldset>
@@ -163,4 +159,42 @@ function toggle(checks: ReviewDraft["checks"], id: string, value: true | false |
   if (value === null) delete next[id];
   else next[id] = value;
   return next;
+}
+
+/** The radio value of the own-answer option. */
+const OWN = "\u0000own";
+
+/**
+ * Options to pick, one more for the owner's own words (its field opens when picked), and a second
+ * press on the chosen option clears it.
+ */
+function ChoiceAnswer({ prompt, options, own, value, disabled, onChange }: {
+  prompt: string;
+  options: string[];
+  own: boolean;
+  value: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [ownOpen, setOwnOpen] = useState(() => own && Boolean(value) && !options.includes(value));
+  const chosen = ownOpen ? OWN : options.includes(value) ? value : null;
+  const unpick = (option: string) => (event: ReactMouseEvent) => {
+    if (option !== chosen || disabled) return;
+    event.preventDefault();
+    setOwnOpen(false);
+    onChange("");
+  };
+  const pick = (option: string) => {
+    setOwnOpen(option === OWN);
+    onChange(option === OWN ? "" : option);
+  };
+  return (
+    <>
+      <RadioGroup aria-label={prompt} orientation="horizontal" className="flex-row flex-wrap gap-x-5" value={chosen} isDisabled={disabled} onChange={pick}>
+        {options.map((option) => <Radio key={option} value={option} onClickCapture={unpick(option)}>{option}</Radio>)}
+        {own ? <Radio value={OWN} onClickCapture={unpick(OWN)}>Own answer</Radio> : null}
+      </RadioGroup>
+      {chosen === OWN ? <Textarea aria-label={`Your own answer: ${prompt}`} rows={1} autoResize autoFocus isDisabled={disabled} value={value} placeholder="Your answer" onChange={onChange} /> : null}
+    </>
+  );
 }

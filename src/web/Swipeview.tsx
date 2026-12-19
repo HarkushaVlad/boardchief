@@ -4,7 +4,7 @@
 // right answer the step: no / yes, problem / works, skip / send, send back / done. Text goes in the
 // field on the card, and the swipe sends it. A decided card leaves the stack. From a card's page,
 // Swipeview holds only that card. A decision waits a few seconds before it is sent, so it can be undone.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform, type MotionValue } from "motion/react";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
@@ -23,7 +23,7 @@ import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/
 import { cx } from "@/utils/cx";
 import {
   RiArrowGoBackLine, RiArrowLeftLine, RiArrowRightLine, RiCheckboxCircleLine,
-  RiCheckLine, RiCloseLine, RiExternalLinkLine, RiQuestionLine, RiRobot2Line, RiTestTubeLine,
+  RiCheckLine, RiCloseLine, RiEditLine, RiExternalLinkLine, RiQuestionLine, RiRobot2Line, RiTestTubeLine,
 } from "@remixicon/react";
 import { STATUS_LABELS, type Card, type Status } from "../core/model.ts";
 import { boardPath, cardApi, cardPath, send, useBoard } from "./api.ts";
@@ -223,10 +223,12 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     fly(side, () => decide(side === "right" ? "done" : "send-back", { ...draft, comment }));
   }
 
-  function pickOption(option: string) {
+  /** Picks an option, or clears the pick (null). The card stays: the owner swipes it on. */
+  function pickOption(option: string | null) {
     if (step?.kind !== "question") return;
     const id = step.question.id;
-    fly("right", () => nextStep({ ...here.draft, answers: { ...here.draft.answers, [id]: option } }));
+    if (option === null) update({ draft: withoutAnswer(here.draft, id) });
+    else update({ draft: { ...here.draft, answers: { ...here.draft.answers, [id]: option } }, text: "" });
   }
 
   useShortcuts((event) => {
@@ -235,7 +237,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     if (event.key === "Backspace") { back(); return true; }
     if (step?.kind === "question" && step.question.kind === "choice" && /^[1-9]$/u.test(event.key)) {
       const option = step.question.options?.[Number(event.key) - 1];
-      if (option) pickOption(option);
+      if (option) pickOption(here.draft.answers[step.question.id] === option ? null : option);
       return Boolean(option);
     }
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") { answer(event.key === "ArrowLeft" ? "left" : "right"); return true; }
@@ -355,7 +357,15 @@ function AgentNote({ boardId, card }: { boardId: string; card: Card }) {
   if (!note && !media.length) return null;
   const long = Boolean(note && (note.length > 160 || note.includes("\n")));
   return (
-    <section className="grid gap-2 rounded-2xl bg-background-primary-default p-3">
+    // A press anywhere on the note opens or closes it, except on its links and pictures, and not
+    // when the owner was selecting text. The More / Less button stays for the keyboard.
+    <section
+      className={cx("grid gap-2 rounded-2xl bg-background-primary-default p-3", long && "cursor-pointer")}
+      onClick={(event) => {
+        if (!long || (event.target as Element).closest("a, button") || window.getSelection()?.toString()) return;
+        setOpen((value) => !value);
+      }}
+    >
       <span className="flex items-center gap-1.5 text-caption-1-medium text-text-secondary"><RiRobot2Line size={13} aria-hidden="true" />The agent says</span>
       {note ? <Markdown className={cx("text-body-2-regular", long && !open && "max-h-11 overflow-hidden [mask-image:linear-gradient(to_bottom,black_55%,transparent)]")}>{note}</Markdown> : null}
       {long ? <LinkButton variant="secondary" size="xs" className="justify-self-start" onClick={() => setOpen((value) => !value)}>{open ? "Less" : "More"}</LinkButton> : null}
@@ -454,11 +464,12 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
   step: ReviewStep;
   progress: Progress;
   onText: (text: string) => void;
-  onPick: (option: string) => void;
+  onPick: (option: string | null) => void;
   onSubmit: () => void;
 }) {
   const prompt = "text-title-3-semibold text-pretty text-text-primary";
-  // After a refused swipe the part still to fill is outlined for a moment, with what it needs under it.
+  // A choice's own answer hides behind an option of its own until picked.
+  const [ownOpen, setOwnOpen] = useState(() => Boolean(progress.text));
   // After a refused swipe, the part still to fill shakes, with what it needs under it for a moment.
   const reduce = useReducedMotion();
   const [flash, setFlash] = useState<string | null>(null);
@@ -482,9 +493,10 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
       {flash ? <p role="status" className="text-body-2-regular text-text-secondary">{flash}</p> : null}
     </div>
   );
-  const field = (label: string, placeholder: string) => (
+  const field = (label: string, placeholder: string, autoFocus = false) => (
     <Textarea
       aria-label={label}
+      autoFocus={autoFocus}
       rows={2}
       autoResize
       maxRows={6}
@@ -499,19 +511,30 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
   );
   if (step.kind === "question") {
     const question = step.question;
-    const chosen = progress.draft.answers[question.id] ?? null;
+    const picked = progress.draft.answers[question.id] ?? null;
+    const chosen = ownOpen || progress.text ? OWN : picked;
+    // A second press on the chosen option clears it (a radio cannot be unpicked on its own).
+    const unpick = (value: string) => (event: ReactMouseEvent) => {
+      if (value !== chosen) return;
+      event.preventDefault();
+      if (value === OWN) { setOwnOpen(false); onText(""); } else onPick(null);
+    };
+    const pick = (value: string) => {
+      if (value === OWN) { setOwnOpen(true); onPick(null); } else { setOwnOpen(false); onPick(value); }
+    };
     return (
       <div className="grid gap-3">
         <Kicker icon={RiQuestionLine}>The agent asks</Kicker>
         <h2 className={prompt}>{question.prompt}</h2>
         <MediaRow boardId={boardId} media={question.media ?? []} labels />
         {question.kind === "choice" ? needed(<>
-          <RadioGroup aria-label={question.prompt} value={chosen} onChange={onPick}>
+          <RadioGroup aria-label={question.prompt} value={chosen} onChange={pick}>
             {question.options?.map((option, index) => (
-              <RadioCard key={option} value={option} title={<span className="inline-flex items-center gap-3"><Kbd className="min-w-5 pointer-coarse:hidden">{index + 1}</Kbd>{option}</span>} />
+              <RadioCard key={option} value={option} onClickCapture={unpick(option)} title={<span className="inline-flex items-center gap-3"><Kbd className="min-w-5 pointer-coarse:hidden">{index + 1}</Kbd>{option}</span>} />
             ))}
+            <RadioCard value={OWN} onClickCapture={unpick(OWN)} title={<span className="inline-flex items-center gap-3 text-text-secondary"><RiEditLine aria-hidden className="size-5 text-foreground-icon-tertiary pointer-coarse:hidden" />Write your own answer</span>} />
           </RadioGroup>
-          {field(`Your own answer: ${question.prompt}`, "Or your own answer, then swipe right")}
+          {chosen === OWN ? field(`Your own answer: ${question.prompt}`, "Your answer, then swipe right", true) : null}
         </>) : null}
         {question.kind === "text" ? needed(field(question.prompt, "Your answer, then swipe right")) : null}
       </div>
@@ -555,6 +578,9 @@ function Kicker({ icon: Icon, children }: { icon: typeof RiRobot2Line; children:
 
 /** How far the card drifts across a gesture: about a third of the finger's travel, never past 48px. */
 const soft = (distance: number) => 48 * Math.tanh((distance * 0.35) / 48);
+
+/** The radio value of a choice's own-answer option. */
+const OWN = "\u0000own";
 
 /** Nothing refused: the card behind never shows a refusal. */
 const IDLE = { count: 0, text: null };

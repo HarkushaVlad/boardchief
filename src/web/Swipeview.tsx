@@ -710,6 +710,9 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
     let swallowClick = false;
     let quieting = false;
     let glide = 0;
+    // A sideways pull that cannot answer is refused while the finger is still down: the card gives
+    // a little and springs back by itself; the rest of that gesture does nothing.
+    let spent = false;
     const canScroll = (dy: number) => (dy < 0 ? content.scrollTop + content.clientHeight < content.scrollHeight - 1 : content.scrollTop > 0);
 
     function down(event: PointerEvent) {
@@ -720,6 +723,7 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
       start = { x: event.clientX, y: event.clientY, id: event.pointerId };
       axis = null;
       scrolling = false;
+      spent = false;
       swallowClick = false;
       samples = [{ t: event.timeStamp, x: event.clientX, y: event.clientY }];
       window.addEventListener("pointermove", move, { passive: false });
@@ -748,9 +752,17 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
         }
       }
       event.preventDefault();
+      if (spent) return;
       const { canLeft: left, canRight: right, canVertical: vertical } = latest.current;
       if (axis === "x") {
-        x.set(dx * ((dx > 0 ? right : left) ? 1 : 0.3));
+        const ready = dx > 0 ? right : left;
+        if (!ready && Math.abs(dx) > 50) {
+          spent = true;
+          void animate(driftY, 0, BACK_SPRING);
+          latest.current.onSwipe(dx > 0 ? "right" : "left");
+          return;
+        }
+        x.set(dx * (ready ? 1 : 0.3));
         driftY.set(soft(dy));
       } else if (scrolling) content.scrollTop = scrollFrom - dy;
       else {
@@ -776,6 +788,7 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
       const cancelled = event.type === "pointercancel";
       start = null;
       axis = null;
+      if (spent) return;
       // The drift settles back unless the card is thrown, when it flies off at that slight angle.
       const thrown = !cancelled && (was === "x" ? Math.abs(dx) > 110 || Math.abs(vx) > 0.6 : was === "y" && !scrolling && latest.current.canVertical && (Math.abs(dy) > 90 || Math.abs(vy) > 0.5));
       if (!thrown) {
@@ -786,8 +799,7 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
       if (was === "x") {
         const side: Side = dx > 0 ? "right" : "left";
         const ready = side === "right" ? right : left;
-        if (!cancelled && (Math.abs(dx) > 110 || Math.abs(vx) > 0.6 || (!ready && Math.abs(dx) > 40))) {
-          // Ready: the card flies off; not ready: the parent refuses it and the card shakes back.
+        if (!cancelled && ready && (Math.abs(dx) > 110 || Math.abs(vx) > 0.6)) {
           swipe(side);
           return;
         }
@@ -849,7 +861,7 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
   return (
     <motion.article
       ref={article}
-      className="absolute inset-0 flex cursor-grab touch-none flex-col rounded-3xl border border-border-button-default bg-background-secondary-default shadow-lg select-none active:cursor-grabbing [&_a,&_button,&_label]:cursor-auto [&_textarea]:select-text"
+      className="absolute inset-0 flex cursor-grab touch-none flex-col rounded-3xl border border-border-button-default bg-background-secondary-default shadow-lg select-none active:cursor-grabbing [&_textarea]:select-text"
       style={{ x: shownX, y: shownY, rotate }}
       initial={reduce ? false : from}
       animate={{ scale: 1, opacity: 1 }}

@@ -80,7 +80,7 @@ function ConversationBody({ link, reference }: { link: DecisionLink; reference: 
               {window.from > 0 ? <More icon={RiArrowUpSLine} onPress={() => void load(`from=${Math.max(0, window.from - 60)}&to=${window.from}`)}>{`${window.from} earlier messages`}</More> : null}
               <ol className="flex flex-col gap-3 py-2">
                 {window.messages.map((message) => (
-                  <Message key={message.i} message={message} marked={message.i === link.message} ref={message.i === link.message ? marked : undefined} />
+                  <Message key={message.i} agent={link.agent} message={message} marked={message.i === link.message} ref={message.i === link.message ? marked : undefined} />
                 ))}
               </ol>
               {window.to < window.total ? <More icon={RiArrowDownSLine} onPress={() => void load(`from=${window.to}&to=${window.to + 60}`)}>{`${window.total - window.to} later messages`}</More> : null}
@@ -101,7 +101,7 @@ function More({ icon, onPress, children }: { icon: typeof RiArrowUpSLine; onPres
   return <div className="flex justify-center py-2"><Button variant="secondary" size="xs" leadingIcon={icon} onClick={onPress}>{children}</Button></div>;
 }
 
-function Message({ message, marked, ref }: { message: SessionMessage; marked: boolean; ref?: React.Ref<HTMLLIElement> | undefined }) {
+function Message({ agent, message, marked, ref }: { agent: string; message: SessionMessage; marked: boolean; ref?: React.Ref<HTMLLIElement> | undefined }) {
   if (message.role === "note") {
     return <li ref={ref} className="px-2 text-center text-caption-1-regular whitespace-pre-wrap text-text-tertiary line-clamp-3">{message.text}</li>;
   }
@@ -126,8 +126,9 @@ function Message({ message, marked, ref }: { message: SessionMessage; marked: bo
   return (
     <li ref={ref} className={cx("flex flex-col gap-1", user && "items-end")}>
       <span className="inline-flex items-center gap-1 text-caption-1-semibold text-text-tertiary">
-        {user ? <RiUserLine size={12} aria-hidden="true" /> : <RiRobot2Line size={12} aria-hidden="true" />}
-        {user ? "You" : thinking ? "Thinking" : "Agent"}
+        {/* The agent that spoke: Claude Code, Codex, or the plain agent icon for one the page does not know. */}
+        {user ? <RiUserLine size={12} aria-hidden="true" /> : <AgentIcon agent={agent} size={12} />}
+        {user ? "You" : thinking ? "Thinking" : agentName(agent)}
         {message.at ? <time dateTime={message.at} className="font-normal">{new Date(message.at).toLocaleTimeString(undefined, { timeStyle: "short" })}</time> : null}
       </span>
       <p className={cx(

@@ -4,7 +4,6 @@ import { STATUS_LABELS, STATUSES, type CardWithDecisions, type Decision, type St
 import { boardPath, cardApi, cardPath as cardPathOf, send, useBoard, useCard, useCardRuns } from "./api.ts";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
-import { Divider } from "@/components/base/divider/divider";
 import { Chip } from "@/components/base/badges/chip";
 import { TextField } from "@/components/base/input/input";
 import { Textarea, TextareaBase } from "@/components/base/textarea/textarea";
@@ -20,7 +19,7 @@ import { cx } from "@/utils/cx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 import { Conversations } from "./Runs.tsx";
 import { cardSwipeviewPath, responseBody } from "./review.ts";
-import { PageMessage, Panel, reportProblem, RouteLink, SectionLabel, STATUS_ICONS, tagColor, useGoBack } from "./ui.tsx";
+import { PageMessage, Panel, reportProblem, RouteLink, STATUS_ICONS, tagColor, useGoBack } from "./ui.tsx";
 
 function formatDay(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
@@ -120,11 +119,11 @@ function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Recor
           onSave({ goal: draft.goal || null, doneWhen: draft.doneWhen.split("\n"), statusNote: draft.statusNote || null, nextStep: draft.nextStep || null });
           setEditing(false);
         }}>
-          <Textarea label="Goal" hint="What it is for, 1–3 sentences" rows={2} autoResize value={draft.goal} onChange={(goal) => setDraft({ ...draft, goal })} />
-          <Textarea label="Done when" hint="One checkable line each" rows={4} autoResize value={draft.doneWhen} onChange={(doneWhen) => setDraft({ ...draft, doneWhen })} />
+          <Textarea label="Goal" hint="What it is for, one sentence" maxLength={240} rows={2} autoResize value={draft.goal} onChange={(goal) => setDraft({ ...draft, goal })} />
+          <Textarea label="Done when" hint="Up to 6 checks, one line each" rows={4} autoResize value={draft.doneWhen} onChange={(doneWhen) => setDraft({ ...draft, doneWhen })} />
           <div className="grid gap-3 sm:grid-cols-2">
-            <Textarea label="Status" hint="Where it stands now" rows={3} autoResize value={draft.statusNote} onChange={(statusNote) => setDraft({ ...draft, statusNote })} />
-            <Textarea label="Next step" rows={3} autoResize value={draft.nextStep} onChange={(nextStep) => setDraft({ ...draft, nextStep })} />
+            <Textarea label="Status" hint="Where it stands, one or two sentences" maxLength={200} rows={3} autoResize value={draft.statusNote} onChange={(statusNote) => setDraft({ ...draft, statusNote })} />
+            <Textarea label="Next step" hint="The one next action" maxLength={160} rows={3} autoResize value={draft.nextStep} onChange={(nextStep) => setDraft({ ...draft, nextStep })} />
           </div>
           <FormActions onCancel={() => setEditing(false)} />
         </form>
@@ -135,29 +134,35 @@ function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Recor
   return (
     <Panel title="The card" action={<EditButton label="Edit the card" onPress={() => setEditing(true)} />}>
       <div className="grid gap-4">
-        {card.goal ? <section className="grid gap-1"><SectionLabel>Goal</SectionLabel><Markdown className="text-headline-regular">{card.goal}</Markdown></section> : null}
+        {card.goal ? <Short text={card.goal} className="text-body-regular text-text-primary" /> : null}
         {card.doneWhen.length ? (
-          <section className="grid gap-1.5">
-            <SectionLabel>Done when</SectionLabel>
-            <ul className="grid gap-1.5">
-              {card.doneWhen.map((line) => {
-                const Mark = card.status === "done" ? RiCheckLine : RiCheckboxBlankCircleLine;
-                return <li key={line} className="flex gap-2 text-body-regular text-text-primary"><Mark size={14} aria-hidden="true" className="mt-0.75 shrink-0 text-foreground-icon-tertiary" /><span>{line}</span></li>;
-              })}
-            </ul>
-          </section>
+          <ul className="grid gap-1.5" aria-label="Done when">
+            {card.doneWhen.map((line) => {
+              const Mark = card.status === "done" ? RiCheckLine : RiCheckboxBlankCircleLine;
+              return <li key={line} className="flex gap-2 text-body-regular text-text-secondary"><Mark size={14} aria-hidden="true" className="mt-0.75 shrink-0 text-foreground-icon-tertiary" /><span>{line}</span></li>;
+            })}
+          </ul>
         ) : null}
         {card.statusNote || card.nextStep ? (
-          <>
-          <Divider />
-          <div className="grid gap-4 sm:grid-cols-2">
-            {card.statusNote ? <section className="grid content-start gap-1"><SectionLabel>Status</SectionLabel><Markdown>{card.statusNote}</Markdown></section> : null}
-            {card.nextStep ? <section className="grid content-start gap-1"><SectionLabel>Next step</SectionLabel><Markdown>{card.nextStep}</Markdown></section> : null}
-          </div>
-          </>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-xl bg-background-secondary-default px-3 py-2.5">
+            {card.statusNote ? <><dt className="text-body-medium text-text-tertiary">Now</dt><dd><Short text={card.statusNote} className="text-body-regular text-text-primary" /></dd></> : null}
+            {card.nextStep ? <><dt className="text-body-medium text-text-tertiary">Next</dt><dd><Short text={card.nextStep} className="text-body-regular text-text-primary" /></dd></> : null}
+          </dl>
         ) : null}
       </div>
     </Panel>
+  );
+}
+
+/** A part of the card written before the limits: two lines, the rest on request. */
+function Short({ text, className }: { text: string; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 240;
+  return (
+    <div className="grid justify-items-start gap-0.5">
+      <Markdown className={cx(className, long && !open && "line-clamp-2")}>{text}</Markdown>
+      {long ? <LinkButton variant="secondary" size="small" className="px-0" onClick={() => setOpen((value) => !value)}>{open ? "Less" : "More"}</LinkButton> : null}
+    </div>
   );
 }
 

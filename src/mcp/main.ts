@@ -128,10 +128,10 @@ const write = { readOnlyHint: false, destructiveHint: false };
 const statusSchema = z.enum(STATUSES as unknown as [Status, ...Status[]]);
 const cardIdSchema = z.string().describe("The card's id, or a boardchief:<board>/<card> reference.");
 const layout = {
-  goal: z.string().nullable().optional().describe("What the card is for, 1–3 sentences."),
-  doneWhen: z.array(z.string()).optional().describe("Acceptance criteria, one checkable line each. Replaces the list."),
-  statusNote: z.string().nullable().optional().describe("Status: where the work stands now, a few sentences. Replaces the old one."),
-  nextStep: z.string().nullable().optional().describe("The one next concrete action."),
+  goal: z.string().nullable().optional().describe("What the card is for: one plain sentence, at most 240 characters."),
+  doneWhen: z.array(z.string()).optional().describe("At most 6 checks that decide the card is done, one short line each (at most 120 characters). Replaces the list."),
+  statusNote: z.string().nullable().optional().describe("Where the work stands now, in one or two plain sentences the owner reads at a glance (at most 200 characters): no commit ids, test counts or paths. Replaces the old one."),
+  nextStep: z.string().nullable().optional().describe("The one next action, one short sentence (at most 160 characters)."),
   details: z.string().optional().describe("Longer notes in Markdown (measurements, links, file paths). Replaces the old details."),
   tags: z.array(z.string()).optional().describe('Replaces the tags. "owner" when the owner must act, "agent" when an agent can.'),
 };

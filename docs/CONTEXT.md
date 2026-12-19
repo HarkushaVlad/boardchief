@@ -13,9 +13,11 @@ changes one card. Other sorts (last changed, newest, oldest, title) are views; d
 a column shown in one makes the column manual, in the order on screen with the move applied.
 
 **The card's layout**, top to bottom:
-- **Goal**: what it is for, 1–3 sentences, set once.
+- **Goal**: what it is for, one sentence, set once.
 - **Done when**: acceptance criteria, one checkable line each.
-- **Status**: where the work stands now. **Next step**: the next concrete action.
+- **Status**: where the work stands now, one or two plain sentences. **Next step**: the next action.
+  The card's own parts are read at a glance: the board refuses long ones (Goal 240 characters,
+  Status 200, Next step 160, at most 6 Done when lines of 120); the rest goes in Details.
 - **Decisions**: what was decided, why, what was set aside, who decided, and the commits.
 - **Details**: anything longer: measurements, links, notes (Markdown).
 

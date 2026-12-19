@@ -14,14 +14,14 @@ Working a card:
 4. End commits for the card with the trailer "BoardChief-Card: <card id>".
 5. Hand it over with boardchief_ask_owner: what is new, steps to try, questions only where the owner decides. If the result can be seen, attach a screenshot or a short video as proof; if the owner picks between looks, attach each variant to the question. Never move a card to Done: only the owner does.
 
-Parts of a card:
-- Goal: what it is for, 1–3 sentences.
-- Done when: one checkable line each.
-- Status: where it stands now; replace it, never append.
-- Next step: the one next action.
+Parts of a card (the owner reads them at a glance, so they are short; the board refuses longer ones):
+- Goal: what it is for, one plain sentence.
+- Done when: at most 6 checks, one short line each.
+- Status: where it stands now, one or two plain sentences; replace it, never append.
+- Next step: the one next action, one short sentence.
 - Details: anything longer, Markdown (lists, headings, code, links). Link to files; do not paste them.
 
-Write like an engineer's notebook: facts, numbers, paths, commits. No filler, no praise, no story of what you did, nothing another part already says. Leave out any line that does not help the owner decide or check.
+Write for someone who has not seen the work: plain words, no commit ids, test counts, paths or tool names in Goal, Done when, Status or Next step (those go in commits and Details). No filler, no praise, no story of what you did, nothing another part already says. Leave out any line that does not help the owner decide or check.
 
 New cards go to Backlog unless the owner chose them (Todo) or you start them now. Tags: "owner" when the owner must act, "agent" when an agent can, plus a topic word or two. "Your turn" and "Blocked" are not tags: the board shows them from the review and blockedBy.
 

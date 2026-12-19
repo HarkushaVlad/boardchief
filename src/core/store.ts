@@ -42,6 +42,28 @@ function optionalText(value: unknown, field: string, max = MAX_TEXT): string | n
   return text(value, field, max) || null;
 }
 
+/**
+ * The card's own parts are read at a glance, so they stay short: a part that runs long is refused
+ * with what to do, and the rest goes in details.
+ */
+export const BRIEF_LIMITS = { goal: 240, statusNote: 200, nextStep: 160, doneWhenLines: 6, doneWhenLine: 120 } as const;
+const LONGER = "Put commits, test counts, file paths and the story of the work in details.";
+
+function briefText(value: unknown, field: "goal" | "statusNote" | "nextStep"): string | null {
+  const clean = optionalText(value, field);
+  const max = BRIEF_LIMITS[field];
+  if (clean && clean.length > max) throw new InvalidError(`${field} is ${clean.length} characters; the card shows at most ${max}: ${field === "goal" ? "one sentence on what it is for" : field === "statusNote" ? "one or two plain sentences on where it stands" : "one short action"}. ${LONGER}`);
+  return clean;
+}
+
+function doneWhenLines(lines: unknown): string[] {
+  const clean = cleanLines(lines, "doneWhen");
+  if (clean.length > BRIEF_LIMITS.doneWhenLines) throw new InvalidError(`doneWhen has ${clean.length} lines; at most ${BRIEF_LIMITS.doneWhenLines}, the checks that decide the card is done. ${LONGER}`);
+  const long = clean.find((line) => line.length > BRIEF_LIMITS.doneWhenLine);
+  if (long) throw new InvalidError(`A doneWhen line is ${long.length} characters; at most ${BRIEF_LIMITS.doneWhenLine}, one check each: “${long.slice(0, 60)}…”`);
+  return clean;
+}
+
 /** Lines with list markers, blanks and repeats removed. */
 export function cleanLines(lines: unknown, field: string): string[] {
   if (!Array.isArray(lines)) throw new InvalidError(`${field} must be a list.`);
@@ -219,10 +241,10 @@ export class Store {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         boardId, id, title, status,
         this.rankFor(boardId, status, { position: input.position ?? "top" }),
-        input.goal === undefined ? null : optionalText(input.goal, "goal"),
-        JSON.stringify(input.doneWhen ? cleanLines(input.doneWhen, "doneWhen") : []),
-        input.statusNote === undefined ? null : optionalText(input.statusNote, "statusNote"),
-        input.nextStep === undefined ? null : optionalText(input.nextStep, "nextStep"),
+        input.goal === undefined ? null : briefText(input.goal, "goal"),
+        JSON.stringify(input.doneWhen ? doneWhenLines(input.doneWhen) : []),
+        input.statusNote === undefined ? null : briefText(input.statusNote, "statusNote"),
+        input.nextStep === undefined ? null : briefText(input.nextStep, "nextStep"),
         input.details === undefined ? "" : text(input.details, "details", 1_000_000),
         JSON.stringify(input.tags ? cleanLines(input.tags, "tags") : []),
         at, at, status === "done" ? at : null,
@@ -250,10 +272,10 @@ export class Store {
       if (!title) throw new InvalidError("A card needs a title.");
       changes.title = title;
     }
-    if (patch.goal !== undefined) changes.goal = optionalText(patch.goal, "goal");
-    if (patch.doneWhen !== undefined) changes.done_when = JSON.stringify(cleanLines(patch.doneWhen, "doneWhen"));
-    if (patch.statusNote !== undefined) changes.status_note = optionalText(patch.statusNote, "statusNote");
-    if (patch.nextStep !== undefined) changes.next_step = optionalText(patch.nextStep, "nextStep");
+    if (patch.goal !== undefined) changes.goal = briefText(patch.goal, "goal");
+    if (patch.doneWhen !== undefined) changes.done_when = JSON.stringify(doneWhenLines(patch.doneWhen));
+    if (patch.statusNote !== undefined) changes.status_note = briefText(patch.statusNote, "statusNote");
+    if (patch.nextStep !== undefined) changes.next_step = briefText(patch.nextStep, "nextStep");
     if (patch.details !== undefined) changes.details = text(patch.details, "details", 1_000_000);
     if (patch.tags !== undefined) changes.tags = JSON.stringify(cleanLines(patch.tags, "tags"));
     if (patch.blockedBy !== undefined) {

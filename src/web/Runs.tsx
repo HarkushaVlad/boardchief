@@ -23,10 +23,10 @@ import {
   type RemixiconComponentType,
 } from "@remixicon/react";
 import { Focusable } from "react-aria-components";
-import type { SessionAgent } from "../core/conversation.ts";
+import type { SessionAgent, SessionMessage } from "../core/conversation.ts";
 import type { PlanEntry, Run, RunItem, RunState } from "../core/run.ts";
-import { cardApi, send, useCardRuns, useRun, type CardSession } from "./api.ts";
-import { AgentIcon, agentName, ConversationDrawer } from "./Conversation.tsx";
+import { api, cardApi, send, useCardRuns, useRun, type CardSession } from "./api.ts";
+import { AgentIcon, agentName } from "./Conversation.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { Panel, reportProblem } from "./ui.tsx";
 import { Accordion, AccordionItem } from "@/components/base/accordion/accordion";
@@ -106,8 +106,7 @@ export function Conversations({ boardId, cardId }: { boardId: string; cardId: st
       </ul>
       {starting ? <NewConversation boardId={boardId} cardId={cardId} onClose={() => setStarting(false)} onStarted={(run) => { setStarting(false); setOpen(run.id); }} /> : null}
       {open ? <RunDrawer runId={open} onClose={() => setOpen(null)} /> : null}
-      {/* A terminal session is the terminal's to drive: here it reads, from its last word on this card. */}
-      {session ? <ConversationDrawer link={{ agent: session.agent, sessionId: session.sessionId, message: session.message, commits: [] }} reference={`boardchief:${boardId}/${cardId}`} mark="Last on this card" isOpen onOpenChange={(value) => { if (!value) setSession(null); }} /> : null}
+      {session ? <SessionDrawer boardId={boardId} cardId={cardId} session={session} offline={offline} onClose={() => setSession(null)} onContinued={(run) => { setSession(null); setOpen(run.id); }} /> : null}
     </Panel>
   );
 }
@@ -216,6 +215,7 @@ function RunDrawer({ runId, onClose }: { runId: string; onClose: () => void }) {
               onWheel={(event) => { if (event.deltaY < 0) follow.current = false; }}
               onTouchMove={() => { follow.current = false; }}
             >
+              {run.continues && run.sessionId ? <History agent={run.agent} sessionId={run.sessionId} before={run.createdAt} /> : null}
               {plan?.length ? <Plan entries={plan} /> : null}
               <ol className="grid gap-3">
                 <AnimatePresence initial={false}>
@@ -234,6 +234,113 @@ function RunDrawer({ runId, onClose }: { runId: string; onClose: () => void }) {
       ) : (
         <div className="flex flex-1 items-center justify-center"><Spinner /></div>
       )}
+    </Drawer>
+  );
+}
+
+// ---------- a session begun in a terminal ----------
+
+/** How many of a session's last messages show first; "Show earlier" adds as many again. */
+const PAGE = 120;
+
+/** The archive's messages, drawn like a live conversation's items. */
+function archiveItems(messages: SessionMessage[]): RunItem[] {
+  return messages.map((message): RunItem => {
+    const base = { seq: message.i, rev: 0, key: `archive:${message.i}`, at: message.at ?? "" };
+    if (message.role === "tool" && message.tool) {
+      const name = message.tool.name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/u, "");
+      return { ...base, kind: "tool", tool: { title: name, toolKind: "other", status: "completed", input: message.tool.input, output: message.tool.result ?? "", paths: [] } };
+    }
+    if (message.role === "note") return { ...base, kind: "notice", text: message.text };
+    return { ...base, kind: message.role, text: message.text };
+  });
+}
+
+/** The archived part of a session: the last messages, and the earlier ones on request. */
+function useArchive(agent: SessionAgent, sessionId: string, before?: string) {
+  const [state, setState] = useState<{ items: RunItem[]; from: number } | null>(null);
+  const load = async (last: number) => {
+    const query = new URLSearchParams({ last: String(last), ...(before ? { before } : {}) });
+    const window = await api<{ from: number; messages: SessionMessage[] }>(`/sessions/${encodeURIComponent(agent)}/${encodeURIComponent(sessionId)}?${query}`);
+    setState({ items: archiveItems(window.messages), from: window.from });
+  };
+  useEffect(() => {
+    load(PAGE).catch((failure: unknown) => reportProblem(failure, "The conversation did not load"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agent, sessionId, before]);
+  const more = () => { if (state) load(state.items.length + PAGE).catch((failure: unknown) => reportProblem(failure, "The conversation did not load")); };
+  return { items: state?.items ?? null, earlier: state ? state.from > 0 : false, more };
+}
+
+function ArchiveList({ agent, items, earlier, more }: { agent: SessionAgent; items: RunItem[] | null; earlier: boolean; more: () => void }) {
+  if (!items) return <div className="flex justify-center py-6"><Spinner /></div>;
+  const shape = { agent } as Run;
+  return (
+    <>
+      {earlier ? <Button variant="secondary" size="small" className="justify-self-center" onClick={more}>Show earlier</Button> : null}
+      <ol className="grid gap-3">{items.map((item) => <Item key={item.key} item={item} run={shape} live={false} />)}</ol>
+    </>
+  );
+}
+
+/** What was said in the terminal before the board took the session over. */
+function History({ agent, sessionId, before }: { agent: SessionAgent; sessionId: string; before: string }) {
+  const { items, earlier, more } = useArchive(agent, sessionId, before);
+  return (
+    <>
+      <ArchiveList agent={agent} items={items} earlier={earlier} more={more} />
+      <p className="flex items-center gap-3 text-caption-1-regular text-text-tertiary before:h-px before:flex-1 before:bg-separator-border after:h-px after:flex-1 after:bg-separator-border">Continued on the board</p>
+    </>
+  );
+}
+
+/**
+ * A session begun in a terminal, as a chat. Writing here takes it over: the computer resumes the
+ * same session, and it carries on as a conversation of this card.
+ */
+function SessionDrawer({ boardId, cardId, session, offline, onClose, onContinued }: { boardId: string; cardId: string; session: CardSession; offline: boolean; onClose: () => void; onContinued: (run: Run) => void }) {
+  const { items, earlier, more } = useArchive(session.agent, session.sessionId);
+  const bottom = useRef<HTMLDivElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (items && first.current) { first.current = false; bottom.current?.scrollIntoView({ block: "end" }); }
+  }, [items]);
+  // A session written to in the last minutes may still be open in a terminal.
+  const recent = session.updatedAt ? Date.now() - Date.parse(session.updatedAt) < 15 * 60_000 : false;
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function continueHere() {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    try {
+      const { run } = await api<{ run: Run }>(cardApi(boardId, cardId, "/runs"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ agent: session.agent, sessionId: session.sessionId, text }) });
+      onContinued(run);
+    } catch (failure) {
+      reportProblem(failure, "The session did not continue");
+      setBusy(false);
+    }
+  }
+  return (
+    <Drawer isOpen onOpenChange={(open) => { if (!open) onClose(); }} size="lg" aria-label="Conversation">
+      <DrawerHeader
+        title={<span className="inline-flex items-center gap-2"><AgentMark agent={session.agent} working={false} size="sm" />{session.title ?? `${agentName(session.agent)} session`}</span>}
+        description={`${agentName(session.agent)} in a terminal${session.updatedAt ? ` · ${at(session.updatedAt)}` : ""}`}
+      />
+      <DrawerBody className="pt-3">
+        <div className="grid gap-3">
+          <ArchiveList agent={session.agent} items={items} earlier={earlier} more={more} />
+          <div ref={bottom} />
+        </div>
+      </DrawerBody>
+      <DrawerFooter className="grid gap-2 pb-4">
+        <p className="text-caption-1-regular text-text-tertiary">
+          {offline ? "The computer is offline: the session continues here once it is back." : recent ? "Written to in the last minutes: if it is still open in a terminal, close it there first." : "Writing here continues this session on your computer."}
+        </p>
+        <div className="flex items-end gap-2">
+          <Textarea aria-label="Message to the agent" className="flex-1" rows={1} autoResize maxRows={8} value={text} placeholder="Continue here" isDisabled={offline} onChange={setText} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void continueHere(); } }} />
+          <Button variant="primary" iconOnly leadingIcon={RiSendPlane2Line} aria-label="Continue here" isDisabled={offline || !text.trim() || busy} onClick={() => void continueHere()} />
+        </div>
+      </DrawerFooter>
     </Drawer>
   );
 }

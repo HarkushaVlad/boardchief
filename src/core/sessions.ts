@@ -159,12 +159,14 @@ export async function readSessionWindow(
   root: string,
   agent: SessionAgent,
   sessionId: string,
-  options: { from?: number | undefined; to?: number | undefined; around?: number | undefined },
+  options: { from?: number | undefined; to?: number | undefined; around?: number | undefined; last?: number | undefined; before?: string | undefined },
 ) {
   const meta = await readSessionMeta(root, agent, sessionId);
-  const messages = await readSessionMessages(root, agent, sessionId);
+  const all = await readSessionMessages(root, agent, sessionId);
+  // `before`: only what was said before then (a session the board took over has its start here).
+  const messages = options.before ? all.filter((message) => !message.at || message.at < options.before!) : all;
   const total = messages.length;
-  let from = options.from ?? 0;
+  let from = options.from ?? (options.last !== undefined ? total - options.last : 0);
   let to = options.to ?? total;
   if (options.around !== undefined && options.from === undefined && options.to === undefined) {
     from = options.around - 60;
@@ -193,7 +195,9 @@ export async function linkArchivedCards(root: string) {
   if (file?.cards) return;
   for (const meta of await listSessions(root)) await updateLinks(root, meta.agent, meta.sessionId, await readSessionMessages(root, meta.agent, meta.sessionId));
   const after = (await readJsonFile<LinksFile>(join(root, "links.json"))) ?? { version: 1 as const, decisions: {} };
-  if (!after.cards) await writeJsonFile(join(root, "links.json"), { ...after, cards: {} });
+  if (after.cards) return;
+  await mkdir(root, { recursive: true });
+  await writeJsonFile(join(root, "links.json"), { ...after, cards: {} });
 }
 
 /** Every archived session's meta, newest first. */

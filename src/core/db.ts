@@ -93,6 +93,8 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (run_id, key)
   );
   CREATE INDEX run_items_by_rev ON run_items (run_id, rev);`,
+  // A run that took over a session begun in a terminal: its start is in the conversation archive.
+  `ALTER TABLE runs ADD COLUMN continues INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export type Db = DatabaseSync;

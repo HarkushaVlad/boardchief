@@ -111,6 +111,10 @@ export function findTranscripts(projectDir: string, cache: Cache, env = process.
   } catch {
     // Claude Code never ran here.
   }
+  // A session in the project's own folder is the project's, wherever it started: Claude Code moves a
+  // session's transcript there when the session moves to the project. Longer names (worktrees, or a
+  // sibling folder whose name starts the same) still go by where the session ran.
+  const own = join(claudeRoot, slug);
   const candidates: Array<{ agent: Agent; path: string }> = [
     ...claudeDirs.flatMap((dir) => listFiles(dir, 0, (name) => name.endsWith(".jsonl")).map((path) => ({ agent: "claude-code" as const, path }))),
     ...listFiles(join(env.CODEX_HOME || join(home, ".codex"), "sessions"), 4, (name) => name.startsWith("rollout-") && name.endsWith(".jsonl")).map((path) => ({ agent: "codex" as const, path })),
@@ -128,7 +132,7 @@ export function findTranscripts(projectDir: string, cache: Cache, env = process.
       known = { agent, ...identify(agent, path), size: 0 };
       cache.files[path] = known;
     }
-    if (!known.sessionId || !inProject(known.cwd, projectDir)) {
+    if (!known.sessionId || (dirname(path) !== own && !inProject(known.cwd, projectDir))) {
       known.size = size;
       continue;
     }

@@ -254,7 +254,7 @@ export function createApp(store: Store, options: AppOptions) {
     const agent = c.req.param("agent");
     if (!isSessionAgent(agent)) throw new NotFoundError(`No agent ${agent}.`);
     const number = (name: string) => (c.req.query(name) === undefined ? undefined : Number(c.req.query(name)));
-    const window = await readSessionWindow(sessionsRoot, agent, c.req.param("session"), { from: number("from"), to: number("to"), around: number("around") });
+    const window = await readSessionWindow(sessionsRoot, agent, c.req.param("session"), { from: number("from"), to: number("to"), around: number("around"), last: number("last"), before: c.req.query("before") });
     if (!window.meta) throw new NotFoundError("That conversation has not been uploaded.");
     return c.json(window);
   });
@@ -302,11 +302,19 @@ export function createApp(store: Store, options: AppOptions) {
     if (!isSessionAgent(body.agent)) throw new InvalidError("Say which agent: claude-code or codex.");
     const computer = hub.online(boardId);
     if (!computer) throw new InvalidError("The computer that runs agents for this board is offline.");
-    const run = runs.start(boardId, cardId, body.agent, String(body.text ?? ""));
+    // Continuing a session begun in a terminal: the agent resumes it, in the board's project folder.
+    let from: { sessionId: string; title: string | null } | undefined;
+    if (body.sessionId !== undefined) {
+      const meta = await readSessionMeta(sessionsRoot, body.agent, String(body.sessionId));
+      if (!meta) throw new InvalidError("That session has not been uploaded.");
+      from = { sessionId: meta.sessionId, title: meta.title };
+    }
+    const run = runs.start(boardId, cardId, body.agent, String(body.text ?? ""), from);
     const card = store.card(boardId, cardId);
     // The agent starts from the card: the owner's message, and where the work is written down.
-    const text = `${runs.items(run.id)[0]!.text}\n\n(This conversation is about the card “${card.title}” · boardchief:${boardId}/${cardId}. Read it with boardchief_get_card first, and keep it true as you work.)`;
-    hub.send(boardId, { type: "prompt", run: run.id, agent: run.agent, sessionId: null, cwd: computer.dir, text, board: boardId, card: cardId });
+    const said = runs.items(run.id)[0]!.text!;
+    const text = from ? `${said}\n\n(Sent from the board, on the card “${card.title}” · boardchief:${boardId}/${cardId}.)` : `${said}\n\n(This conversation is about the card “${card.title}” · boardchief:${boardId}/${cardId}. Read it with boardchief_get_card first, and keep it true as you work.)`;
+    hub.send(boardId, { type: "prompt", run: run.id, agent: run.agent, sessionId: from?.sessionId ?? null, cwd: computer.dir, text, board: boardId, card: cardId });
     hub.changed();
     return c.json({ run }, 201);
   });

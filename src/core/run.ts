@@ -25,6 +25,8 @@ export interface Run {
   agent: SessionAgent;
   /** The agent's own session id: the same conversation as its transcript on the computer. */
   sessionId: string | null;
+  /** It took over a session begun in a terminal; what came before is in the conversation archive. */
+  continues: boolean;
   title: string | null;
   cwd: string | null;
   state: RunState;

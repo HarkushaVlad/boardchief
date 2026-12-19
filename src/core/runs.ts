@@ -22,6 +22,7 @@ function runFromRow(row: Row): Run {
     cardId: row.card_id as string,
     agent: row.agent as SessionAgent,
     sessionId: (row.session_id as string | null) ?? null,
+    continues: row.continues === 1,
     title: (row.title as string | null) ?? null,
     cwd: (row.cwd as string | null) ?? null,
     state: row.state as RunState,
@@ -70,13 +71,15 @@ export class Runs {
   }
 
   /** The owner starts a conversation on a card with its first message. */
-  start(boardId: string, cardId: string, agent: SessionAgent, text: string): Run {
+  /** `from`: a session begun in a terminal that this run takes over. */
+  start(boardId: string, cardId: string, agent: SessionAgent, text: string, from?: { sessionId: string; title: string | null }): Run {
     const card = this.store.card(boardId, cardId);
     const message = clean(text);
     const id = `r-${randomBytes(4).toString("hex")}`;
     const at = now();
     return transaction(this.db, () => {
-      this.db.prepare("INSERT INTO runs (id, board_id, card_id, agent, state, created_at, updated_at) VALUES (?, ?, ?, ?, 'starting', ?, ?)").run(id, boardId, cardId, agent, at, at);
+      this.db.prepare("INSERT INTO runs (id, board_id, card_id, agent, session_id, title, continues, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?)")
+        .run(id, boardId, cardId, agent, from?.sessionId ?? null, from?.title ?? null, from ? 1 : 0, at, at);
       this.put(id, [{ key: `user:${at}`, kind: "user", at, text: message }]);
       this.store.event(boardId, cardId, "owner", "run.start", `Started ${agent === "codex" ? "Codex" : "Claude Code"} on ${card.title}`);
       return this.run(id);

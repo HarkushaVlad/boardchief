@@ -80,3 +80,10 @@ test("a session is linked to each card its boardchief calls named, the last call
     other: { board: "web", message: 3, at: "2026-12-19T10:03:00Z" },
   });
 });
+
+test("a server with no conversation archive yet starts: linking cards makes the archive", async () => {
+  const { linkArchivedCards, readCardLinks } = await import("../src/core/sessions.ts");
+  const root = join(mkdtempSync(join(tmpdir(), "boardchief-links-")), "sessions");
+  await linkArchivedCards(root);
+  assert.deepEqual(await readCardLinks(root), {});
+});

@@ -146,7 +146,7 @@ export function BoardPage({ boardId }: { boardId: string }) {
           </Select>
           {waiting ? (
             <Button variant="secondary" size="small" leadingIcon={RiStackLine} title="Review what waits on you, one swipe at a time (R)" onClick={() => navigate(swipeviewPath(boardId))}>
-              {SWIPEVIEW}<Counter color="primary" className="ms-1.5">{waiting}</Counter>
+              {SWIPEVIEW} all<Counter color="primary" className="ms-1.5">{waiting}</Counter>
             </Button>
           ) : null}
           {archivedCount ? (
@@ -226,7 +226,7 @@ function Column({ boardId, status, cards, byId, manual, folded, onToggleFold, co
         <LinkButton variant="secondary" size="xs" className="md:hidden" leadingIcon={folded ? RiArrowRightSLine : RiArrowDownSLine} aria-expanded={!folded} aria-label={`${folded ? "Show" : "Hide"} ${label}`} onClick={onToggleFold} />
         <h2 className="text-caption-1-semibold uppercase text-text-secondary">{label}</h2>
         <Counter>{cards.length}</Counter>
-        <LinkButton variant="secondary" size="xs" className="ms-auto" leadingIcon={RiAddLine} aria-label={`New card in ${label}`} title={`New card in ${label}`} onClick={onCompose} />
+        {cards.length || composing ? <LinkButton variant="secondary" size="xs" className="ms-auto" leadingIcon={RiAddLine} aria-label={`New card in ${label}`} title={`New card in ${label}`} onClick={onCompose} /> : null}
       </header>
       <div className={cx("relative flex min-h-0 flex-1 flex-col", folded && "max-md:hidden")}>
         <div ref={setNodeRef} onScroll={fade.onScroll} className="flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 max-md:overflow-visible">

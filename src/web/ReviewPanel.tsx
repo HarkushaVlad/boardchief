@@ -112,8 +112,8 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
                   <span className={cx("text-body-regular", works ? "text-text-secondary line-through decoration-state-success-base" : "text-text-primary")}>{check.text}</span>
                   {mine ? (
                     <ButtonGroup size="small" aria-label={`Result: ${check.text}`}>
-                      <ButtonGroupItem size="small" selected={works} leadingIcon={RiCheckLine} onClick={() => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: true } })}>Works</ButtonGroupItem>
-                      <ButtonGroupItem size="small" selected={problem !== null} leadingIcon={RiCloseLine} onClick={() => setDraft({ ...draft, checks: { ...draft.checks, [check.id]: problem ?? "" } })}>Problem</ButtonGroupItem>
+                      <ButtonGroupItem size="small" selected={works} leadingIcon={RiCheckLine} onClick={() => setDraft({ ...draft, checks: toggle(draft.checks, check.id, works ? null : true) })}>Works</ButtonGroupItem>
+                      <ButtonGroupItem size="small" selected={problem !== null} leadingIcon={RiCloseLine} onClick={() => setDraft({ ...draft, checks: toggle(draft.checks, check.id, problem !== null ? null : "") })}>Problem</ButtonGroupItem>
                     </ButtonGroup>
                   ) : null}
                   {problem !== null ? (
@@ -141,4 +141,12 @@ export function ReviewPanel({ card, deckPath, onRespond }: {
       ) : null}
     </Panel>
   );
+}
+
+/** Sets a step's result, or clears it (null) so a second press unselects. */
+function toggle(checks: Record<string, true | string>, id: string, value: true | string | null): Record<string, true | string> {
+  const next = { ...checks };
+  if (value === null) delete next[id];
+  else next[id] = value;
+  return next;
 }

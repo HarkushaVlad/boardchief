@@ -62,13 +62,18 @@ export const cardPath = (board: string, card: string, rest = "") => `/boards/${e
  * project uses no board.
  */
 export function findProject(cwd: string): { dir: string; board: string } | null {
-  const read = (dir: string) => {
+  for (const dir of projectDirs(cwd)) {
     const file = join(dir, ".boardchief", "project.json");
-    if (!existsSync(file)) return null;
+    if (!existsSync(file)) continue;
     const board = (JSON.parse(readFileSync(file, "utf8")) as { board?: unknown }).board;
     if (typeof board !== "string" || !board) throw new BoardError(`${file} names no board: add "board": "<board id>".`);
     return { dir, board };
-  };
+  }
+  return null;
+}
+
+/** Where a project's .boardchief/project.json may be: the folder, its git checkout's top, the main checkout. */
+export function projectDirs(cwd: string): string[] {
   const git = (...args: string[]) => {
     try {
       return execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -76,13 +81,8 @@ export function findProject(cwd: string): { dir: string; board: string } | null 
       return null; // not a git checkout
     }
   };
-  const top = git("--show-toplevel");
   const common = git("--git-common-dir");
-  for (const dir of [cwd, top, common ? dirname(common) : null]) {
-    const found = dir ? read(dir) : null;
-    if (found) return found;
-  }
-  return null;
+  return [...new Set([cwd, git("--show-toplevel"), common ? dirname(common) : null].filter((dir): dir is string => Boolean(dir)))];
 }
 
 /** The board of the project in a directory; an error says how to give the project one. */

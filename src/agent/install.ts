@@ -1,6 +1,7 @@
 // Connects this computer's agents to BoardChief, from this checkout:
-//   Claude Code  the MCP server, the hooks (src/agent/hook.ts) and the /bc skill
-//   Codex        the MCP server (which also uploads the conversations) and the bc skill
+//   Claude Code  the MCP server, the hooks (src/agent/hook.ts) and the /boardchief skill
+//   Codex        the MCP server (which also uploads the conversations) and the boardchief skill
+// All of them stay silent in a folder without a board: /boardchief switches a project on.
 // Run it again after moving the checkout; it replaces its own entries and leaves the rest alone.
 //
 //   node src/agent/install.ts
@@ -24,6 +25,11 @@ function link(target: string, path: string) {
   }
   symlinkSync(target, path);
   done.push(`${path} → ${target}`);
+}
+
+/** Removes a link an earlier version of this installer made. */
+function unlink(path: string) {
+  if (isLink(path)) rmSync(path);
 }
 
 function isLink(path: string) {
@@ -55,7 +61,8 @@ try {
 }
 execFileSync("claude", ["mcp", "add", "-s", "user", "boardchief", "--", "node", mcp], { stdio: "ignore" });
 done.push("Claude Code: MCP server boardchief (user scope)");
-link(join(repo, "skills/bc"), join(claudeHome, "skills/bc"));
+unlink(join(claudeHome, "skills/bc"));
+link(join(repo, "skills/boardchief"), join(claudeHome, "skills/boardchief"));
 
 // ---------- Codex ----------
 
@@ -67,7 +74,8 @@ const without = toml.replace(/\[mcp_servers\.boardchief\]\n(?:(?!\[)[^\n]*\n?)*/
 mkdirSync(codexHome, { recursive: true });
 writeFileSync(codexConfig, `${without.trimEnd()}${without.trim() ? "\n\n" : ""}${block}`);
 done.push(`${codexConfig}: MCP server boardchief`);
-link(join(repo, "skills/bc"), join(codexHome, "skills/bc"));
+unlink(join(codexHome, "skills/bc"));
+link(join(repo, "skills/boardchief"), join(codexHome, "skills/boardchief"));
 
 console.log(done.map((line) => `- ${line}`).join("\n"));
 if (!existsSync(SETTINGS)) console.log(`\nNext: put BOARDCHIEF_URL (and the Access token, if the board sits behind Cloudflare Access) in ${SETTINGS}.`);

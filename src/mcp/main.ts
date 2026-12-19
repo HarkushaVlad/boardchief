@@ -3,36 +3,18 @@
 // (.boardchief/project.json) and reaches the server as src/agent/connection.ts says. While it runs it
 // also uploads the project's conversations, so recorded decisions link to where they were made.
 import { resolve } from "node:path";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { STATUS_LABELS, STATUSES, type Board, type BoardEvent, type Card, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
 import type { DecisionLink, SessionMeta } from "../core/sessions.ts";
-import { BASE, BoardError, boardOf, call, cardPath, enc, findProject } from "../agent/connection.ts";
+import { BASE, BoardError, boardOf, call, cardPath, enc, findProject, projectDirs } from "../agent/connection.ts";
+import { INSTRUCTIONS } from "../agent/instructions.ts";
 import { syncInBackground } from "../agent/sync.ts";
 
-const INSTRUCTIONS = `BoardChief is the owner's planning board: every piece of work is a card. The board of the project you work in is found from its folder; pass board only for another one.
 
-Working a card:
-1. Read it first (boardchief_get_card). If the owner answered in its review, act on the answers.
-2. Starting: move it to In Progress (boardchief_move_card).
-3. While working: keep Status and Next step true (boardchief_update_card), and record each decision the moment it is made (boardchief_record_decision). That call marks the place in this conversation, so the card can open it later.
-4. Commits for a card end with the trailer "BoardChief-Card: <card id>"; that links them to the card's decisions.
-5. Done: hand it over with boardchief_ask_owner: what is new, steps the owner can try, questions where their decision is needed. The card goes to Review. Never move a card to Done: only the owner does, after reviewing. A card the owner sends back is in Todo with their answers in its review.
-
-A card's parts:
-- Goal: what the card is for, 1–3 sentences. Change it only when the owner changes the aim.
-- Done when: acceptance criteria, one checkable line each.
-- Status: where the work stands now, a few sentences. Replace it; it is not a diary.
-- Next step: the one next concrete action.
-- Decisions: what was decided and why, what was set aside, who decided, the commits.
-- Details: anything longer, in Markdown: measurements, links, file paths. Link to files; do not paste them.
-
-Write like a careful engineer's notebook: facts, numbers, paths, commits. No filler, no praise, no narration of your process, nothing the title or another part already says. If a line would not help the owner decide or check something, leave it out.
-
-New work goes to Backlog unless the owner chose it (Todo) or you start it now. Tags: "owner" when the owner must act, "agent" when an agent can do it.
-
-References: a card is “<title>” · boardchief:<board>/<card>; a decision is boardchief:<board>/<card>#<decision>. Resolve a card reference with boardchief_get_card and a decision reference with boardchief_read_decision; trust the ids over a quoted title. When you change the board for the owner, end your reply with the card's or board's link from the tool result.`;
 
 // ---------- which board ----------
 
@@ -109,16 +91,23 @@ function fullCard(board: string, card: CardWithDecisions, links: Record<string, 
 
 // ---------- tools ----------
 
-const server = new McpServer({ name: "boardchief", version: "0.2.0" }, { instructions: INSTRUCTIONS });
+// BoardChief is opt-in per project. In a folder without a board the server shows no tools and no
+// instructions, so the agent does not know it is there; /boardchief connects the folder
+// (src/agent/connect.ts), and the tools appear then, without a restart.
+let project = findProject(process.cwd());
+const server = new McpServer({ name: "boardchief", version: "0.3.0" }, project ? { instructions: INSTRUCTIONS } : {});
+const tools: RegisteredTool[] = [];
 
 function tool<Shape extends z.ZodRawShape>(name: string, description: string, shape: Shape, annotations: { readOnlyHint?: boolean; destructiveHint?: boolean }, run: (input: z.infer<z.ZodObject<Shape>>) => Promise<string>) {
-  server.registerTool(name, { description, inputSchema: shape, annotations }, (async (input: z.infer<z.ZodObject<Shape>>) => {
+  const registered = server.registerTool(name, { description, inputSchema: shape, annotations }, (async (input: z.infer<z.ZodObject<Shape>>) => {
     try {
       return { content: [{ type: "text" as const, text: await run(input) }] };
     } catch (failure) {
       return { isError: true, content: [{ type: "text" as const, text: failure instanceof Error ? failure.message : String(failure) }] };
     }
   }) as never);
+  if (!project) registered.disable();
+  tools.push(registered);
 }
 
 const read = { readOnlyHint: true };
@@ -325,15 +314,31 @@ tool(
 
 // Codex has no hooks, so the MCP server uploads the project's conversations while it runs: at start,
 // a little after each decision (once the call is in the transcript), and every few minutes.
-const project = findProject(process.cwd());
 let pending: NodeJS.Timeout | null = null;
 function syncSoon() {
   if (!project || pending) return;
-  pending = setTimeout(() => { pending = null; syncInBackground(project.dir); }, 15_000);
+  const dir = project.dir;
+  pending = setTimeout(() => { pending = null; syncInBackground(dir); }, 15_000);
 }
-if (project && process.env.BOARDCHIEF_NO_SYNC !== "1") {
-  syncInBackground(project.dir);
-  setInterval(() => syncInBackground(project.dir), 5 * 60_000).unref();
+function startSync(dir: string) {
+  if (process.env.BOARDCHIEF_NO_SYNC === "1") return;
+  syncInBackground(dir);
+  setInterval(() => syncInBackground(dir), 5 * 60_000).unref();
+}
+
+if (project) startSync(project.dir);
+else {
+  // Wait for /boardchief to connect this folder, then show the tools.
+  const manifests = projectDirs(process.cwd()).map((dir) => join(dir, ".boardchief", "project.json"));
+  const watch = setInterval(() => {
+    if (!manifests.some((file) => existsSync(file))) return;
+    project = findProject(process.cwd());
+    if (!project) return;
+    clearInterval(watch);
+    for (const registered of tools) registered.enable();
+    startSync(project.dir);
+  }, 2_000);
+  watch.unref();
 }
 
 await server.connect(new StdioServerTransport());

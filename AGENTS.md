@@ -11,6 +11,9 @@ no parameter properties, `.ts` imports). Checks: `npm test`, `npm run check`, `n
 Deploy: `deploy/vps/deploy.sh <ssh-host>`. The words the product uses: docs/CONTEXT.md.
 
 <!-- boardui:rules:start -->
+UI work: build with BoardUI (below), and run the `unslop` skill (Claude Code) over a screen
+before calling it finished.
+
 # BoardUI design rules
 
 This project uses BoardUI (React + Tailwind CSS v4, source-owned components under `components/`). These rules always apply when writing UI code. The boardui skill is on demand; these rules are not optional context.

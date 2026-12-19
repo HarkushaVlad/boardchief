@@ -29,8 +29,11 @@ spec.md and plan.md), decisions and the review conversation.
 
 ## Agents (Claude Code and Codex)
 
-A project names its board in `.boardchief/project.json` (a linked worktree finds its main
-checkout's):
+BoardChief is off in a folder until it is switched on there: until then the MCP server shows no
+tools and no instructions and the hooks stay silent, so agents do not know it exists. `/boardchief`
+in Claude Code or Codex switches the project on (`src/agent/connect.ts`): it finds or creates the
+board, names it in `.boardchief/project.json` at the project's top (a linked worktree finds its main
+checkout's), and the tools appear in the running session. Running it again shows the board.
 
 ```json
 { "board": "hermes-character" }
@@ -44,7 +47,7 @@ node src/agent/install.ts
 
 It registers the MCP server (`src/mcp/main.ts`) with Claude Code (user scope) and Codex
 (`~/.codex/config.toml`), adds Claude Code hooks (`src/agent/hook.ts`: SessionStart, Stop,
-SessionEnd) and links the `bc` skill (`skills/bc`, "show the board") for both. Run it again after
+SessionEnd) and links the `boardchief` skill (`skills/boardchief`) for both. Run it again after
 moving the checkout. Settings live in `~/.config/boardchief/agent.env`, so no secret lands in
 Claude's or Codex's config:
 

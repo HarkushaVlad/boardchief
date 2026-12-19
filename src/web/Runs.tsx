@@ -7,13 +7,12 @@ import {
   RiArrowRightSLine,
   RiCheckLine,
   RiLockLine,
-  RiSendPlane2Line,
 } from "@remixicon/react";
 import { Focusable } from "react-aria-components";
 import type { SessionAgent, SessionMessage } from "../core/conversation.ts";
 import type { PlanEntry, Run, RunItem, RunState } from "../core/run.ts";
-import { api, cardApi, send, useCardRuns, useRun, useSessionGrowth, type CardSession } from "./api.ts";
-import { ChatComposer } from "./ChatComposer.tsx";
+import { api, cardApi, send, useRun, useSessionGrowth, type CardRuns, type CardSession } from "./api.ts";
+import { ChatComposer, type Draft } from "./ChatComposer.tsx";
 import { Thread } from "./Thread.tsx";
 import { AgentThinking } from "@/components/application/agent-thinking/agent-thinking";
 import { AgentIcon, agentName } from "./Conversation.tsx";
@@ -21,12 +20,11 @@ import { Panel, reportProblem } from "./ui.tsx";
 import { Chip, type ChipColor } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
 import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from "@/components/base/drawer/drawer";
-import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
+import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
 import { RadioCard } from "@/components/base/radio/radio-card";
 import { RadioGroup } from "@/components/base/radio/radio";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Spinner } from "@/components/base/spinner/spinner";
-import { Textarea } from "@/components/base/textarea/textarea";
 import { Tooltip, TooltipTrigger } from "@/components/base/tooltip/tooltip";
 import { cx } from "@/utils/cx";
 
@@ -41,8 +39,7 @@ const STATE: Record<RunState, { label: string; color: ChipColor }> = {
 const at = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** The card's conversations with its agents, and the button that starts one. */
-export function Conversations({ boardId, cardId }: { boardId: string; cardId: string }) {
-  const data = useCardRuns(boardId, cardId);
+export function Conversations({ boardId, cardId, data }: { boardId: string; cardId: string; data: CardRuns | null }) {
   const [starting, setStarting] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [session, setSession] = useState<CardSession | null>(null);
@@ -129,18 +126,9 @@ export function AgentMark({ agent, working, size = "md" }: { agent: string; work
 
 function NewConversation({ boardId, cardId, onClose, onStarted }: { boardId: string; cardId: string; onClose: () => void; onStarted: (run: Run) => void }) {
   const [agent, setAgent] = useState<SessionAgent>("claude-code");
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function start() {
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    try {
-      const { run } = await send<{ run: Run }>(cardApi(boardId, cardId, "/runs"), "POST", { agent, text });
-      onStarted(run);
-    } catch (failure) {
-      reportProblem(failure, "The conversation did not start");
-      setBusy(false);
-    }
+  async function start(draft: Draft) {
+    const { run } = await send<{ run: Run }>(cardApi(boardId, cardId, "/runs"), "POST", { agent, ...draft });
+    onStarted(run);
   }
   return (
     <Modal isOpen onOpenChange={(open) => { if (!open) onClose(); }} size="md">
@@ -151,22 +139,8 @@ function NewConversation({ boardId, cardId, onClose, onStarted }: { boardId: str
             <RadioCard key={entry} value={entry} title={<span className="inline-flex items-center gap-2"><AgentIcon agent={entry} size={16} className="text-foreground-icon-secondary" />{agentName(entry)}</span>} />
           ))}
         </RadioGroup>
-        <Textarea
-          aria-label="What the agent should do"
-          rows={4}
-          autoResize
-          maxRows={12}
-          autoFocus
-          value={text}
-          placeholder="What should it do? It reads the card first."
-          onChange={setText}
-          onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void start(); } }}
-        />
+        <ChatComposer boardId={boardId} agent={agent} onSend={start} placeholder="What should it do? It reads the card first" status="/ for commands, @ for files" />
       </ModalBody>
-      <ModalFooter>
-        <Button variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" leadingIcon={RiSendPlane2Line} isDisabled={!text.trim() || busy} onClick={() => void start()}>Start</Button>
-      </ModalFooter>
     </Modal>
   );
 }
@@ -192,26 +166,16 @@ function useFollow(growth: unknown) {
 function RunDrawer({ runId, onClose }: { runId: string; onClose: () => void }) {
   const { run, items } = useRun(runId);
   const follow = useFollow(items);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
   const working = run?.state === "working" || run?.state === "starting";
   const plan = items.find((item) => item.kind === "plan")?.plan ?? null;
   const last = items.filter((item) => item.kind !== "plan").at(-1);
   // Between the owner's message and the agent's first word or step.
   const waitingForFirst = working && (!last || last.kind === "user" || last.kind === "notice");
 
-  async function sendMessage() {
+  async function sendMessage(draft: Draft) {
     if (!run) return;
-    setBusy(true);
-    try {
-      await send(`/runs/${run.id}/messages`, "POST", { text });
-      setText("");
-      follow.resume();
-    } catch (failure) {
-      reportProblem(failure, "The message was not sent");
-    } finally {
-      setBusy(false);
-    }
+    await send(`/runs/${run.id}/messages`, "POST", draft);
+    follow.resume();
   }
   const stop = () => { if (run) send(`/runs/${run.id}/cancel`, "POST").catch((failure: unknown) => reportProblem(failure, "Could not stop it")); };
 
@@ -227,9 +191,9 @@ function RunDrawer({ runId, onClose }: { runId: string; onClose: () => void }) {
           </DrawerHeader>
           <DrawerBody className="pt-4">
             <div className="flex flex-col gap-5" onWheel={follow.onWheel} onTouchMove={follow.onTouchMove}>
-              {run.continues && run.sessionId ? <History agent={run.agent} sessionId={run.sessionId} before={run.createdAt} /> : null}
+              {run.continues && run.sessionId ? <History boardId={run.boardId} agent={run.agent} sessionId={run.sessionId} before={run.createdAt} /> : null}
               {plan?.length ? <Plan entries={plan} /> : null}
-              <Thread items={items} live={working} renderPermission={(item) => <Permission item={item} run={run} />} />
+              <Thread boardId={run.boardId} items={items} live={working} renderPermission={(item) => <Permission item={item} run={run} />} />
               {waitingForFirst ? <AgentThinking variant="wave" tone="subtle" label="Working" /> : null}
               {run.state === "failed" && run.error ? <p role="status" className="rounded-xl bg-background-secondary-default px-3 py-2 text-body-2-regular text-text-error-primary">{run.error}</p> : null}
               <div ref={follow.bottom} onPointerEnter={follow.onBottom} />
@@ -237,11 +201,10 @@ function RunDrawer({ runId, onClose }: { runId: string; onClose: () => void }) {
           </DrawerBody>
           <DrawerFooter className="block pb-3">
             <ChatComposer
-              value={text}
-              onValueChange={setText}
-              onSubmit={() => void sendMessage()}
+              boardId={run.boardId}
+              agent={run.agent}
+              onSend={sendMessage}
               onStop={stop}
-              busy={busy}
               working={working || run.state === "waiting"}
               placeholder={working ? "It reads this when the turn ends" : "Write to the agent"}
               status={STATE[run.state].label}
@@ -304,22 +267,22 @@ function useArchive(agent: SessionAgent, sessionId: string, before?: string) {
   return { items: state?.items ?? null, earlier: state ? state.from > 0 : false, more };
 }
 
-function ArchiveThread({ items, earlier, more }: { items: RunItem[] | null; earlier: boolean; more: () => void }) {
+function ArchiveThread({ boardId, items, earlier, more }: { boardId: string; items: RunItem[] | null; earlier: boolean; more: () => void }) {
   if (!items) return <div className="flex justify-center py-6"><Spinner /></div>;
   return (
     <>
       {earlier ? <Button variant="secondary" size="small" className="self-center" onClick={more}>Show earlier</Button> : null}
-      <Thread items={items} live={false} />
+      <Thread boardId={boardId} items={items} live={false} />
     </>
   );
 }
 
 /** What was said in the terminal before the board took the session over. */
-function History({ agent, sessionId, before }: { agent: SessionAgent; sessionId: string; before: string }) {
+function History({ boardId, agent, sessionId, before }: { boardId: string; agent: SessionAgent; sessionId: string; before: string }) {
   const { items, earlier, more } = useArchive(agent, sessionId, before);
   return (
     <>
-      <ArchiveThread items={items} earlier={earlier} more={more} />
+      <ArchiveThread boardId={boardId} items={items} earlier={earlier} more={more} />
       <p className="flex items-center gap-3 text-caption-1-regular text-text-tertiary before:h-px before:flex-1 before:bg-separator-border after:h-px after:flex-1 after:bg-separator-border">Continued on the board</p>
     </>
   );
@@ -334,17 +297,9 @@ function SessionDrawer({ boardId, cardId, session, offline, onClose, onContinued
   const follow = useFollow(items);
   // A session written to in the last minutes may still be open in a terminal.
   const recent = session.updatedAt ? Date.now() - Date.parse(session.updatedAt) < 15 * 60_000 : false;
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function continueHere() {
-    setBusy(true);
-    try {
-      const { run } = await api<{ run: Run }>(cardApi(boardId, cardId, "/runs"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ agent: session.agent, sessionId: session.sessionId, text }) });
-      onContinued(run);
-    } catch (failure) {
-      reportProblem(failure, "The session did not continue");
-      setBusy(false);
-    }
+  async function continueHere(draft: Draft) {
+    const { run } = await send<{ run: Run }>(cardApi(boardId, cardId, "/runs"), "POST", { agent: session.agent, sessionId: session.sessionId, ...draft });
+    onContinued(run);
   }
   return (
     <Drawer isOpen onOpenChange={(open) => { if (!open) onClose(); }} size="lg" aria-label="Conversation">
@@ -354,16 +309,15 @@ function SessionDrawer({ boardId, cardId, session, offline, onClose, onContinued
       />
       <DrawerBody className="pt-4">
         <div className="flex flex-col gap-5" onWheel={follow.onWheel} onTouchMove={follow.onTouchMove}>
-          <ArchiveThread items={items} earlier={earlier} more={more} />
+          <ArchiveThread boardId={boardId} items={items} earlier={earlier} more={more} />
           <div ref={follow.bottom} onPointerEnter={follow.onBottom} />
         </div>
       </DrawerBody>
       <DrawerFooter className="block pb-3">
         <ChatComposer
-          value={text}
-          onValueChange={setText}
-          onSubmit={() => void continueHere()}
-          busy={busy}
+          boardId={boardId}
+          agent={session.agent}
+          onSend={continueHere}
           disabled={offline}
           placeholder="Continue here"
           status={offline ? "The computer is offline" : recent ? "Still open in a terminal? Close it there first" : "Continues this session on your computer"}
@@ -375,9 +329,9 @@ function SessionDrawer({ boardId, cardId, session, offline, onClose, onContinued
 
 /** The agent's own settings for the session, as it reported them: model and effort. */
 function RunSettings({ run }: { run: Run }) {
-  const shown = run.config.filter((option) => option.category === "model" || option.category === "thought_level");
-  const usage = run.usage ? `${Math.round((run.usage.used / run.usage.size) * 100)}% of context${run.usage.cost !== null ? ` · $${run.usage.cost.toFixed(2)}` : ""}` : null;
-  if (!shown.length && !usage) return null;
+  // What Claude Code's own field switches: the mode (plan, ask, accept edits, auto), the model, the effort.
+  const shown = run.config.filter((option) => option.category === "mode" || option.category === "model" || option.category === "thought_level");
+  if (!shown.length) return null;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       {shown.map((option) => (
@@ -392,7 +346,6 @@ function RunSettings({ run }: { run: Run }) {
           {option.options.map((choice) => <SelectItem key={choice.value} id={choice.value} textValue={choice.name}>{choice.name}</SelectItem>)}
         </Select>
       ))}
-      {usage ? <span className="ms-auto text-caption-1-regular text-text-tertiary tabular-nums">{usage}</span> : null}
     </div>
   );
 }

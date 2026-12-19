@@ -11,7 +11,8 @@
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
-import type { FromComputer, Run, RunItem, ToComputer } from "../core/run.ts";
+import type { SessionAgent } from "../core/conversation.ts";
+import type { AgentCommand, FromComputer, Run, RunItem, ToComputer } from "../core/run.ts";
 import type { Runs } from "../core/runs.ts";
 import { InvalidError, type Store } from "../core/store.ts";
 import { AccessDenied } from "./access.ts";
@@ -27,6 +28,10 @@ interface Computer {
   socket: WebSocket;
   name: string;
   boards: Map<string, string>;
+  /** The slash commands each agent offers, as it last said. */
+  commands: Map<SessionAgent, AgentCommand[]>;
+  /** Each board's project files, for @ in the message field. */
+  files: Map<string, string[]>;
 }
 
 export class Hub {
@@ -142,12 +147,20 @@ export class Hub {
       if (message.type === "hello") {
         // One computer serves the boards: a new connection takes over from an old one.
         if (this.computer && this.computer.socket !== socket) this.computer.socket.close(4000, "Another computer connected");
-        me = { socket, name: message.computer, boards: new Map(message.boards.map((entry) => [entry.board, entry.dir])) };
+        me = { socket, name: message.computer, boards: new Map(message.boards.map((entry) => [entry.board, entry.dir])), commands: new Map(), files: new Map() };
         this.computer = me;
         this.changed();
         return;
       }
       if (!me) return;
+      if (message.type === "commands") {
+        me.commands.set(message.agent, message.commands);
+        return;
+      }
+      if (message.type === "files") {
+        me.files.set(message.board, message.paths);
+        return;
+      }
       try {
         this.fromComputer(message);
       } catch (error) {
@@ -162,7 +175,23 @@ export class Hub {
     });
   }
 
-  private fromComputer(message: Exclude<FromComputer, { type: "hello" }>) {
+  /** The slash commands an agent offers on the computer, once it has said. */
+  commands(agent: SessionAgent): AgentCommand[] {
+    return this.computer?.commands.get(agent) ?? [];
+  }
+
+  /** Project files whose path holds every word of the query, the closest first. */
+  files(boardId: string, query: string, limit = 30): string[] {
+    const paths = this.computer?.files.get(boardId) ?? [];
+    const words = query.toLowerCase().split(/[\s/]+/u).filter(Boolean);
+    const found = paths.filter((path) => { const lower = path.toLowerCase(); return words.every((word) => lower.includes(word)); });
+    // A name that starts with the query beats a folder that holds it; then the shorter path.
+    const last = words.at(-1) ?? "";
+    const score = (path: string) => { const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase(); return (name.startsWith(last) ? 0 : name.includes(last) ? 1 : 2) * 1000 + path.length; };
+    return found.sort((a, b) => score(a) - score(b)).slice(0, limit);
+  }
+
+  private fromComputer(message: Exclude<FromComputer, { type: "hello" | "commands" | "files" }>) {
     switch (message.type) {
       case "session":
         this.runs.opened(message.run, message.sessionId, message.cwd, message.config);

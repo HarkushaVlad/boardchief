@@ -13,17 +13,19 @@
 //   node connector/main.ts                 (connector/install.ts runs it as a systemd user service)
 // The folder of each board's project comes from ~/.config/boardchief/projects.json, which
 // src/agent/connect.ts fills.
-import { spawn, type ChildProcess } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import { hostname } from "node:os";
-import { join } from "node:path";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, hostname, tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import { WebSocket } from "ws";
-import { accessHeaders, BASE, readProjects } from "../src/agent/connection.ts";
+import { accessHeaders, BASE, enc, readProjects } from "../src/agent/connection.ts";
 import type { SessionAgent } from "../src/core/conversation.ts";
-import { configOptions, type FromComputer, type ToComputer } from "../src/core/run.ts";
+import { configOptions, type AgentCommand, type FromComputer, type ToComputer } from "../src/core/run.ts";
 
 const BIN: Record<SessionAgent, string> = {
   "claude-code": join(import.meta.dirname, "node_modules/.bin/claude-agent-acp"),
@@ -39,15 +41,89 @@ const log = (...parts: unknown[]) => console.log(new Date().toISOString(), ...pa
 interface Agent {
   process: ChildProcess;
   connection: acp.ClientConnection;
-  ready: Promise<void>;
+  /** Resolves to whether the agent takes pictures in a prompt. */
+  ready: Promise<{ images: boolean }>;
 }
 
 interface Session {
   run: string;
   agent: SessionAgent;
   sessionId: string;
-  queue: string[];
+  queue: acp.ContentBlock[][];
   busy: boolean;
+}
+
+// ---------- what the message field offers ----------
+
+/** The slash commands each agent last offered, kept so a new conversation offers them too. */
+const COMMANDS = join(homedir(), ".config", "boardchief", "commands.json");
+const commands: Partial<Record<SessionAgent, AgentCommand[]>> = (() => {
+  try {
+    return JSON.parse(readFileSync(COMMANDS, "utf8")) as Partial<Record<SessionAgent, AgentCommand[]>>;
+  } catch {
+    return {};
+  }
+})();
+
+function offerCommands(agent: SessionAgent, list: AgentCommand[]) {
+  commands[agent] = list;
+  mkdirSync(join(homedir(), ".config", "boardchief"), { recursive: true });
+  writeFileSync(COMMANDS, `${JSON.stringify(commands, null, 2)}\n`);
+  toBoard({ type: "commands", agent, commands: list });
+}
+
+/** Each board's project files (git's view: tracked, and new ones it does not ignore), sent when they change. */
+const sentFiles = new Map<string, string>();
+async function offerFiles() {
+  for (const [boardId, dir] of Object.entries(readProjects())) {
+    let paths: string[];
+    try {
+      const { stdout } = await promisify(execFile)("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: dir, maxBuffer: 64 * 1024 * 1024 });
+      paths = [...new Set(stdout.split("\0").filter(Boolean))].slice(0, 50_000);
+    } catch (error) {
+      log(`No file list for ${boardId} (${dir}): ${problem(error)}`);
+      continue;
+    }
+    const digest = createHash("sha1").update(paths.join("\n")).digest("hex");
+    if (sentFiles.get(boardId) === digest) continue;
+    sentFiles.set(boardId, digest);
+    toBoard({ type: "files", board: boardId, paths });
+  }
+}
+
+/**
+ * The owner's message as the agent's prompt: the words, a link to each project file named with @,
+ * the pictures (as pictures where the agent takes them), and the files saved where it can read them.
+ */
+async function promptOf(message: Extract<ToComputer, { type: "prompt" }>, images: boolean): Promise<acp.ContentBlock[]> {
+  const blocks: acp.ContentBlock[] = [];
+  const saved: string[] = [];
+  const folder = join(tmpdir(), "boardchief", message.run);
+  const save = (name: string, bytes: Uint8Array) => {
+    mkdirSync(folder, { recursive: true });
+    const path = join(folder, `${Date.now().toString(36)}-${basename(name)}`);
+    writeFileSync(path, bytes);
+    saved.push(path);
+    return path;
+  };
+  for (const path of message.mentions) blocks.push({ type: "resource_link", uri: pathToFileURL(join(message.cwd, path)).href, name: path });
+  for (const media of message.pictures) {
+    const response = await fetch(`${BASE}/api/boards/${enc(message.board)}/media/${enc(media.id)}`, { headers: accessHeaders() });
+    if (!response.ok) throw new Error(`The picture ${media.name} did not come from the board (${response.status}).`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (images) blocks.push({ type: "image", mimeType: media.type, data: Buffer.from(bytes).toString("base64") });
+    else {
+      const path = save(media.name, bytes);
+      blocks.push({ type: "resource_link", uri: pathToFileURL(path).href, name: media.name, mimeType: media.type });
+    }
+  }
+  for (const file of message.files) {
+    const path = save(file.name, Buffer.from(file.data, "base64"));
+    blocks.push({ type: "resource_link", uri: pathToFileURL(path).href, name: file.name, mimeType: file.type });
+  }
+  // The paths in words too: every agent reads text, not every one reads a link.
+  const text = saved.length ? `${message.text}\n\n(Attached, saved on this computer: ${saved.join(", ")})` : message.text;
+  return [{ type: "text", text }, ...blocks];
 }
 
 const agents = new Map<SessionAgent, Agent>();
@@ -62,9 +138,14 @@ function agentFor(kind: SessionAgent): Agent {
   child.stderr!.on("data", (chunk: Buffer) => { for (const line of String(chunk).split("\n")) if (line.trim()) log(`[${kind}]`, line); });
   const app = acp.client({ name: "boardchief" })
     .onNotification("session/update", (ctx) => {
+      const update = ctx.params.update;
+      // The slash commands go to the message field, not into the conversation.
+      if (update.sessionUpdate === "available_commands_update") {
+        offerCommands(kind, update.availableCommands.map((command) => ({ name: command.name, description: command.description, hint: command.input && "hint" in command.input ? command.input.hint : null })));
+        return;
+      }
       const session = bySessionId.get(ctx.params.sessionId);
-      // The list of slash commands is long and says nothing about the work.
-      if (!session || ctx.params.update.sessionUpdate === "available_commands_update") return;
+      if (!session) return;
       toBoard({ type: "update", run: session.run, update: ctx.params.update as never });
     })
     .onRequest("session/request_permission", (ctx) => {
@@ -80,7 +161,8 @@ function agentFor(kind: SessionAgent): Agent {
       });
     });
   const connection = app.connect(acp.ndJsonStream(Writable.toWeb(child.stdin!) as WritableStream<Uint8Array>, Readable.toWeb(child.stdout!) as ReadableStream<Uint8Array>));
-  const ready = connection.agent.request("initialize", { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "boardchief", version: "0.1.0" } }).then(() => undefined);
+  const ready = connection.agent.request("initialize", { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "boardchief", version: "0.1.0" } })
+    .then((response) => ({ images: response.agentCapabilities?.promptCapabilities?.image === true }));
   const agent: Agent = { process: child, connection, ready };
   agents.set(kind, agent);
   child.on("exit", (code, signal) => {
@@ -121,9 +203,9 @@ async function work(session: Session) {
   session.busy = true;
   try {
     while (session.queue.length) {
-      const text = session.queue.shift()!;
+      const prompt = session.queue.shift()!;
       const agent = agentFor(session.agent);
-      const response = await agent.connection.agent.request("session/prompt", { sessionId: session.sessionId, prompt: [{ type: "text", text }] });
+      const response = await agent.connection.agent.request("session/prompt", { sessionId: session.sessionId, prompt });
       toBoard({ type: "turn", run: session.run, stopReason: response.stopReason });
     }
   } catch (error) {
@@ -143,7 +225,8 @@ async function handle(message: ToComputer) {
       }
       try {
         const session = await sessionFor(message);
-        session.queue.push(message.text);
+        const { images } = await agentFor(message.agent).ready;
+        session.queue.push(await promptOf(message, images));
         void work(session);
       } catch (error) {
         toBoard({ type: "failed", run: message.run, error: problem(error) });
@@ -196,6 +279,9 @@ function connect(retry = 0) {
     const boards = Object.entries(readProjects()).map(([id, dir]) => ({ board: id, dir }));
     log(`Connected to ${BASE}: ${boards.map((entry) => entry.board).join(", ") || "no projects"}`);
     toBoard({ type: "hello", computer: hostname(), boards, agents: Object.keys(BIN) as SessionAgent[] });
+    for (const [agent, list] of Object.entries(commands)) toBoard({ type: "commands", agent: agent as SessionAgent, commands: list });
+    sentFiles.clear();
+    void offerFiles();
   });
   socket.on("message", (data) => {
     let message: ToComputer;
@@ -220,6 +306,7 @@ function connect(retry = 0) {
 
 log(`BoardChief connector for ${BASE}`);
 connect();
+setInterval(() => { if (board?.readyState === WebSocket.OPEN) void offerFiles(); }, 60_000).unref();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     for (const agent of agents.values()) agent.process.kill();

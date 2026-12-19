@@ -80,7 +80,11 @@ export function ask(previous: Review | null, input: AskInput, at: string): Revie
   return {
     waitingOn: "owner",
     questions: newRound ? questions : before.questions,
-    checks: newRound ? checks.map((check, index) => ({ id: `c${index + 1}`, text: check.text, done: false, problem: null, ...(check.media?.length ? { media: check.media } : {}) })) : before.checks,
+    // Handed over again with the same steps: a step that had a problem is the owner's to check again
+    // (what was wrong stays in the thread).
+    checks: newRound
+      ? checks.map((check, index) => ({ id: `c${index + 1}`, text: check.text, done: false, problem: null, ...(check.media?.length ? { media: check.media } : {}) }))
+      : before.checks.map((check) => (check.problem ? { ...check, problem: null } : check)),
     thread: appended(before.thread, { at, by: "agent", kind: "note", text: note ?? askedLine(questions.length, checks.length), ...(input.media?.length ? { media: input.media } : {}) }),
   };
 }
@@ -132,6 +136,11 @@ export function respond(previous: Review | null, input: RespondInput, at: string
     if (value === undefined) return entry;
     return value === true ? { ...entry, done: true, problem: null } : { ...entry, done: false, problem: value };
   });
+  // Done means every step works: a step with a problem goes back to the agent first, or is taken back.
+  const failing = checks.filter((entry) => entry.problem);
+  if (input.verdict === "done" && failing.length) {
+    throw new InvalidError(`${failing.length === 1 ? "A step has" : `${failing.length} steps have`} a problem (${failing.map((entry) => `“${entry.text}”`).join(", ")}): send the card back to the agent, or take the problem back, before marking it done.`);
+  }
   if (input.verdict === "save") {
     // Kept, not sent: marked saved so the owner still sees them as their own to change.
     const mark = <T extends { id: string; saved?: boolean }>(entry: T, given: boolean, taken: boolean): T => {

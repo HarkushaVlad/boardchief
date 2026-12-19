@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { STATUS_LABELS, STATUSES, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
-import { boardPath, cardApi, cardPath as cardPathOf, send, useBoard, useCard } from "./api.ts";
+import { boardPath, cardApi, cardPath as cardPathOf, send, useBoard, useCard, useCardRuns } from "./api.ts";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { Divider } from "@/components/base/divider/divider";
@@ -28,6 +28,8 @@ function formatDay(iso: string) {
 
 export function CardPage({ boardId, cardId }: { boardId: string; cardId: string }) {
   const { card, conversations, error, reload } = useCard(boardId, cardId);
+  // The card's conversations: listed on the card, and where a card sent back from review is fixed.
+  const runs = useCardRuns(boardId, cardId);
   const navigate = useNavigate();
   async function act(work: () => Promise<unknown>) {
     try {
@@ -72,8 +74,8 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
       <EditableTitle value={card.title} onSave={(title) => patch({ title })} />
       <TagsRow boardId={boardId} card={card} onSave={patch} />
 
-      <ReviewPanel card={card} deckPath={cardSwipeviewPath(boardId, cardId)} boardId={boardId} onRespond={(verdict, draft) => act(() => send(cardApi(boardId, cardId, "/review/respond"), "POST", responseBody(verdict, draft)))} />
-      <Conversations boardId={boardId} cardId={cardId} />
+      <ReviewPanel card={card} deckPath={cardSwipeviewPath(boardId, cardId)} boardId={boardId} conversations={runs} onRespond={(verdict, draft, to) => act(() => send(cardApi(boardId, cardId, "/review/respond"), "POST", responseBody(verdict, draft, null, to)))} />
+      <Conversations boardId={boardId} cardId={cardId} data={runs} />
       <Brief card={card} onSave={patch} />
       <Decisions boardId={boardId} card={card} conversations={conversations} onSave={(body) => act(() => send(cardApi(boardId, cardId, "/decisions"), "POST", body))} onWithdraw={(id) => act(() => send(cardApi(boardId, cardId, `/decisions/${id}`), "DELETE"))} />
       <Details value={card.details} onSave={(details) => patch({ details })} />

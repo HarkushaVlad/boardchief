@@ -475,7 +475,9 @@ function sidesOf(step: ReviewStep, progress: Progress): Sides {
   const sides = labelsOf(step, progress);
   const text = progress.text.trim();
   const rightReady = step.kind === "question" && step.question.kind === "text" ? Boolean(text)
-    : step.kind === "question" && step.question.kind === "choice" ? Boolean(text || progress.draft.answers[step.question.id]) : Boolean(sides.right);
+    : step.kind === "question" && step.question.kind === "choice" ? Boolean(text || progress.draft.answers[step.question.id])
+    // Done waits while a step has a problem: the card goes back to the agent first.
+    : step.kind === "verdict" ? !hasProblem(progress) : Boolean(sides.right);
   // A problem is sent with what is wrong, never empty.
   const leftReady = step.kind === "check" ? Boolean(text) : Boolean(sides.left);
   return { ...sides, leftReady, rightReady };
@@ -489,8 +491,12 @@ function labelsOf(step: ReviewStep, progress: Progress): { left: string | null; 
     return { left: "Skip", right: "Next" };
   }
   if (step.kind === "check") return { left: text ? "Send problem" : "Problem", right: "Works" };
-  const failed = Object.values(progress.draft.checks).some((value) => value !== true);
-  return { left: draftSaysSomething({ ...progress.draft, comment: text || progress.draft.comment }) ? "Send back" : null, right: failed ? "Done anyway" : "Done" };
+  return { left: draftSaysSomething({ ...progress.draft, comment: text || progress.draft.comment }) ? "Send back" : null, right: "Done" };
+}
+
+/** A step marked as a problem, saved before or now (restored() puts saved results in the draft). */
+function hasProblem(progress: Progress): boolean {
+  return Object.values(progress.draft.checks).some((value) => typeof value === "string");
 }
 
 /** What a step still needs before this side can answer it. */
@@ -498,6 +504,7 @@ function needsOf(step: ReviewStep, side: Side): string | null {
   if (step.kind === "question" && side === "right") return step.question.kind === "text" ? "Type an answer first, or skip it" : "Pick an option or write your own, or skip it";
   if (step.kind === "check" && side === "left") return "To report a problem, write what is wrong";
   if (step.kind === "verdict" && side === "left") return "To send it back, write what to change";
+  if (step.kind === "verdict" && side === "right") return "A step has a problem: send it back to the agent to fix it";
   return null;
 }
 

@@ -103,7 +103,7 @@ test("the board carries a conversation between the page and the computer", async
   // The next message resumes the agent's own session.
   await post(`/runs/${run.id}/messages`, { text: "And now?" });
   await until(() => received.length === 2);
-  assert.deepEqual(received[1], { type: "prompt", run: run.id, agent: "claude-code", sessionId: "s-1", cwd: "/work/demo", text: "And now?", board: "demo", card: "fix-the-thing" });
+  assert.deepEqual(received[1], { type: "prompt", run: run.id, agent: "claude-code", sessionId: "s-1", cwd: "/work/demo", text: "And now?", mentions: [], pictures: [], files: [], board: "demo", card: "fix-the-thing" });
 
   // The computer goes away mid-turn: the run stops, and the board says it is offline.
   computer.close();

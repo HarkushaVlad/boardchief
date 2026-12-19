@@ -3,7 +3,7 @@
 // line in the board's history, so a streaming answer never makes open boards read themselves again.
 import { randomBytes } from "node:crypto";
 import { transaction } from "./db.ts";
-import { foldUpdate, permissionItem, type Fold, type Run, type RunConfigOption, type RunItem, type RunState } from "./run.ts";
+import { foldUpdate, permissionItem, type Attachment, type Fold, type Run, type RunConfigOption, type RunItem, type RunState } from "./run.ts";
 import type { SessionAgent } from "./conversation.ts";
 import { InvalidError, NotFoundError, type Store } from "./store.ts";
 
@@ -72,26 +72,26 @@ export class Runs {
 
   /** The owner starts a conversation on a card with its first message. */
   /** `from`: a session begun in a terminal that this run takes over. */
-  start(boardId: string, cardId: string, agent: SessionAgent, text: string, from?: { sessionId: string; title: string | null }): Run {
+  start(boardId: string, cardId: string, agent: SessionAgent, text: string, attachments: Attachment[] = [], from?: { sessionId: string; title: string | null }): Run {
     const card = this.store.card(boardId, cardId);
-    const message = clean(text);
+    const message = clean(text, attachments);
     const id = `r-${randomBytes(4).toString("hex")}`;
     const at = now();
     return transaction(this.db, () => {
       this.db.prepare("INSERT INTO runs (id, board_id, card_id, agent, session_id, title, continues, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?)")
         .run(id, boardId, cardId, agent, from?.sessionId ?? null, from?.title ?? null, from ? 1 : 0, at, at);
-      this.put(id, [{ key: `user:${at}`, kind: "user", at, text: message }]);
+      this.put(id, [{ key: `user:${at}`, kind: "user", at, text: message, ...(attachments.length ? { attachments } : {}) }]);
       this.store.event(boardId, cardId, "owner", "run.start", `Started ${agent === "codex" ? "Codex" : "Claude Code"} on ${card.title}`);
       return this.run(id);
     });
   }
 
   /** The owner's next message; the agent takes it when its turn ends. */
-  say(runId: string, text: string): RunItem {
-    const message = clean(text);
+  say(runId: string, text: string, attachments: Attachment[] = []): RunItem {
+    const message = clean(text, attachments);
     const at = now();
     return transaction(this.db, () => {
-      this.put(runId, [{ key: `user:${at}`, kind: "user", at, text: message }]);
+      this.put(runId, [{ key: `user:${at}`, kind: "user", at, text: message, ...(attachments.length ? { attachments } : {}) }]);
       // At work already, the agent takes it after the turn; otherwise it starts the next turn.
       if (!["working", "waiting"].includes(this.run(runId).state)) this.setState(runId, "starting", null);
       return this.items(runId).at(-1)!;
@@ -203,8 +203,9 @@ export class Runs {
   }
 }
 
-function clean(text: string): string {
-  if (typeof text !== "string" || !text.trim()) throw new InvalidError("Write what the agent should do.");
+/** A message is words, or at least something attached. */
+function clean(text: string, attachments: Attachment[]): string {
+  if (typeof text !== "string" || (!text.trim() && !attachments.length)) throw new InvalidError("Write what the agent should do.");
   if (text.length > MAX_MESSAGE) throw new InvalidError(`Keep a message under ${MAX_MESSAGE} characters.`);
   return text.trim();
 }

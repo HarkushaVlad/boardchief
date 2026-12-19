@@ -1,17 +1,21 @@
 import { useState } from "react";
-import { Button } from "@/components/base/buttons/button";
+import { Button, buttonStyles } from "@/components/base/buttons/button";
+import { Dropdown, DropdownDivider, DropdownGroup, DropdownItem, DropdownPopover, DropdownTrigger } from "@/components/base/dropdown/dropdown";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { ButtonGroup, ButtonGroupItem } from "@/components/base/buttons/button-group";
 import { Radio, RadioGroup } from "@/components/base/radio/radio";
 import { Chip } from "@/components/base/badges/chip";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { cx } from "@/utils/cx";
-import { RiCheckLine, RiCloseLine, RiRobot2Line, RiStackLine, RiUserLine } from "@remixicon/react";
+import { RiArrowDownSLine, RiChat3Line, RiChatNewLine, RiCheckLine, RiCloseLine, RiReplyLine, RiRobot2Line, RiStackLine, RiUserLine, type RemixiconComponentType } from "@remixicon/react";
+import { agentName } from "./Conversation.tsx";
+import type { CardRuns } from "./api.ts";
+import type { SessionAgent } from "../core/conversation.ts";
 import { Markdown } from "./Markdown.tsx";
 import { AttachButton, MediaRow, useAttach } from "./Media.tsx";
 import { Panel, RouteButton, SectionLabel } from "./ui.tsx";
 import type { Card, ReviewTurn } from "../core/model.ts";
-import { SWIPEVIEW, draftSaysSomething, emptyDraft, waitsOnOwner, type ReviewDraft } from "./review.ts";
+import { SWIPEVIEW, draftSaysSomething, emptyDraft, failingChecks, waitsOnOwner, type FixIn, type ReviewDraft } from "./review.ts";
 
 const TURN_LABELS: Record<ReviewTurn["kind"], string | null> = { note: null, answered: "Answered", approved: "Marked done", "changes-requested": "Sent back", moved: "Moved" };
 
@@ -28,11 +32,13 @@ function recentTurns(thread: ReviewTurn[]): ReviewTurn[] {
   return ownerIndex === thread.length - 1 ? [last] : [thread[ownerIndex]!, last];
 }
 
-export function ReviewPanel({ boardId, card, deckPath, onRespond }: {
+export function ReviewPanel({ boardId, card, deckPath, conversations, onRespond }: {
   boardId: string;
   card: Card;
   deckPath: string;
-  onRespond: (verdict: "done" | "send-back" | "answer" | "save", draft: ReviewDraft) => Promise<void>;
+  /** The card's conversations: where a card sent back can be fixed. */
+  conversations: CardRuns | null;
+  onRespond: (verdict: "done" | "send-back" | "answer" | "save", draft: ReviewDraft, to?: FixIn) => Promise<void>;
 }) {
   const review = card.review;
   const [draft, setDraft] = useState<ReviewDraft>(emptyDraft);
@@ -47,10 +53,11 @@ export function ReviewPanel({ boardId, card, deckPath, onRespond }: {
   const say = draftSaysSomething(draft);
   const attach = useAttach(boardId, (media) => setDraft((value) => ({ ...value, media: [...value.media, ...media] })));
 
-  async function send(verdict: "done" | "send-back" | "answer" | "save") {
+  const failing = failingChecks(card, draft);
+  async function send(verdict: "done" | "send-back" | "answer" | "save", to?: FixIn) {
     setBusy(true);
     try {
-      await onRespond(verdict, draft);
+      await onRespond(verdict, draft, to);
       setDraft(emptyDraft());
     } finally {
       setBusy(false);
@@ -148,14 +155,74 @@ export function ReviewPanel({ boardId, card, deckPath, onRespond }: {
             <MediaRow boardId={boardId} media={draft.media} compact onRemove={(item) => setDraft((value) => ({ ...value, media: value.media.filter((entry) => entry.id !== item.id) }))} />
             <AttachButton className="justify-self-start" busy={attach.busy} onFiles={(files) => void attach.attach(files)} />
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            <Button size="small" leadingIcon={RiCheckLine} disabled={busy} onClick={() => void send("done")}>Mark done</Button>
-            <Button variant="secondary" size="small" disabled={busy || !say} title={say ? undefined : "Write a comment, answer a question or mark a step as a problem first"} onClick={() => void send("send-back")}>Send back to the agent</Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Done means every step works: with a problem the card goes back to the agent first. */}
+            <Button size="small" leadingIcon={RiCheckLine} disabled={busy || failing.length > 0} onClick={() => void send("done")}>Mark done</Button>
+            <SendBack disabled={busy || !say} conversations={conversations} onSend={(to) => void send("send-back", to)} />
             <LinkButton variant="secondary" size="small" className="px-2" disabled={busy || (!Object.keys(draft.answers).length && !Object.keys(draft.checks).length)} onClick={() => void send("save")}>Save answers</LinkButton>
           </div>
+          {failing.length ? (
+            <p className="text-caption-1-regular text-text-error-primary">
+              {failing.length === 1 ? "A step has a problem" : `${failing.length} steps have a problem`}: send the card back to the agent to fix it. Mark done waits until every step works.
+            </p>
+          ) : !say ? (
+            <p className="text-caption-1-regular text-text-tertiary">To send it back, write what to change, answer a question or mark a step as a problem.</p>
+          ) : null}
         </div>
       ) : null}
     </Panel>
+  );
+}
+
+/** The conversation that last worked on the card: a conversation here, or a session in a terminal. */
+function lastConversation(data: CardRuns): { to: FixIn; title: string; agent: SessionAgent } | null {
+  const run = data.runs.reduce<CardRuns["runs"][number] | null>((last, entry) => (!last || entry.updatedAt > last.updatedAt ? entry : last), null);
+  const session = data.sessions.reduce<CardRuns["sessions"][number] | null>((last, entry) => (!last || (entry.updatedAt ?? "") > (last.updatedAt ?? "") ? entry : last), null);
+  if (session && (!run || (session.updatedAt ?? "") > run.updatedAt)) {
+    return { to: { agent: session.agent, sessionId: session.sessionId }, title: session.title ?? `${agentName(session.agent)} session`, agent: session.agent };
+  }
+  return run ? { to: { run: run.id }, title: run.title ?? `${agentName(run.agent)} conversation`, agent: run.agent } : null;
+}
+
+/**
+ * Sends the card back, and says where the agent fixes it: in the conversation that worked on it,
+ * in a new one, or nowhere yet (an agent reads it with the card later).
+ */
+function SendBack({ disabled, conversations, onSend }: { disabled: boolean; conversations: CardRuns | null; onSend: (to?: FixIn) => void }) {
+  const [open, setOpen] = useState(false);
+  const online = Boolean(conversations?.computer);
+  const last = conversations ? lastConversation(conversations) : null;
+  const pick = (to?: FixIn) => { setOpen(false); onSend(to); };
+  const row = (Icon: RemixiconComponentType, label: string, note: string, to?: FixIn) => (
+    <DropdownItem onSelect={() => pick(to)} className="items-start">
+      <Icon className="mt-0.5 size-[18px] shrink-0 text-foreground-icon-secondary" aria-hidden />
+      <span className="grid min-w-0 gap-0.5 text-start">
+        <span className="text-body-medium text-text-primary">{label}</span>
+        <span className="truncate text-caption-1-regular text-text-secondary">{note}</span>
+      </span>
+    </DropdownItem>
+  );
+  return (
+    <Dropdown isOpen={open} onOpenChange={setOpen}>
+      <DropdownTrigger isDisabled={disabled} className={cx(buttonStyles.base, buttonStyles.size.small, buttonStyles.variant.secondary)}>
+        <RiReplyLine className={buttonStyles.icon.small} aria-hidden />
+        <span className={buttonStyles.label.small}>Send back to the agent</span>
+        <RiArrowDownSLine className={buttonStyles.icon.small} aria-hidden />
+      </DropdownTrigger>
+      <DropdownPopover aria-label="Where the agent fixes it" placement="bottom start" className="w-80">
+        {online ? (
+          <DropdownGroup label="Fix it now">
+            {last ? row(RiChat3Line, "In its conversation", last.title, last.to) : null}
+            {row(RiChatNewLine, "In a new Claude Code conversation", "Starts from the card and what you found", { agent: "claude-code" })}
+            {row(RiChatNewLine, "In a new Codex conversation", "Starts from the card and what you found", { agent: "codex" })}
+          </DropdownGroup>
+        ) : (
+          <p className="px-2 py-1 text-caption-1-regular text-text-secondary">Your computer is offline: start the BoardChief connector to have an agent fix it now.</p>
+        )}
+        <DropdownDivider />
+        {row(RiReplyLine, "Only send it back", "An agent picks it up with the card")}
+      </DropdownPopover>
+    </Dropdown>
   );
 }
 

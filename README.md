@@ -90,7 +90,14 @@ The owner starts Claude Code or Codex on a card from its page ("New conversation
 live, answers what it asks and writes to it, from the computer or the phone. The agents run on the
 owner's computer, in the board's project folder, with the owner's own settings: the same
 permissions, model and MCP servers as in the terminal. What the agent would ask in the terminal
-comes to the board as a request.
+comes to the board as a request. The message field has what the terminal has: `/` lists the
+agent's commands (as it reported them, kept in `~/.config/boardchief/commands.json`), `@` finds a
+file of the project (the connector sends `git ls-files` of each project), and pictures and files
+attach. A picture goes to the agent as an image; a file, or a picture for an agent that takes none,
+is saved on the computer (`$TMPDIR/boardchief/<run>/`) and handed over by its path.
+
+A card sent back from review can go straight into a conversation: its own (a terminal session is
+continued from the board) or a new one, with what the owner found and the pictures.
 
 The connector does it (`connector/`, its own package so the server's image does not carry the
 agents): one outgoing WebSocket to the board (`/api/computer`, with the Access token from

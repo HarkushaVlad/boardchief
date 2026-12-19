@@ -29,13 +29,18 @@ runs on the owner's **computer** (the connector), in the board's project, with t
 settings. The owner watches it live, answers its **requests** (what the agent would ask in the
 terminal) and writes to it; Stop ends the turn. A conversation is "working", "needs you" (a request
 waits), "your turn" (the turn ended) or "stopped" (it failed, or the computer went away mid-turn).
-While the computer is offline, no conversation starts.
+While the computer is offline, no conversation starts. The message field works like the agent's
+own: `/` lists its commands, `@` a file of the project, and pictures and files attach (button,
+paste or drop).
 
 **Reference**: how a card or a decision is named for an agent: “<title>” · boardchief:<board>/<card>,
 and boardchief:<board>/<card>#<decision>.
 
 **Review**: the conversation between the agent and the owner on a card in Review: questions,
-steps to check, and turns. The owner marks the card done or sends it back with answers.
+steps to check, and turns. The owner marks the card done or sends it back with answers. Done waits
+while a step has a problem. **Send back** says where the agent fixes it: in its conversation (the
+one that last worked on the card, a terminal session included), in a new conversation, or nowhere
+yet (an agent picks it up with the card).
 
 **Owner** / **Agent**: who did something. Every change is recorded with one of them.
 

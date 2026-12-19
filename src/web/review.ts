@@ -8,6 +8,7 @@ export const SWIPEVIEW = "Swipeview";
 export const swipeviewPath = (boardId: string) => `/b/${encodeURIComponent(boardId)}/swipeview`;
 /** One card's review. */
 export const cardSwipeviewPath = (boardId: string, cardId: string) => `/b/${encodeURIComponent(boardId)}/c/${encodeURIComponent(cardId)}/swipeview`;
+import type { SessionAgent } from "../core/conversation.ts";
 import type { Card, Media, ReviewCheck, ReviewQuestion } from "../core/model.ts";
 
 export type ReviewStep =
@@ -28,7 +29,13 @@ export interface ReviewDraft {
 export const emptyDraft = (): ReviewDraft => ({ answers: {}, checks: {}, comment: "", media: [] });
 
 /** What the server takes for a response. */
-export function responseBody(verdict: string, draft: ReviewDraft, moveTo?: string | null) {
+/**
+ * Where a card sent back is fixed: in a conversation of the card (`run`), in a terminal session it
+ * continues (`agent` + `sessionId`), or in a new conversation (`agent` alone).
+ */
+export type FixIn = { run: string } | { agent: SessionAgent; sessionId?: string };
+
+export function responseBody(verdict: string, draft: ReviewDraft, moveTo?: string | null, to?: FixIn) {
   return {
     verdict,
     answers: draft.answers,
@@ -36,7 +43,16 @@ export function responseBody(verdict: string, draft: ReviewDraft, moveTo?: strin
     comment: draft.comment.trim() || null,
     ...(draft.media.length ? { media: draft.media.map((item) => item.id) } : {}),
     ...(moveTo ? { moveTo } : {}),
+    ...(to ? { to } : {}),
   };
+}
+
+/** The steps that have a problem, as the draft leaves them: while any does, the card is not done. */
+export function failingChecks(card: Card, draft: ReviewDraft): string[] {
+  return (card.review?.checks ?? []).filter((check) => {
+    const value = draft.checks[check.id];
+    return value === undefined ? Boolean(check.problem) : typeof value === "string";
+  }).map((check) => check.text);
 }
 
 export function waitsOnOwner(card: Card): boolean {

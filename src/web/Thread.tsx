@@ -30,7 +30,8 @@ import {
   type RemixiconComponentType,
 } from "@remixicon/react";
 import { Button as AriaButton, Disclosure, DisclosurePanel, Heading } from "react-aria-components";
-import type { RunItem, ToolItem } from "../core/run.ts";
+import type { Attachment, RunItem, ToolItem } from "../core/run.ts";
+import { mediaUrl } from "./review.ts";
 import { Markdown } from "./Markdown.tsx";
 import { AgentThinking } from "@/components/application/agent-thinking/agent-thinking";
 import { cx } from "@/utils/cx";
@@ -98,7 +99,8 @@ export function describeCall(name: string, input: string | null, result: string 
   const args = parse(input) ?? {};
   const short = name.replace(/^mcp__.+?__/u, "");
   const done = { status: "completed" as const };
-  const board = /boardchief_([a-z_]+)$/u.exec(name)?.[1];
+  // The tool's own name follows the server's: mcp__boardchief__boardchief_get_card.
+  const board = /(?:^|__)boardchief_([a-z]+(?:_[a-z]+)*)$/u.exec(name)?.[1];
   if (board) return { icon: RiLayoutColumnLine, label: BOARD_TOOLS[board]?.(args) ?? `Used ${board.replace(/_/gu, " ")}`, ...done };
   switch (short) {
     case "Bash":
@@ -162,6 +164,9 @@ function stepOf(tool: ToolItem): Step {
   // From the archive ("call"), or a live call its adapter titled by bare name.
   const named = tool.toolKind === "call" || /^mcp__|^[A-Z][A-Za-z]+$/u.test(tool.title);
   if (named) return { ...describeCall(tool.title, tool.input, tool.output), status: tool.status };
+  // An MCP tool as Claude Code's adapter titles it: "server: tool_name".
+  const mcp = /^([\w.-]+): ([a-z][\w]*)$/u.exec(tool.title);
+  if (mcp) return { ...describeCall(`mcp__${mcp[1]}__${mcp[2]}`, tool.input, tool.output), status: tool.status };
   const label = tool.title.replace(/`/gu, "");
   const icon = KIND_ICONS[tool.toolKind] ?? RiToolsLine;
   if (tool.toolKind === "execute") return { icon, label, command: tool.input && tool.input !== label ? tool.input : undefined, output: tool.output ?? undefined, status: tool.status };
@@ -191,7 +196,8 @@ function blocks(items: RunItem[]): Block[] {
   return out;
 }
 
-export function Thread({ items, live, renderPermission }: {
+export function Thread({ boardId, items, live, renderPermission }: {
+  boardId: string;
   items: RunItem[];
   /** The agent is at work: the last block is still growing. */
   live: boolean;
@@ -204,7 +210,7 @@ export function Thread({ items, live, renderPermission }: {
         const last = index === all.length - 1;
         if (block.type === "steps") return <li key={block.key}><Steps items={block.items} running={live && last} /></li>;
         const { item } = block;
-        if (item.kind === "user") return <li key={item.key}><UserMessage text={item.text ?? ""} /></li>;
+        if (item.kind === "user") return <li key={item.key}><UserMessage boardId={boardId} text={item.text ?? ""} attachments={item.attachments ?? []} /></li>;
         if (item.kind === "assistant") return <li key={item.key}><AgentMessage text={item.text ?? ""} streaming={live && last} /></li>;
         if (item.kind === "permission") return <li key={item.key}>{renderPermission?.(item) ?? null}</li>;
         if (PICTURE_NOTE.test(item.text ?? "")) return null;
@@ -217,13 +223,31 @@ export function Thread({ items, live, renderPermission }: {
 /** A picture in a message is a marker in the transcript ("[image]", "[Image #1]"); it shows as a chip. */
 const PICTURE = /^\[(?:image|Image #\d+)\]$/u;
 
-function UserMessage({ text }: { text: string }) {
+function UserMessage({ boardId, text, attachments }: { boardId: string; text: string; attachments: Attachment[] }) {
   const lines = text.split("\n");
   const pictures = lines.filter((line) => PICTURE.test(line.trim())).length;
   const words = lines.filter((line) => !PICTURE.test(line.trim())).join("\n").trim();
-  if (!words && !pictures) return null;
+  if (!words && !pictures && !attachments.length) return null;
   return (
     <div className="ms-auto flex w-fit max-w-[85%] flex-col items-end gap-1.5">
+      {attachments.length ? (
+        <ul className="flex flex-wrap justify-end gap-1.5" aria-label="Attached">
+          {attachments.map((entry, index) => (
+            <li key={index}>
+              {entry.kind === "picture" ? (
+                <a href={mediaUrl(boardId, entry.media)} target="_blank" rel="noreferrer" className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring">
+                  <img src={mediaUrl(boardId, entry.media, true)} alt={entry.media.caption ?? entry.media.name} className="max-h-40 max-w-60 rounded-xl object-cover" />
+                </a>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-background-secondary-default px-2.5 py-1 text-caption-1-medium text-text-secondary">
+                  <RiFileTextLine aria-hidden className="size-3.5 text-foreground-icon-tertiary" />
+                  {entry.name}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {pictures ? (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-background-secondary-default px-2.5 py-1 text-caption-1-medium text-text-secondary">
           <RiImageLine aria-hidden className="size-3.5 text-foreground-icon-tertiary" />

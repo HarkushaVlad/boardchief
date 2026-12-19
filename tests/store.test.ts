@@ -90,7 +90,12 @@ test("the agent asks, the owner answers: done, send back, or save for later", ()
   assert.equal(back.review?.waitingOn, "agent");
   assert.match(back.review?.thread.at(-1)?.text ?? "", /✗ Resize to a phone: The menu overlaps the title\./u);
 
-  store.askOwner("iskra", "alpha", { note: "Fixed the menu." });
+  // Done waits while a step has a problem.
+  store.askOwner("iskra", "alpha", { note: "Tried again." });
+  assert.throws(() => store.respondToReview("iskra", "alpha", { verdict: "done", checks: { c2: "Still overlaps." } }), /problem/u);
+  // Handed over again, the step is the owner's to check again; done goes through.
+  const fixed = store.askOwner("iskra", "alpha", { note: "Fixed the menu." });
+  assert.equal(fixed.review?.checks[1]?.problem, null);
   const done = store.respondToReview("iskra", "alpha", { verdict: "done" });
   assert.equal(done.status, "done");
   assert.equal(done.review?.waitingOn, null);

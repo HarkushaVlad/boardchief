@@ -7,6 +7,7 @@
 // change while they stream (text grows, a tool call completes); every change gives the item the
 // run's next rev, so a page that saw rev N asks only for what changed after it.
 import type { SessionAgent } from "./conversation.ts";
+import type { Media } from "./model.ts";
 
 export type RunState =
   /** Sent to the computer, the agent not answering yet. */
@@ -87,6 +88,38 @@ export interface RunItem {
   tool?: ToolItem;
   plan?: PlanEntry[];
   permission?: PermissionItem;
+  /** On the owner's message: the pictures and files sent with it. */
+  attachments?: Attachment[];
+}
+
+/** A picture is kept on the board (media) and shown; a file goes to the agent only, so only its name stays. */
+export type Attachment =
+  | { kind: "picture"; media: Media }
+  | { kind: "file"; name: string; type: string; size: number };
+
+/** A file the owner sends with a message: the computer saves it where the agent can read it. */
+export interface SentFile {
+  name: string;
+  type: string;
+  /** The bytes, base64. */
+  data: string;
+}
+
+/** What the owner sends: words, project files named with @, pictures (stored on the board), files. */
+export interface OutgoingMessage {
+  text: string;
+  /** Paths in the project, relative to its folder. */
+  mentions: string[];
+  pictures: Media[];
+  files: SentFile[];
+}
+
+/** A slash command the agent offers. */
+export interface AgentCommand {
+  name: string;
+  description: string;
+  /** What to write after it, where it takes input. */
+  hint: string | null;
 }
 
 /** What one update changes: items to put (new or replaced) and run fields. */
@@ -237,7 +270,7 @@ export function permissionItem(requestId: string, request: { toolCall?: Record<s
 
 /** The board to the computer. */
 export type ToComputer =
-  | { type: "prompt"; run: string; agent: SessionAgent; sessionId: string | null; cwd: string; text: string; card: string; board: string }
+  | ({ type: "prompt"; run: string; agent: SessionAgent; sessionId: string | null; cwd: string; card: string; board: string } & OutgoingMessage)
   | { type: "cancel"; run: string }
   | { type: "permission"; run: string; requestId: string; optionId: string | null }
   | { type: "config"; run: string; configId: string; value: string };
@@ -249,4 +282,8 @@ export type FromComputer =
   | { type: "update"; run: string; update: Update }
   | { type: "permission"; run: string; requestId: string; request: { toolCall?: Record<string, unknown>; options?: Array<{ optionId: string; name: string; kind: string }> } }
   | { type: "turn"; run: string; stopReason: string }
-  | { type: "failed"; run: string; error: string };
+  | { type: "failed"; run: string; error: string }
+  /** The slash commands an agent offers, as it last said. */
+  | { type: "commands"; agent: SessionAgent; commands: AgentCommand[] }
+  /** The files of a board's project, for @ in the message field. */
+  | { type: "files"; board: string; paths: string[] };

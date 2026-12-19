@@ -157,28 +157,37 @@ export function BoardPage({ boardId }: { boardId: string }) {
   if (!data) return <PageMessage loading>Loading the board…</PageMessage>;
 
   const active = activeId ? byId.get(activeId) : null;
+  // The board's two main actions. On a wide screen they sit in the header; on a phone, in a bar
+  // pinned to the bottom, full size and in reach of the thumb.
+  const swipeview = (size: "small" | "medium", className?: string) => waiting ? (
+    // React Bits' BorderGlow: a sweep when the board opens, and the edge nearest the pointer lights up.
+    <BorderGlow className={className} animated backgroundColor="transparent" borderRadius={size === "small" ? 10 : 14} glowRadius={22} glowIntensity={1} edgeSensitivity={10} coneSpread={30} colors={["var(--color-accent-300)", "var(--color-accent-500)", "var(--color-accent-100)"]} glowColor="215 95 72">
+      <Button variant="secondary" size={size} className="w-full justify-center" leadingIcon={RiStackLine} title="Go through what waits on you, one swipe at a time (R)" onClick={() => navigate(swipeviewPath(boardId))}>
+        {SWIPEVIEW}<Counter color="primary" className="ms-1.5">{waiting}</Counter>
+      </Button>
+    </BorderGlow>
+  ) : null;
+  const newCard = (size: "small" | "medium", className?: string) => (
+    <Button variant="primary" size={size} leadingIcon={RiAddLine} className={cx("justify-center", className)} title="New card (N)" onClick={() => setComposerIn("backlog")}>
+      New card
+    </Button>
+  );
 
   return (
-    <main className="flex h-dvh flex-col max-md:h-auto max-md:min-h-dvh">
+    <main className="flex h-dvh flex-col max-md:h-auto max-md:min-h-dvh max-md:pb-24">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
         <RouteLink to="/?all" variant="secondary" aria-label="All boards">BoardChief</RouteLink>
         <h1 className="min-w-0 truncate text-title-3-semibold text-text-primary">{data.board.title}</h1>
-        <div className="flex flex-wrap items-center gap-2 max-md:order-last max-md:w-full md:ms-auto">
-          {waiting ? (
-            // The board's main action gets React Bits' BorderGlow: a sweep when the board opens, and
-            // the edge nearest the pointer lights up.
-            <BorderGlow animated backgroundColor="transparent" borderRadius={10} glowRadius={22} glowIntensity={1} edgeSensitivity={10} coneSpread={30} colors={["var(--color-accent-300)", "var(--color-accent-500)", "var(--color-accent-100)"]} glowColor="215 95 72">
-              <Button variant="secondary" size="small" leadingIcon={RiStackLine} title="Go through what waits on you, one swipe at a time (R)" onClick={() => navigate(swipeviewPath(boardId))}>
-                {SWIPEVIEW}<Counter color="primary" className="ms-1.5">{waiting}</Counter>
-              </Button>
-            </BorderGlow>
-          ) : null}
-          <Button variant="primary" size="small" leadingIcon={RiAddLine} className="max-md:ms-auto" title="New card (N)" onClick={() => setComposerIn("backlog")}>
-            New card
-          </Button>
+        <div className="ms-auto flex items-center gap-2 max-md:hidden">
+          {swipeview("small")}
+          {newCard("small")}
         </div>
         <ThemeToggle appearance="segmented" size="small" className="max-md:ms-auto md:order-last" />
       </header>
+      <nav aria-label="Board actions" className="fixed inset-x-0 bottom-0 z-20 flex gap-2 border-t border-separator-border bg-background-full/90 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden">
+        {swipeview("medium", "min-w-0 flex-1")}
+        {newCard("medium", "min-w-0 flex-1")}
+      </nav>
       <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); setDragColumns(null); }}>
         <div
           className="grid min-h-0 flex-1 gap-3 overflow-x-auto px-4 pb-4 max-md:flex max-md:flex-col max-md:overflow-visible max-md:px-2.5 max-md:pb-6"

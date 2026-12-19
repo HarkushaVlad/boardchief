@@ -158,7 +158,7 @@ const inputStyles = sortCx({
     "min-w-0 flex-1 bg-transparent border-0 outline-none p-0 m-0",
     "font-sans text-body-regular text-text-primary",
     "placeholder:text-text-tertiary",
-    "focus:placeholder:text-text-primary",
+    // The placeholder stays a hint while the field is focused; only typed text is primary.
     "disabled:text-input-disabled-text disabled:placeholder:text-input-disabled-text",
     "disabled:cursor-not-allowed",
     "aria-invalid:placeholder:text-text-error-placeholder",

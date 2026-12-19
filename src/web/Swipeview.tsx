@@ -53,6 +53,8 @@ interface Pending { card: Card; verdict: Verdict; moveTo: Status | null; draft: 
 
 const fresh = (): Progress => ({ step: 0, draft: emptyDraft(), text: "" });
 const buzz = () => navigator.vibrate?.(8);
+/** A refused swipe: a rough double knock, unlike the light tick of an answer. */
+const knock = () => navigator.vibrate?.([35, 45, 35]);
 
 export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: string }) {
   const { data, reload } = useBoard(boardId);
@@ -60,6 +62,8 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   // The cards are taken once: the stack does not reshuffle while the owner works through it.
   const [queue, setQueue] = useState<Card[] | null>(null);
   const tight = useMedia(TIGHT);
+  // A swipe that cannot answer yet: the card shakes back and the step shows what it still needs.
+  const [refusal, setRefusal] = useState<{ count: number; text: string | null }>({ count: 0, text: null });
   const [activeId, setActiveId] = useState<string | null>(null);
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   const [pending, setPending] = useState<Pending | null>(null);
@@ -177,7 +181,12 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   const sides: Sides = step ? sidesOf(step, here) : { left: null, right: null, leftReady: false, rightReady: false };
 
   function answer(side: Side) {
-    if (!step || !(side === "left" ? sides.leftReady : sides.rightReady)) return;
+    if (!step) return;
+    if (!(side === "left" ? sides.leftReady : sides.rightReady)) {
+      knock();
+      setRefusal((value) => ({ count: value.count + 1, text: needsOf(step, side) }));
+      return;
+    }
     const draft = here.draft;
     const text = here.text.trim();
     if (step.kind === "question") {
@@ -253,6 +262,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
             <motion.li key={card.id} layout transition={STACK_SPRING} className="my-1 flex min-h-0 flex-1 flex-col gap-2.5" aria-current="true">
               <SwipeCard
                 key={`${card.id}:${here.step}`}
+                refusals={refusal.count}
                 entering={entering}
                 leaving={leaving}
                 canLeft={sides.leftReady}
@@ -269,7 +279,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
                 </div>
                 <ProgressTrack size="sm" percentage={(here.step / Math.max(1, steps.length - 1)) * 100} aria-label="Steps of this card" />
                 <AgentNote boardId={boardId} card={card} />
-                <StepBody boardId={boardId} card={card} step={step} progress={here} onText={(text) => update({ text })} onPick={pickOption} onSubmit={() => answer((step.kind === "check" || step.kind === "verdict") && here.text.trim() ? "left" : "right")} />
+                <StepBody key={`${card.id}:${here.step}`} refusal={refusal} boardId={boardId} card={card} step={step} progress={here} onText={(text) => update({ text })} onPick={pickOption} onSubmit={() => answer((step.kind === "check" || step.kind === "verdict") && here.text.trim() ? "left" : "right")} />
                 {step.kind === "verdict" ? (
                   <>
                     <Divider className="mt-2" />
@@ -360,10 +370,11 @@ function Action({ side, label, ready, onPress }: { side: Side; label: string | n
     >
       <Button
         variant={side === "right" ? "primary" : "secondary"}
-        className="h-12 w-full justify-center rounded-2xl"
         leadingIcon={side === "left" ? Icon : undefined}
         trailingIcon={side === "right" ? Icon : undefined}
-        disabled={!ready}
+        // Not disabled: a press that cannot answer yet says what is missing, like a refused swipe.
+        className={cx("h-12 w-full justify-center rounded-2xl", !ready && "opacity-50")}
+        aria-disabled={!ready}
         onClick={onPress}
       >
         {label ?? ""}
@@ -422,6 +433,13 @@ function labelsOf(step: ReviewStep, progress: Progress): { left: string | null; 
   return { left: draftSaysSomething({ ...progress.draft, comment: text || progress.draft.comment }) ? "Send back" : null, right: failed ? "Done anyway" : "Done" };
 }
 
+/** What a step still needs before this side can answer it. */
+function needsOf(step: ReviewStep, side: Side): string | null {
+  if (step.kind === "question" && side === "right") return step.question.kind === "text" ? "Type an answer first, or skip it" : "Pick an option first, or skip it";
+  if (step.kind === "verdict" && side === "left") return "To send it back, write what to change";
+  return null;
+}
+
 function toastText(pending: Pending) {
   if (pending.verdict === "done") return "Marked done";
   if (pending.verdict === "send-back") return "Sent back to the agent";
@@ -429,8 +447,9 @@ function toastText(pending: Pending) {
   return "Saved for later";
 }
 
-function StepBody({ boardId, card, step, progress, onText, onPick, onSubmit }: {
+function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSubmit }: {
   boardId: string;
+  refusal: { count: number; text: string | null };
   card: Card;
   step: ReviewStep;
   progress: Progress;
@@ -439,6 +458,24 @@ function StepBody({ boardId, card, step, progress, onText, onPick, onSubmit }: {
   onSubmit: () => void;
 }) {
   const prompt = "text-title-3-semibold text-pretty text-text-primary";
+  // After a refused swipe the part still to fill is outlined for a moment, with what it needs under it.
+  const [flash, setFlash] = useState<string | null>(null);
+  const seen = useRef(refusal.count);
+  const target = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (refusal.count === seen.current) return;
+    seen.current = refusal.count;
+    setFlash(refusal.text);
+    target.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const timer = window.setTimeout(() => setFlash(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [refusal]);
+  const needed = (child: ReactNode) => (
+    <div ref={target} className={cx("grid scroll-mb-4 gap-2 rounded-2xl outline-2 outline-offset-4 transition-[outline-color] duration-300", flash ? "outline-border-error-default" : "outline-transparent")}>
+      {child}
+      {flash ? <p role="status" className="text-body-2-medium text-text-error-primary">{flash}</p> : null}
+    </div>
+  );
   const field = (label: string, placeholder: string) => (
     <Textarea
       aria-label={label}
@@ -462,14 +499,14 @@ function StepBody({ boardId, card, step, progress, onText, onPick, onSubmit }: {
         <Kicker icon={RiQuestionLine}>The agent asks</Kicker>
         <h2 className={prompt}>{question.prompt}</h2>
         <MediaRow boardId={boardId} media={question.media ?? []} labels />
-        {question.kind === "choice" ? (
+        {question.kind === "choice" ? needed(
           <RadioGroup aria-label={question.prompt} value={chosen} onChange={onPick}>
             {question.options?.map((option, index) => (
               <RadioCard key={option} value={option} title={<span className="inline-flex items-center gap-3"><Kbd className="min-w-5 pointer-coarse:hidden">{index + 1}</Kbd>{option}</span>} />
             ))}
-          </RadioGroup>
+          </RadioGroup>,
         ) : null}
-        {question.kind === "text" ? field(question.prompt, "Your answer, then swipe right") : null}
+        {question.kind === "text" ? needed(field(question.prompt, "Your answer, then swipe right")) : null}
       </div>
     );
   }
@@ -500,7 +537,7 @@ function StepBody({ boardId, card, step, progress, onText, onPick, onSubmit }: {
           })}
         </ul>
       ) : <p className="text-body-regular text-text-secondary">{card.statusNote ?? "Nothing was asked: decide on the work itself."}</p>}
-      {field("What should the agent change", "To send it back: what to change")}
+      {needed(field("What should the agent change", "To send it back: what to change"))}
     </div>
   );
 }
@@ -510,8 +547,9 @@ function Kicker({ icon: Icon, children }: { icon: typeof RiRobot2Line; children:
 }
 
 /** The open card: thrown left or right to answer, dragged up or down to move through the stack. */
-function SwipeCard({ entering, leaving, canLeft, canRight, canUp, canDown, labels, onSwipe, children }: {
+function SwipeCard({ entering, leaving, refusals, canLeft, canRight, canUp, canDown, labels, onSwipe, children }: {
   entering: Entering;
+  refusals: number;
   leaving: Side | null;
   canLeft: boolean;
   canRight: boolean;
@@ -528,6 +566,13 @@ function SwipeCard({ entering, leaving, canLeft, canRight, canUp, canDown, label
   const [lean, setLean] = useState<{ side: Side | null; strength: number }>({ side: null, strength: 0 });
   const scroller = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
+  // A refused answer: the card shakes where it stands.
+  const shaken = useRef(refusals);
+  useEffect(() => {
+    if (refusals === shaken.current) return;
+    shaken.current = refusals;
+    if (!reduce) void animate(x, [0, -14, 11, -7, 4, 0], { duration: 0.38, ease: "easeOut" });
+  }, [refusals, reduce, x]);
   useEffect(() => {
     const element = scroller.current;
     if (!element) return;
@@ -561,13 +606,17 @@ function SwipeCard({ entering, leaving, canLeft, canRight, canUp, canDown, label
       dragDirectionLock
       dragSnapToOrigin
       // Up and down follow the finger where the stack goes on, and resist where it ends.
-      dragElastic={{ left: 0.8, right: 0.8, top: canUp ? 0.8 : 0.15, bottom: canDown ? 0.8 : 0.15 }}
+      // A side that cannot answer yet still gives a little, so the swipe is felt and then refused.
+      dragElastic={{ left: canLeft ? 0.8 : 0.3, right: canRight ? 0.8 : 0.3, top: canUp ? 0.8 : 0.15, bottom: canDown ? 0.8 : 0.15 }}
       dragConstraints={{ top: 0, bottom: 0, left: 0, right: 0 }}
       onDragEnd={(_, info) => {
         const sideways = Math.abs(info.offset.x) > Math.abs(info.offset.y);
         if (sideways && (Math.abs(info.offset.x) > 110 || Math.abs(info.velocity.x) > 600)) {
+          // Swiped toward an answer it cannot give yet: the parent refuses it with a knock and a shake.
           const direction = info.offset.x > 0 ? "right" : "left";
-          if ((direction === "right" && canRight) || (direction === "left" && canLeft)) onSwipe(direction);
+          onSwipe(direction);
+        } else if (sideways && Math.abs(info.offset.x) > 40 && !(info.offset.x > 0 ? canRight : canLeft)) {
+          onSwipe(info.offset.x > 0 ? "right" : "left");
         } else if (!sideways && (Math.abs(info.offset.y) > 80 || Math.abs(info.velocity.y) > 500)) {
           const direction = info.offset.y < 0 ? "up" : "down";
           if ((direction === "up" && canUp) || (direction === "down" && canDown)) onSwipe(direction);

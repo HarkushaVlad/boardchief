@@ -7,14 +7,15 @@ import { cx } from "@/utils/cx";
 import { RiPlayCircleLine } from "@remixicon/react";
 import { mediaUrl } from "./review.ts";
 
-export function MediaRow({ boardId, media, labels, className }: { boardId: string; media: Media[]; labels?: boolean; className?: string }) {
+/** compact: small thumbnails in a row, captions in their tooltip; for context above the main content. */
+export function MediaRow({ boardId, media, labels, compact, className }: { boardId: string; media: Media[]; labels?: boolean; compact?: boolean; className?: string }) {
   const [open, setOpen] = useState<Media | null>(null);
   if (!media.length) return null;
   return (
     <>
-      <ul className={cx("grid gap-2", media.length > 1 ? "grid-cols-2" : "grid-cols-1", className)}>
+      <ul className={cx(compact ? "flex flex-wrap gap-2" : cx("grid gap-2", media.length > 1 ? "grid-cols-2" : "grid-cols-1"), className)}>
         {media.map((item, index) => (
-          <li key={item.id}>
+          <li key={item.id} className={compact ? "w-24" : undefined} title={compact ? item.caption ?? item.name : undefined}>
             <figure className="grid gap-1.5">
               <button
                 type="button"
@@ -25,13 +26,13 @@ export function MediaRow({ boardId, media, labels, className }: { boardId: strin
                 {item.type.startsWith("video/")
                   ? (
                     <>
-                      <video src={mediaUrl(boardId, item)} muted playsInline preload="metadata" className="aspect-video w-full object-cover" />
-                      <RiPlayCircleLine size={36} aria-hidden="true" className="absolute inset-0 m-auto text-text-primary opacity-80" />
+                      <video src={mediaUrl(boardId, item)} muted playsInline preload="metadata" className={cx("w-full object-cover", compact ? "h-16" : "aspect-video")} />
+                      <RiPlayCircleLine size={compact ? 20 : 36} aria-hidden="true" className="absolute inset-0 m-auto text-text-primary opacity-80" />
                     </>
                   )
-                  : <img src={mediaUrl(boardId, item)} alt={item.caption ?? item.name} loading="lazy" className="max-h-72 w-full object-cover transition-transform duration-200 group-hover:scale-[1.01]" />}
+                  : <img src={mediaUrl(boardId, item)} alt={item.caption ?? item.name} loading="lazy" className={cx("w-full object-cover transition-transform duration-200 group-hover:scale-[1.01]", compact ? "h-16" : "max-h-72")} />}
               </button>
-              {item.caption || labels ? (
+              {!compact && (item.caption || labels) ? (
                 <figcaption className="text-caption-1-regular text-text-secondary">
                   {labels && media.length > 1 ? <span className="me-1.5 font-mono text-text-tertiary">{String.fromCharCode(65 + index)}</span> : null}
                   {item.caption}

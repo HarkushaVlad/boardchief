@@ -22,7 +22,6 @@ import { Textarea } from "@/components/base/textarea/textarea";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { cx } from "@/utils/cx";
 import { PageMessage, reportProblem, RouteLink, tagColor, useShortcuts } from "./ui.tsx";
-import { Switch } from "@/components/base/switch/switch";
 import { STATUS_LABELS, STATUSES, type Card, type Status } from "../core/model.ts";
 import { cardApi, cardPath, send, useBoard, type BoardData } from "./api.ts";
 import { Chip } from "@/components/base/badges/chip";
@@ -30,11 +29,13 @@ import { Counter } from "@/components/base/badges/counter";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { Select, SelectItem } from "@/components/base/select/select";
-import { RiAddLine, RiArrowDownSLine, RiArrowRightSLine, RiArrowUpDownLine, RiDraggable, RiErrorWarningLine, RiStackLine, RiUserLine } from "@remixicon/react";
+import { RiAddLine, RiArchiveLine, RiArrowDownSLine, RiArrowRightSLine, RiArrowUpDownLine, RiContractLeftLine, RiDraggable, RiErrorWarningLine, RiStackLine, RiUserLine } from "@remixicon/react";
+import BorderGlow from "@/components/reactbits/border-glow";
 import { SWIPEVIEW, swipeviewPath, waitsOnOwner } from "./review.ts";
 import { SORTS, sortCards, storedSorts, storeSorts, type SortKey } from "./sorting.ts";
 
-const BOARD_STATUSES = STATUSES.filter((status) => status !== "archived");
+/** Archived comes first, folded to a narrow rail until opened, so it stays a place to drop cards. */
+const BOARD_ORDER: Status[] = ["archived", ...STATUSES.filter((status) => status !== "archived")];
 type Columns = Record<Status, string[]>;
 
 type Sorts = Partial<Record<Status, SortKey>>;
@@ -55,7 +56,7 @@ function columnOf(columns: Columns, id: string): Status | null {
 export function BoardPage({ boardId }: { boardId: string }) {
   const { data, error, reload, setData } = useBoard(boardId);
   const [sorts, setSorts] = useState<Sorts>(() => storedSorts(boardId));
-  const [showArchived, setShowArchived] = useState(false);
+  const [showArchived, setShowArchived] = useState(() => localStorage.getItem(`boardchief:archive-open:${boardId}`) === "1");
   const navigate = useNavigate();
   const [composerIn, setComposerIn] = useState<Status | null>(null);
   const [folded, setFolded] = useState<Partial<Record<Status, boolean>>>(() => JSON.parse(localStorage.getItem(`boardchief:folded:${boardId}`) ?? "{}"));
@@ -63,6 +64,7 @@ export function BoardPage({ boardId }: { boardId: string }) {
   const [activeId, setActiveId] = useState<string | null>(null);
 
   useEffect(() => { storeSorts(boardId, sorts); }, [boardId, sorts]);
+  useEffect(() => { localStorage.setItem(`boardchief:archive-open:${boardId}`, showArchived ? "1" : "0"); }, [boardId, showArchived]);
   useEffect(() => { localStorage.setItem(`boardchief:folded:${boardId}`, JSON.stringify(folded)); }, [boardId, folded]);
   useShortcuts((event) => {
     if (event.key === "n") { setComposerIn("backlog"); return true; }
@@ -73,7 +75,6 @@ export function BoardPage({ boardId }: { boardId: string }) {
   const cards = data?.cards ?? [];
   const byId = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards]);
   const columns = useMemo(() => dragColumns ?? columnsOf(cards, sorts), [cards, dragColumns, sorts]);
-  const statuses = showArchived ? STATUSES : BOARD_STATUSES;
   const waiting = cards.filter(waitsOnOwner).length;
 
   const sensors = useSensors(
@@ -137,7 +138,6 @@ export function BoardPage({ boardId }: { boardId: string }) {
   if (error) return <PageMessage back={{ to: "/?all", label: "All boards" }}>{error}</PageMessage>;
   if (!data) return <PageMessage loading>Loading the board…</PageMessage>;
 
-  const archivedCount = cards.filter((card) => card.status === "archived").length;
   const active = activeId ? byId.get(activeId) : null;
 
   return (
@@ -147,14 +147,13 @@ export function BoardPage({ boardId }: { boardId: string }) {
         <h1 className="min-w-0 truncate text-title-3-semibold text-text-primary">{data.board.title}</h1>
         <div className="flex flex-wrap items-center gap-2 max-md:order-last max-md:w-full md:ms-auto">
           {waiting ? (
-            <Button variant="secondary" size="small" leadingIcon={RiStackLine} title="Review what waits on you, one swipe at a time (R)" onClick={() => navigate(swipeviewPath(boardId))}>
-              {SWIPEVIEW} all<Counter color="primary" className="ms-1.5">{waiting}</Counter>
-            </Button>
-          ) : null}
-          {archivedCount ? (
-            <Switch size="sm" isSelected={showArchived} onChange={setShowArchived}>
-              <span className="inline-flex items-center gap-1.5 text-body-2-medium text-text-secondary">Archived<Counter>{archivedCount}</Counter></span>
-            </Switch>
+            // The board's main action gets React Bits' BorderGlow: a sweep when the board opens, and
+            // the edge nearest the pointer lights up.
+            <BorderGlow animated backgroundColor="transparent" borderRadius={10} glowRadius={22} glowIntensity={1} edgeSensitivity={10} coneSpread={30} colors={["var(--color-accent-300)", "var(--color-accent-500)", "var(--color-accent-100)"]} glowColor="215 95 72">
+              <Button variant="secondary" size="small" leadingIcon={RiStackLine} title="Go through what waits on you, one swipe at a time (R)" onClick={() => navigate(swipeviewPath(boardId))}>
+                {SWIPEVIEW}<Counter color="primary" className="ms-1.5">{waiting}</Counter>
+              </Button>
+            </BorderGlow>
           ) : null}
           <Button variant="primary" size="small" leadingIcon={RiAddLine} className="max-md:ms-auto" title="New card (N)" onClick={() => setComposerIn("backlog")}>
             New card
@@ -165,9 +164,11 @@ export function BoardPage({ boardId }: { boardId: string }) {
       <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); setDragColumns(null); }}>
         <div
           className="grid min-h-0 flex-1 gap-3 overflow-x-auto px-4 pb-4 max-md:flex max-md:flex-col max-md:overflow-visible max-md:px-2.5 max-md:pb-6"
-          style={{ gridTemplateColumns: `repeat(${statuses.length}, minmax(260px, 1fr))` }}
+          style={{ gridTemplateColumns: `${showArchived ? "minmax(260px, 1fr)" : "auto"} repeat(${BOARD_ORDER.length - 1}, minmax(260px, 1fr))` }}
         >
-          {statuses.map((status) => (
+          {BOARD_ORDER.map((status) => status === "archived" && !showArchived ? (
+            <ArchiveRail key={status} count={columns.archived.length} onOpen={() => setShowArchived(true)} />
+          ) : (
             <Column
               key={status}
               boardId={boardId}
@@ -182,6 +183,7 @@ export function BoardPage({ boardId }: { boardId: string }) {
               onCompose={() => setComposerIn(status)}
               onCloseComposer={() => setComposerIn(null)}
               onCreated={reload}
+              {...(status === "archived" ? { onClose: () => setShowArchived(false) } : {})}
             />
           ))}
         </div>
@@ -202,7 +204,26 @@ function optimisticMove(data: BoardData, id: string, status: Status, orderedIds:
   };
 }
 
-function Column({ boardId, status, cards, byId, sort, onSort, folded, onToggleFold, composing, onCompose, onCloseComposer, onCreated }: {
+/** The folded Archived column: a narrow rail with its count. Cards dropped on it are archived. */
+function ArchiveRail({ count, onOpen }: { count: number; onOpen: () => void }) {
+  const { setNodeRef, isOver } = useDroppable({ id: "column:archived" });
+  return (
+    <section ref={setNodeRef} aria-label="Archived" className={cx("flex rounded-3xl border bg-background-secondary-default transition-colors duration-150", isOver ? "border-accent-500" : "border-border-button-default")}>
+      <button
+        type="button"
+        onClick={onOpen}
+        title="Show the archive"
+        className="flex flex-1 items-center gap-2 rounded-3xl px-4 py-3 text-body-2-semibold text-text-secondary outline-none transition-colors duration-150 hover:bg-background-secondary-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-border-focus-ring md:flex-col md:px-2.5 md:py-4"
+      >
+        <RiArchiveLine size={16} aria-hidden="true" className="shrink-0 text-foreground-icon-tertiary" />
+        <span className="md:[writing-mode:vertical-rl] md:rotate-180">Archived</span>
+        <Counter>{count}</Counter>
+      </button>
+    </section>
+  );
+}
+
+function Column({ boardId, status, cards, byId, sort, onSort, folded, onToggleFold, composing, onCompose, onCloseComposer, onCreated, onClose }: {
   boardId: string;
   status: Status;
   cards: Card[];
@@ -215,6 +236,8 @@ function Column({ boardId, status, cards, byId, sort, onSort, folded, onToggleFo
   onCompose: () => void;
   onCloseComposer: () => void;
   onCreated: () => void;
+  /** Folds the column back to a rail (Archived). */
+  onClose?: () => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `column:${status}` });
   const fade = useScrollFade();
@@ -231,6 +254,7 @@ function Column({ boardId, status, cards, byId, sort, onSort, folded, onToggleFo
         <h2 className="text-body-2-semibold text-text-primary">{label}</h2>
         <Counter>{cards.length}</Counter>
         <ColumnSort label={label} sort={sort} onSort={onSort} />
+        {onClose ? <LinkButton variant="secondary" size="xs" leadingIcon={RiContractLeftLine} aria-label={`Fold ${label}`} title={`Fold ${label}`} onClick={onClose} /> : null}
         {cards.length || composing ? <LinkButton variant="secondary" size="xs" leadingIcon={RiAddLine} aria-label={`New card in ${label}`} title={`New card in ${label}`} onClick={onCompose} /> : null}
       </header>
       <div className={cx("relative flex min-h-0 flex-1 flex-col", folded && "max-md:hidden")}>

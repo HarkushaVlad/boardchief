@@ -11,7 +11,6 @@ export const cardSwipeviewPath = (boardId: string, cardId: string) => `/b/${enco
 import type { Card, Media, ReviewCheck, ReviewQuestion } from "../core/model.ts";
 
 export type ReviewStep =
-  | { kind: "results"; note: string | null; media: Media[] }
   | { kind: "question"; question: ReviewQuestion }
   | { kind: "check"; check: ReviewCheck }
   | { kind: "verdict" };
@@ -31,16 +30,13 @@ export function waitsOnOwner(card: Card): boolean {
 }
 
 /**
- * A card's review as steps: what the agent says (when it says something), each open question,
- * each step to check, then the decision.
+ * A card's review as steps: each open question, each step to check, then the decision. What the
+ * agent says is not a step: Swipeview shows it at the top of the card.
  */
 export function stepsFor(card: Card): ReviewStep[] {
   const review = card.review;
   if (!review) return [{ kind: "verdict" }];
-  const note = latestAgentNote(card);
-  const media = latestAgentMedia(card);
   return [
-    ...(note || media.length ? [{ kind: "results" as const, note, media }] : []),
     ...review.questions.filter((question) => !question.answer).map((question) => ({ kind: "question" as const, question })),
     ...review.checks.filter((check) => !check.done && !check.problem).map((check) => ({ kind: "check" as const, check })),
     { kind: "verdict" as const },

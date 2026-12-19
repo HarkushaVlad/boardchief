@@ -1,12 +1,13 @@
-// Swipeview: one card's review, a step at a time. Left and right answer the step in front of you:
-// no / yes, problem / works, skip / send, send back / done. Text goes in the field on the card, and
-// the swipe sends it. Back returns to the step before. "Swipeview all" goes through every card that
-// waits on the owner: up and down move between them, and finishing one opens the next.
-// A decision waits a few seconds before it is sent, so it can be undone.
+// Swipeview: a stack of every card that waits on the owner. The card in front is open at its review,
+// a step at a time; the others lie above and below it. Left and right answer the step: no / yes,
+// problem / works, skip / send, send back / done. Text goes in the field on the card, and the swipe
+// sends it. Up and down (a drag, the arrow keys or a click) move through the stack; a decided card
+// leaves it. A decision waits a few seconds before it is sent, so it can be undone.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform } from "motion/react";
 import { useNavigate } from "react-router";
 import { Button } from "@/components/base/buttons/button";
+import { LinkButton } from "@/components/base/buttons/link-button";
 import { ButtonGroup, ButtonGroupItem } from "@/components/base/buttons/button-group";
 import { Chip } from "@/components/base/badges/chip";
 import { Divider } from "@/components/base/divider/divider";
@@ -19,24 +20,30 @@ import { toast } from "@/components/base/toast/toast";
 import BorderGlow from "@/components/reactbits/border-glow";
 import { cx } from "@/utils/cx";
 import {
-  RiArrowDownSLine, RiArrowGoBackLine, RiArrowLeftLine, RiArrowRightLine, RiArrowUpSLine, RiCheckboxCircleLine,
+  RiArrowGoBackLine, RiArrowLeftLine, RiArrowRightLine, RiCheckboxCircleLine,
   RiCheckLine, RiCloseLine, RiExternalLinkLine, RiQuestionLine, RiRobot2Line, RiTestTubeLine,
 } from "@remixicon/react";
 import { STATUS_LABELS, type Card, type Status } from "../core/model.ts";
 import { boardPath, cardApi, cardPath, send, useBoard } from "./api.ts";
 import { Markdown } from "./Markdown.tsx";
 import { MediaRow } from "./Media.tsx";
-import { draftSaysSomething, emptyDraft, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
+import { draftSaysSomething, emptyDraft, latestAgentMedia, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
 import { sortCards } from "./sorting.ts";
 import { PageMessage, reportProblem, RouteButton, RouteLink, SectionLabel, useShortcuts } from "./ui.tsx";
 
 type Side = "left" | "right";
+/** How the card in front came in: the next or previous step, or from elsewhere in the stack. */
+type Entering = "next" | "back" | "card";
 type Verdict = "done" | "send-back" | "save" | "move";
 
 const UNDO_MS = 5000;
 const FLY_MS = 200;
 const UNDO_TOAST = "swipeview-undo";
 const MOVE_TARGETS: Status[] = ["backlog", "todo", "in-progress", "archived"];
+/** How many cards of the stack show above and below the open one. */
+const SHOWN_ABOVE = 2;
+const SHOWN_BELOW = 4;
+const STACK_SPRING = { type: "spring", stiffness: 520, damping: 42, mass: 0.8 } as const;
 
 /** Where the owner is in one card's review. */
 interface Progress { step: number; draft: ReviewDraft; text: string }
@@ -49,23 +56,25 @@ const buzz = () => navigator.vibrate?.(8);
 export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: string }) {
   const { data, reload } = useBoard(boardId);
   const navigate = useNavigate();
-  const all = !cardId;
-  // The cards are taken once: the deck does not reshuffle while the owner works through it.
+  // The cards are taken once: the stack does not reshuffle while the owner works through it.
   const [queue, setQueue] = useState<Card[] | null>(null);
-  const [index, setIndex] = useState(0);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   const [pending, setPending] = useState<Pending | null>(null);
   const [decided, setDecided] = useState<Record<string, Verdict>>({});
-  const [leaving, setLeaving] = useState<Side | "up" | "down" | null>(null);
-  const [entering, setEntering] = useState<"next" | "back" | "up" | "down">("next");
+  const [leaving, setLeaving] = useState<Side | null>(null);
+  const [entering, setEntering] = useState<Entering>("card");
 
   useEffect(() => {
     if (!data || queue) return;
     const waiting = sortCards(data.cards.filter(waitsOnOwner), "manual");
-    setQueue(cardId ? waiting.filter((card) => card.id === cardId) : waiting);
+    setQueue(waiting);
+    setActiveId(waiting.some((card) => card.id === cardId) ? cardId! : waiting[0]?.id ?? null);
   }, [data, queue, cardId]);
 
-  const card = queue?.[index] ?? null;
+  const visible = useMemo(() => (queue ?? []).filter((card) => !decided[card.id]), [queue, decided]);
+  const card = visible.find((entry) => entry.id === activeId) ?? visible[0] ?? null;
+  const position = card ? visible.indexOf(card) : -1;
   const steps = useMemo(() => (card ? stepsFor(card) : []), [card]);
   const here = card ? progress[card.id] ?? fresh() : fresh();
   const step: ReviewStep | null = steps[here.step] ?? null;
@@ -104,7 +113,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     }
   }, [commit]);
 
-  function fly(direction: Side | "up" | "down", then: () => void) {
+  function fly(direction: Side, then: () => void) {
     if (leaving) return;
     buzz();
     setLeaving(direction);
@@ -123,17 +132,13 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     update({ step: here.step - 1, text: textFor(previous, here.draft) });
   }
 
-  function moveTo(next: number, direction: "up" | "down") {
-    if (!queue || next < 0 || next >= queue.length) return;
-    fly(direction, () => { setEntering(direction); setIndex(next); });
-  }
-
-  /** The next card that is not decided yet, or the end. */
-  function afterDecision(done: Record<string, Verdict>) {
-    if (!queue) return;
-    const next = queue.findIndex((entry, position) => position > index && !done[entry.id]);
-    setEntering("next");
-    setIndex(next === -1 ? queue.length : next);
+  /** Up and down the stack: +1 is the card below. */
+  function moveBy(delta: number) {
+    const next = visible[position + delta];
+    if (!next || leaving) return;
+    buzz();
+    setEntering("card");
+    setActiveId(next.id);
   }
 
   function decide(verdict: Verdict, draft: ReviewDraft, moveTo: Status | null = null) {
@@ -147,19 +152,20 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     }, UNDO_MS);
     setPending(entry);
     toast(toastText(entry), { id: UNDO_TOAST, description: card.title, duration: UNDO_MS, actions: [{ label: "Undo", variant: "secondary", onClick: () => undoRef.current() }] });
-    const done = { ...decided, [card.id]: verdict };
-    setDecided(done);
-    afterDecision(done);
+    setDecided({ ...decided, [card.id]: verdict });
+    // The card below takes its place; at the bottom of the stack, the one above.
+    setEntering("card");
+    setActiveId((visible[position + 1] ?? visible[position - 1])?.id ?? null);
   }
 
   function undo() {
-    if (!pending || !queue) return;
+    if (!pending) return;
     window.clearTimeout(pending.timer);
     toast.dismiss(UNDO_TOAST);
     setPending(null);
     setDecided((value) => { const next = { ...value }; delete next[pending.card.id]; return next; });
-    setEntering("back");
-    setIndex(queue.indexOf(pending.card));
+    setEntering("card");
+    setActiveId(pending.card.id);
   }
   const undoRef = useRef(undo);
   undoRef.current = undo;
@@ -171,13 +177,12 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     if (!step || !(side === "left" ? sides.leftReady : sides.rightReady)) return;
     const draft = here.draft;
     const text = here.text.trim();
-    if (step.kind === "results") return fly(side, () => nextStep(draft));
     if (step.kind === "question") {
       const id = step.question.id;
       if (side === "left" && step.question.kind !== "yes-no") return fly("left", () => nextStep(withoutAnswer(draft, id)));
       const value = step.question.kind === "yes-no" ? (side === "right" ? "yes" : "no") : step.question.kind === "text" ? text : draft.answers[id];
       if (!value) return;
-      return fly("right", () => nextStep({ ...draft, answers: { ...draft.answers, [id]: value } }));
+      return fly(side, () => nextStep({ ...draft, answers: { ...draft.answers, [id]: value } }));
     }
     if (step.kind === "check") {
       const id = step.check.id;
@@ -203,77 +208,130 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
       return Boolean(option);
     }
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") { answer(event.key === "ArrowLeft" ? "left" : "right"); return true; }
-    if (all && event.key === "ArrowUp") { moveTo(index - 1, "down"); return true; }
-    if (all && event.key === "ArrowDown") { moveTo(index + 1, "up"); return true; }
+    if (event.key === "ArrowUp") { moveBy(-1); return true; }
+    if (event.key === "ArrowDown") { moveBy(1); return true; }
     return false;
   });
 
   if (!queue) return <PageMessage loading>Loading the review…</PageMessage>;
   const exit = cardId ? cardPath(boardId, cardId) : boardPath(boardId);
   const decidedCount = Object.keys(decided).length;
+  const above = visible.slice(Math.max(0, position - SHOWN_ABOVE), Math.max(0, position));
+  const below = visible.slice(position + 1, position + 1 + SHOWN_BELOW);
+  const moreAbove = Math.max(0, position - SHOWN_ABOVE);
+  const moreBelow = Math.max(0, visible.length - position - 1 - SHOWN_BELOW);
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col gap-4 px-4 py-4">
+    <main className="mx-auto flex h-dvh w-full max-w-xl flex-col gap-3 px-4 py-4">
       <header className="flex items-center gap-2">
         <RouteButton variant="secondary" size="small" iconOnly leadingIcon={RiArrowLeftLine} aria-label={cardId ? "Back to the card" : "Back to the board"} to={exit} />
-        <h1 className="text-headline-medium text-text-primary">{all ? "Swipeview all" : "Swipeview"}</h1>
-        {all && card ? (
-          <span className="ms-auto flex items-center gap-1">
-            <span className="me-1 text-body-2-regular text-text-secondary tabular-nums">{index + 1} of {queue.length}</span>
-            <Button variant="secondary" size="xs" iconOnly leadingIcon={RiArrowUpSLine} aria-label="Previous card" disabled={index === 0} onClick={() => moveTo(index - 1, "down")} />
-            <Button variant="secondary" size="xs" iconOnly leadingIcon={RiArrowDownSLine} aria-label="Next card" disabled={index >= queue.length - 1} onClick={() => moveTo(index + 1, "up")} />
+        <h1 className="text-headline-medium text-text-primary">Swipeview</h1>
+        {card ? (
+          <span className="ms-auto text-body-2-regular text-text-secondary tabular-nums">
+            {position + 1} of {visible.length}{decidedCount ? <span className="text-text-tertiary"> · {decidedCount} decided</span> : null}
           </span>
         ) : null}
       </header>
 
       {card && step ? (
         <>
-          <ProgressTrack size="sm" percentage={(here.step / Math.max(1, steps.length - 1)) * 100} aria-label="Steps of this card" />
-          <div className="relative grid">
-            <SwipeCard
-              key={`${card.id}:${here.step}`}
-              entering={entering}
-              leaving={leaving}
-              canLeft={sides.leftReady}
-              canRight={sides.rightReady}
-              vertical={all}
-              labels={{ left: sides.left ?? "", right: sides.right ?? "" }}
-              onSwipe={(direction) => (direction === "left" || direction === "right" ? answer(direction) : moveTo(direction === "up" ? index + 1 : index - 1, direction))}
-            >
-              <div className="flex items-center gap-2">
-                <span className="min-w-0 truncate text-body-2-medium text-text-secondary">{card.title}</span>
-                <RouteLink to={cardPath(boardId, card.id)} variant="secondary" size="xs" leadingIcon={RiExternalLinkLine} aria-label="Open the card" />
-                <span className="ms-auto shrink-0 text-caption-1-regular text-text-tertiary tabular-nums">{here.step + 1} / {steps.length}</span>
+          {/* The stack: every card that waits on you. The one in front is open; drag it up or down, or click another. */}
+          <ol className="flex min-h-0 flex-1 flex-col gap-1.5" aria-label="Cards waiting on you">
+            {moreAbove ? <li className="shrink-0"><LinkButton variant="secondary" size="xs" className="w-full justify-center" onClick={() => moveBy(-position)}>{moreAbove} more above</LinkButton></li> : null}
+            {above.map((entry, index) => (
+              <motion.li key={entry.id} layout transition={STACK_SPRING} className="shrink-0" style={{ opacity: 0.55 + 0.2 * index }}>
+                <Strip card={entry} progress={progress[entry.id]} onOpen={() => moveBy(visible.indexOf(entry) - position)} />
+              </motion.li>
+            ))}
+            <motion.li key={card.id} layout transition={STACK_SPRING} className="my-1 flex min-h-0 flex-1 flex-col gap-2.5" aria-current="true">
+              <SwipeCard
+                key={`${card.id}:${here.step}`}
+                entering={entering}
+                leaving={leaving}
+                canLeft={sides.leftReady}
+                canRight={sides.rightReady}
+                canUp={position < visible.length - 1}
+                canDown={position > 0}
+                labels={{ left: sides.left ?? "", right: sides.right ?? "" }}
+                onSwipe={(direction) => (direction === "left" || direction === "right" ? answer(direction) : moveBy(direction === "up" ? 1 : -1))}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="min-w-0 truncate text-body-medium text-text-primary">{card.title}</span>
+                  <RouteLink to={cardPath(boardId, card.id)} variant="secondary" size="xs" leadingIcon={RiExternalLinkLine} aria-label="Open the card" />
+                  <span className="ms-auto shrink-0 text-caption-1-regular text-text-tertiary tabular-nums">{here.step + 1} / {steps.length}</span>
+                </div>
+                <ProgressTrack size="sm" percentage={(here.step / Math.max(1, steps.length - 1)) * 100} aria-label="Steps of this card" />
+                <AgentNote boardId={boardId} card={card} />
+                <StepBody boardId={boardId} card={card} step={step} progress={here} onText={(text) => update({ text })} onPick={pickOption} onSubmit={() => answer((step.kind === "check" || step.kind === "verdict") && here.text.trim() ? "left" : "right")} />
+                {step.kind === "verdict" ? (
+                  <>
+                    <Divider className="mt-2" />
+                    <div className="flex flex-wrap items-center gap-2 text-body-2-regular text-text-tertiary">
+                      <Button variant="secondary" size="small" onClick={() => decide("save", here.draft)}>Later</Button>
+                      <span className="ms-auto">Move to</span>
+                      <ButtonGroup size="small" aria-label="Move to">
+                        {MOVE_TARGETS.map((status) => <ButtonGroupItem key={status} size="small" onClick={() => fly("right", () => decide("move", here.draft, status))}>{STATUS_LABELS[status]}</ButtonGroupItem>)}
+                      </ButtonGroup>
+                    </div>
+                  </>
+                ) : null}
+              </SwipeCard>
+              <div className="grid shrink-0 grid-cols-[auto_1fr_1fr] gap-2.5">
+                <Button variant="secondary" className="h-12 rounded-2xl" iconOnly leadingIcon={RiArrowGoBackLine} aria-label="Back a step" disabled={here.step === 0} onClick={back} />
+                <Action side="left" label={sides.left} ready={sides.leftReady} onPress={() => answer("left")} />
+                <Action side="right" label={sides.right} ready={sides.rightReady} onPress={() => answer("right")} />
               </div>
-              <StepBody boardId={boardId} card={card} step={step} progress={here} onText={(text) => update({ text })} onPick={pickOption} onSubmit={() => answer((step.kind === "check" || step.kind === "verdict") && here.text.trim() ? "left" : "right")} />
-              {step.kind === "verdict" ? (
-                <>
-                  <Divider className="mt-2" />
-                  <div className="flex flex-wrap items-center gap-2 text-body-2-regular text-text-tertiary">
-                    <Button variant="secondary" size="small" onClick={() => decide("save", here.draft)}>Later</Button>
-                    <span className="ms-auto">Move to</span>
-                    <ButtonGroup size="small" aria-label="Move to">
-                      {MOVE_TARGETS.map((status) => <ButtonGroupItem key={status} size="small" onClick={() => fly("right", () => decide("move", here.draft, status))}>{STATUS_LABELS[status]}</ButtonGroupItem>)}
-                    </ButtonGroup>
-                  </div>
-                </>
-              ) : null}
-            </SwipeCard>
-          </div>
-
-          <div className="grid grid-cols-[auto_1fr_1fr] gap-2.5 max-md:mt-auto max-md:pb-[env(safe-area-inset-bottom)]">
-            <Button variant="secondary" className="h-12 rounded-2xl" iconOnly leadingIcon={RiArrowGoBackLine} aria-label="Back a step" disabled={here.step === 0} onClick={back} />
-            <Action side="left" label={sides.left} ready={sides.leftReady} onPress={() => answer("left")} />
-            <Action side="right" label={sides.right} ready={sides.rightReady} onPress={() => answer("right")} />
-          </div>
+            </motion.li>
+            {below.map((entry, index) => (
+              <motion.li key={entry.id} layout transition={STACK_SPRING} className="shrink-0" style={{ opacity: 1 - 0.14 * index, scale: 1 - 0.02 * (index + 1) }}>
+                <Strip card={entry} progress={progress[entry.id]} onOpen={() => moveBy(visible.indexOf(entry) - position)} />
+              </motion.li>
+            ))}
+            {moreBelow ? <li className="shrink-0"><LinkButton variant="secondary" size="xs" className="w-full justify-center" onClick={() => moveBy(visible.length - 1 - position)}>{moreBelow} more below</LinkButton></li> : null}
+          </ol>
           <p className="flex flex-wrap items-center justify-center gap-1 text-caption-1-regular text-text-tertiary pointer-coarse:hidden">
-            <Kbd>←</Kbd><Kbd>→</Kbd> answer{all ? <> · <Kbd>↑</Kbd><Kbd>↓</Kbd> cards</> : null} · <Kbd>⌫</Kbd> back · <Kbd>Z</Kbd> undo · <Kbd>Esc</Kbd> leave
+            <Kbd>←</Kbd><Kbd>→</Kbd> answer · drag up or down, <Kbd>↑</Kbd><Kbd>↓</Kbd> cards · <Kbd>⌫</Kbd> back · <Kbd>Z</Kbd> undo · <Kbd>Esc</Kbd> leave
           </p>
         </>
       ) : (
-        <Finished all={all} reviewed={decidedCount} total={queue.length} exit={exit} cardId={cardId} />
+        <Finished reviewed={decidedCount} total={queue.length} exit={exit} cardId={cardId} />
       )}
     </main>
+  );
+}
+
+/** A card further down (or up) the stack: its title and where its review stands. Click to open it. */
+function Strip({ card, progress, onOpen }: { card: Card; progress: Progress | undefined; onOpen: () => void }) {
+  const steps = stepsFor(card).length;
+  const questions = card.review?.questions.filter((question) => !question.answer).length ?? 0;
+  const checks = card.review?.checks.filter((check) => !check.done && !check.problem).length ?? 0;
+  const summary = progress?.step ? `step ${progress.step + 1} of ${steps}` : [questions ? `${questions} ${questions === 1 ? "question" : "questions"}` : null, checks ? `${checks} ${checks === 1 ? "step" : "steps"}` : null].filter(Boolean).join(" · ") || "decide";
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex w-full items-center gap-2 rounded-2xl border border-border-button-default bg-background-secondary-default px-4 py-2.5 text-start outline-none transition-colors duration-150 hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+    >
+      <span className="min-w-0 truncate text-body-2-medium text-text-primary">{card.title}</span>
+      <span className="ms-auto shrink-0 text-caption-1-regular text-text-tertiary">{summary}</span>
+    </button>
+  );
+}
+
+/** What the agent said when it asked: the context for every step of the card, short until opened. */
+function AgentNote({ boardId, card }: { boardId: string; card: Card }) {
+  const [open, setOpen] = useState(false);
+  const note = latestAgentNote(card);
+  const media = latestAgentMedia(card);
+  if (!note && !media.length) return null;
+  const long = Boolean(note && (note.length > 160 || note.includes("\n")));
+  return (
+    <section className="grid gap-2 rounded-2xl bg-background-primary-default p-3">
+      <span className="flex items-center gap-1.5 text-caption-1-medium text-text-secondary"><RiRobot2Line size={13} aria-hidden="true" />The agent says</span>
+      {note ? <Markdown className={cx("text-body-2-regular", long && !open && "max-h-11 overflow-hidden [mask-image:linear-gradient(to_bottom,black_55%,transparent)]")}>{note}</Markdown> : null}
+      {long ? <LinkButton variant="secondary" size="xs" className="justify-self-start" onClick={() => setOpen((value) => !value)}>{open ? "Less" : "More"}</LinkButton> : null}
+      <MediaRow boardId={boardId} media={media} compact />
+    </section>
   );
 }
 
@@ -307,14 +365,14 @@ function Action({ side, label, ready, onPress }: { side: Side; label: string | n
   );
 }
 
-function Finished({ all, reviewed, total, exit, cardId }: { all: boolean; reviewed: number; total: number; exit: string; cardId: string | undefined }) {
+function Finished({ reviewed, total, exit, cardId }: { reviewed: number; total: number; exit: string; cardId: string | undefined }) {
   return (
     <div className="grid flex-1 place-content-center justify-items-center gap-3 text-center">
       <motion.span className="text-state-success-text" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.25, ease: "easeOut" }}>
         <RiCheckboxCircleLine size={48} aria-hidden="true" />
       </motion.span>
-      <h2 className="text-title-3-semibold text-text-primary">{total ? (all ? "All reviewed" : "Reviewed") : "Nothing waits on you"}</h2>
-      {all && total ? <p className="text-body-regular text-text-secondary">{reviewed} of {total} decided</p> : null}
+      <h2 className="text-title-3-semibold text-text-primary">{total ? "All reviewed" : "Nothing waits on you"}</h2>
+      {total ? <p className="text-body-regular text-text-secondary">{reviewed} of {total} decided</p> : null}
       <RouteButton to={exit}>{cardId ? "Back to the card" : "Back to the board"}</RouteButton>
     </div>
   );
@@ -347,7 +405,6 @@ function sidesOf(step: ReviewStep, progress: Progress): Sides {
 
 function labelsOf(step: ReviewStep, progress: Progress): { left: string | null; right: string | null } {
   const text = progress.text.trim();
-  if (step.kind === "results") return { left: null, right: "Next" };
   if (step.kind === "question") {
     if (step.question.kind === "yes-no") return { left: "No", right: "Yes" };
     if (step.question.kind === "text") return { left: "Skip", right: "Send" };
@@ -390,15 +447,6 @@ function StepBody({ boardId, card, step, progress, onText, onPick, onSubmit }: {
       }}
     />
   );
-  if (step.kind === "results") {
-    return (
-      <div className="grid gap-3">
-        <Kicker icon={RiRobot2Line}>The agent says</Kicker>
-        {step.note ? <Markdown className="text-headline-regular">{step.note}</Markdown> : null}
-        <MediaRow boardId={boardId} media={step.media} />
-      </div>
-    );
-  }
   if (step.kind === "question") {
     const question = step.question;
     const chosen = progress.draft.answers[question.id] ?? null;
@@ -454,13 +502,14 @@ function Kicker({ icon: Icon, children }: { icon: typeof RiRobot2Line; children:
   return <SectionLabel className="flex items-center gap-1.5"><Icon size={14} aria-hidden="true" />{children}</SectionLabel>;
 }
 
-/** A card the owner throws left or right (and in Swipeview all, up or down to change cards). */
-function SwipeCard({ entering, leaving, canLeft, canRight, vertical, labels, onSwipe, children }: {
-  entering: "next" | "back" | "up" | "down";
-  leaving: Side | "up" | "down" | null;
+/** The open card: thrown left or right to answer, dragged up or down to move through the stack. */
+function SwipeCard({ entering, leaving, canLeft, canRight, canUp, canDown, labels, onSwipe, children }: {
+  entering: Entering;
+  leaving: Side | null;
   canLeft: boolean;
   canRight: boolean;
-  vertical: boolean;
+  canUp: boolean;
+  canDown: boolean;
   labels: { left: string; right: string };
   onSwipe: (direction: Side | "up" | "down") => void;
   children: ReactNode;
@@ -470,35 +519,50 @@ function SwipeCard({ entering, leaving, canLeft, canRight, vertical, labels, onS
   const y = useMotionValue(0);
   const rotate = useTransform(x, [-300, 0, 300], [-10, 0, 10]);
   const [lean, setLean] = useState<{ side: Side | null; strength: number }>({ side: null, strength: 0 });
+  const scroller = useRef<HTMLDivElement>(null);
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    for (const child of element.children) observer.observe(child);
+    measure();
+    return () => observer.disconnect();
+  }, []);
   useMotionValueEvent(x, "change", (value) => setLean({ side: value > 24 ? "right" : value < -24 ? "left" : null, strength: Math.min(1, Math.abs(value) / 120) }));
 
   useEffect(() => {
     if (!leaving) return;
     const spec = reduce ? { duration: 0 } : { duration: FLY_MS / 1000, ease: [0.32, 0, 0.67, 0] as const };
-    if (leaving === "up" || leaving === "down") void animate(y, leaving === "up" ? -window.innerHeight * 0.6 : window.innerHeight * 0.6, spec);
-    else void animate(x, leaving === "right" ? window.innerWidth : -window.innerWidth, spec);
-  }, [leaving, reduce, x, y]);
+    void animate(x, leaving === "right" ? window.innerWidth : -window.innerWidth, spec);
+  }, [leaving, reduce, x]);
 
-  const from = entering === "back" ? { x: -60, opacity: 0 } : entering === "up" ? { y: 80, opacity: 0 } : entering === "down" ? { y: -80, opacity: 0 } : { scale: 0.97, y: 10, opacity: 0 };
-  const side = leaving === "left" || leaving === "right" ? leaving : lean.side;
+  const from = entering === "back" ? { x: -60, opacity: 0 } : entering === "card" ? { scale: 0.98, opacity: 0.4 } : { scale: 0.97, y: 10, opacity: 0 };
+  const side = leaving ?? lean.side;
   const strength = leaving ? 1 : lean.strength;
   return (
     <motion.article
-      className="relative grid min-h-80 content-start gap-4 rounded-3xl border border-border-button-default bg-background-secondary-default p-6 shadow-lg touch-pan-y select-none [&_a,&_button,&_textarea,&_label]:touch-auto [&_textarea]:select-text"
+      className="relative flex min-h-0 flex-1 cursor-grab flex-col rounded-3xl border border-border-button-default bg-background-secondary-default shadow-lg touch-none select-none active:cursor-grabbing [&_a,&_button,&_textarea,&_label]:cursor-auto [&_textarea]:touch-auto [&_textarea]:select-text"
       style={{ x, y, rotate }}
       initial={reduce ? false : from}
       animate={{ x: 0, y: 0, scale: 1, opacity: 1 }}
       transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
-      drag={vertical ? true : "x"}
+      drag
       dragSnapToOrigin
-      dragElastic={0.8}
+      // Up and down follow the finger where the stack goes on, and resist where it ends.
+      dragElastic={{ left: 0.8, right: 0.8, top: canUp ? 0.8 : 0.15, bottom: canDown ? 0.8 : 0.15 }}
       dragConstraints={{ top: 0, bottom: 0, left: 0, right: 0 }}
       onDragEnd={(_, info) => {
         const sideways = Math.abs(info.offset.x) > Math.abs(info.offset.y);
         if (sideways && (Math.abs(info.offset.x) > 110 || Math.abs(info.velocity.x) > 600)) {
           const direction = info.offset.x > 0 ? "right" : "left";
           if ((direction === "right" && canRight) || (direction === "left" && canLeft)) onSwipe(direction);
-        } else if (vertical && !sideways && (Math.abs(info.offset.y) > 100 || Math.abs(info.velocity.y) > 600)) onSwipe(info.offset.y < 0 ? "up" : "down");
+        } else if (!sideways && (Math.abs(info.offset.y) > 80 || Math.abs(info.velocity.y) > 500)) {
+          const direction = info.offset.y < 0 ? "up" : "down";
+          if ((direction === "up" && canUp) || (direction === "down" && canDown)) onSwipe(direction);
+        }
       }}
     >
       {side && labels[side] ? (
@@ -510,7 +574,10 @@ function SwipeCard({ entering, leaving, canLeft, canRight, vertical, labels, onS
           {labels[side]}
         </span>
       ) : null}
-      {children}
+      {/* Long content scrolls inside the card; on a touch screen it then pans instead of dragging. */}
+      <div ref={scroller} className={cx("grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-6", overflows && "touch-pan-y")}>
+        {children}
+      </div>
     </motion.article>
   );
 }

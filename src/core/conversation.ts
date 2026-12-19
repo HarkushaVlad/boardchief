@@ -51,3 +51,14 @@ export interface DecisionLink {
   /** Commits made in the same session for the same card after it. */
   commits: string[];
 }
+
+/** A session that worked with a card: it called a boardchief tool on it. */
+export interface CardSessionLink {
+  agent: SessionAgent;
+  sessionId: string;
+  /** The board the calls named, where they named one. */
+  board: string | null;
+  /** The session's last message about the card. */
+  message: number;
+  at: string | null;
+}

@@ -65,3 +65,18 @@ test("a decision opens the conversation where it was made", async () => {
   const window = await api<{ messages: Array<{ text?: string }> }>("/sessions/claude-code/11111111-2222-3333-4444-555555555555");
   assert.equal(window.messages.at(-1)?.text, "Done.");
 });
+
+test("a session is linked to each card its boardchief calls named, the last call kept", async () => {
+  const { sessionCards } = await import("../src/core/sessions.ts");
+  const tool = (i: number, name: string, input: object) => ({ i, at: `2026-12-19T10:0${i}:00Z`, role: "tool" as const, text: "", tool: { name, input: JSON.stringify(input), result: null, callId: null } });
+  const cards = sessionCards([
+    tool(0, "mcp__boardchief__boardchief_get_card", { cardId: "fix-login" }),
+    tool(1, "mcp__plugin_boardchief_boardchief__boardchief_update_card", { cardId: "boardchief:web/fix-login", statusNote: "x" }),
+    tool(2, "Bash", { command: "echo cardId" }),
+    tool(3, "mcp__boardchief__boardchief_move_card", { cardId: "other", board: "web", status: "todo" }),
+  ]);
+  assert.deepEqual(cards, {
+    "fix-login": { board: "web", message: 1, at: "2026-12-19T10:01:00Z" },
+    other: { board: "web", message: 3, at: "2026-12-19T10:03:00Z" },
+  });
+});

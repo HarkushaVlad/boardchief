@@ -11,14 +11,15 @@
 //   <root>/<agent>/<sessionId>.jsonl       the archived entries, one per line
 //   <root>/<agent>/<sessionId>.meta.json   title, times, how much of the source arrived
 //   <root>/links.json                      decision id → session and message
-import { SESSION_AGENTS, type DecisionLink, type SessionAgent, type SessionMessage, type SessionMeta, type SessionRole } from "./conversation.ts";
-export { SESSION_AGENTS, type DecisionLink, type SessionAgent, type SessionMessage, type SessionMeta, type SessionRole };
+import { SESSION_AGENTS, type CardSessionLink, type DecisionLink, type SessionAgent, type SessionMessage, type SessionMeta, type SessionRole } from "./conversation.ts";
+export { SESSION_AGENTS, type CardSessionLink, type DecisionLink, type SessionAgent, type SessionMessage, type SessionMeta, type SessionRole };
 import { appendFile, mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{5,80}$/u;
 const DECISION_TOOL = /boardchief_record_decision$/u;
+const BOARDCHIEF_TOOL = /boardchief_[a-z_]+$/u;
 const DECISION_ID = /\b(d-[0-9a-f]{6})\b/u;
 const COMMIT_LINE = /\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\]/u;
 const CARD_TRAILER = /BoardChief-Card:\s*([a-z0-9][a-z0-9-]*)/u;
@@ -41,6 +42,8 @@ export interface SessionBatch {
 interface LinksFile {
   version: 1;
   decisions: Record<string, DecisionLink>;
+  /** Card id → the sessions that worked with it. */
+  cards?: Record<string, CardSessionLink[]>;
 }
 
 export function isSessionAgent(value: unknown): value is SessionAgent {
@@ -176,6 +179,23 @@ export async function readDecisionLinks(root: string): Promise<Record<string, De
   return (await readJsonFile<LinksFile>(join(root, "links.json")))?.decisions ?? {};
 }
 
+/** The sessions that worked with each card. */
+export async function readCardLinks(root: string): Promise<Record<string, CardSessionLink[]>> {
+  return (await readJsonFile<LinksFile>(join(root, "links.json")))?.cards ?? {};
+}
+
+/**
+ * Finds the cards of every archived session again: for an archive from before cards were linked.
+ * Runs once; later uploads keep the links current.
+ */
+export async function linkArchivedCards(root: string) {
+  const file = await readJsonFile<LinksFile>(join(root, "links.json"));
+  if (file?.cards) return;
+  for (const meta of await listSessions(root)) await updateLinks(root, meta.agent, meta.sessionId, await readSessionMessages(root, meta.agent, meta.sessionId));
+  const after = (await readJsonFile<LinksFile>(join(root, "links.json"))) ?? { version: 1 as const, decisions: {} };
+  if (!after.cards) await writeJsonFile(join(root, "links.json"), { ...after, cards: {} });
+}
+
 /** Every archived session's meta, newest first. */
 export async function listSessions(root: string): Promise<SessionMeta[]> {
   const metas: SessionMeta[] = [];
@@ -199,6 +219,16 @@ async function updateLinks(root: string, agent: SessionAgent, sessionId: string,
   const file = (await readJsonFile<LinksFile>(path)) ?? { version: 1, decisions: {} };
   const found = sessionLinks(messages);
   let changed = false;
+  const cards = sessionCards(messages);
+  file.cards ??= {};
+  for (const [cardId, link] of Object.entries(cards)) {
+    const next: CardSessionLink = { agent, sessionId, ...link };
+    const others = (file.cards[cardId] ?? []).filter((entry) => !(entry.agent === agent && entry.sessionId === sessionId));
+    const before = (file.cards[cardId] ?? []).find((entry) => entry.agent === agent && entry.sessionId === sessionId);
+    if (JSON.stringify(before) === JSON.stringify(next)) continue;
+    file.cards[cardId] = [...others, next];
+    changed = true;
+  }
   for (const [decisionId, link] of Object.entries(found)) {
     const next: DecisionLink = { agent, sessionId, ...link };
     if (JSON.stringify(file.decisions[decisionId]) !== JSON.stringify(next)) {
@@ -239,6 +269,22 @@ export function sessionLinks(messages: SessionMessage[]): Record<string, { messa
     }
   }
   return links;
+}
+
+/** The cards a conversation worked with: each boardchief tool call that named one, the last one kept. */
+export function sessionCards(messages: SessionMessage[]): Record<string, Omit<CardSessionLink, "agent" | "sessionId">> {
+  const cards: Record<string, Omit<CardSessionLink, "agent" | "sessionId">> = {};
+  for (const message of messages) {
+    if (!message.tool || !BOARDCHIEF_TOOL.test(message.tool.name)) continue;
+    const raw = toolInputField(message.tool.input, "cardId");
+    if (!raw) continue;
+    // A reference names its board: boardchief:<board>/<card>.
+    const reference = /^boardchief:([^/\s]+)\/([^#\s]+)/u.exec(raw);
+    const cardId = reference?.[2] ?? raw;
+    const board = reference?.[1] ?? toolInputField(message.tool.input, "board");
+    cards[cardId] = { board: board ?? cards[cardId]?.board ?? null, message: message.i, at: message.at };
+  }
+  return cards;
 }
 
 function toolInputField(input: string, field: string): string | null {

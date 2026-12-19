@@ -26,15 +26,16 @@ export function AgentIcon({ agent, size = 14, className }: { agent: string; size
 export const agentName = (agent: string) => AGENTS[agent] ?? agent;
 
 /** The conversation a decision was made in, in a side drawer. */
-export function ConversationDrawer({ link, reference, isOpen, onOpenChange }: { link: DecisionLink; reference: string; isOpen: boolean; onOpenChange: (open: boolean) => void }) {
+/** `mark` names the message the conversation opens at: the decision, or the last word on a card. */
+export function ConversationDrawer({ link, reference, isOpen, onOpenChange, mark = "This decision" }: { link: DecisionLink; reference: string; isOpen: boolean; onOpenChange: (open: boolean) => void; mark?: string }) {
   return (
     <Drawer isOpen={isOpen} onOpenChange={onOpenChange} size="lg" aria-label="Conversation">
-      {isOpen ? <ConversationBody link={link} reference={reference} /> : null}
+      {isOpen ? <ConversationBody link={link} reference={reference} mark={mark} /> : null}
     </Drawer>
   );
 }
 
-function ConversationBody({ link, reference }: { link: DecisionLink; reference: string }) {
+function ConversationBody({ link, reference, mark }: { link: DecisionLink; reference: string; mark: string }) {
   const [window, setWindow] = useState<Window | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const marked = useRef<HTMLLIElement>(null);
@@ -80,7 +81,7 @@ function ConversationBody({ link, reference }: { link: DecisionLink; reference: 
               {window.from > 0 ? <More icon={RiArrowUpSLine} onPress={() => void load(`from=${Math.max(0, window.from - 60)}&to=${window.from}`)}>{`${window.from} earlier messages`}</More> : null}
               <ol className="flex flex-col gap-3 py-2">
                 {window.messages.map((message) => (
-                  <Message key={message.i} agent={link.agent} message={message} marked={message.i === link.message} ref={message.i === link.message ? marked : undefined} />
+                  <Message key={message.i} agent={link.agent} message={message} mark={mark} marked={message.i === link.message} ref={message.i === link.message ? marked : undefined} />
                 ))}
               </ol>
               {window.to < window.total ? <More icon={RiArrowDownSLine} onPress={() => void load(`from=${window.to}&to=${window.to + 60}`)}>{`${window.total - window.to} later messages`}</More> : null}
@@ -101,7 +102,7 @@ function More({ icon, onPress, children }: { icon: typeof RiArrowUpSLine; onPres
   return <div className="flex justify-center py-2"><Button variant="secondary" size="xs" leadingIcon={icon} onClick={onPress}>{children}</Button></div>;
 }
 
-function Message({ agent, message, marked, ref }: { agent: string; message: SessionMessage; marked: boolean; ref?: React.Ref<HTMLLIElement> | undefined }) {
+function Message({ agent, message, mark, marked, ref }: { agent: string; message: SessionMessage; mark: string; marked: boolean; ref?: React.Ref<HTMLLIElement> | undefined }) {
   if (message.role === "note") {
     return <li ref={ref} className="px-2 text-center text-caption-1-regular whitespace-pre-wrap text-text-tertiary line-clamp-3">{message.text}</li>;
   }
@@ -112,7 +113,7 @@ function Message({ agent, message, marked, ref }: { agent: string; message: Sess
           <AccordionItem
             id="call"
             icon={RiToolsLine}
-            title={<span className="flex items-center gap-2"><span className="truncate font-mono text-body-2-medium">{message.tool.name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/u, "")}</span>{marked ? <Chip variant="caption" color="blue">This decision</Chip> : null}</span>}
+            title={<span className="flex items-center gap-2"><span className="truncate font-mono text-body-2-medium">{message.tool.name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/u, "")}</span>{marked ? <Chip variant="caption" color="blue">{mark}</Chip> : null}</span>}
           >
             <pre className="font-mono text-caption-1-regular whitespace-pre-wrap break-words">{message.tool.input}</pre>
             {message.tool.result ? <pre className="mt-2 font-mono text-caption-1-regular whitespace-pre-wrap break-words text-text-tertiary">{message.tool.result}</pre> : null}

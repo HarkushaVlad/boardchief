@@ -9,6 +9,7 @@ import { Store } from "../core/store.ts";
 import { accessConfigFromEnv, createAccessVerifier } from "./access.ts";
 import { createApp } from "./app.ts";
 import { Runs } from "../core/runs.ts";
+import { linkArchivedCards } from "../core/sessions.ts";
 import { Hub } from "./socket.ts";
 
 const { values } = parseArgs({
@@ -30,6 +31,8 @@ if (!local && !access) throw new Error(`Serving on ${values.host} needs Cloudfla
 const sessionsRoot = join(dirname(resolve(values.data)), "sessions");
 const verifyAccess = access ? createAccessVerifier(access) : undefined;
 const mediaRoot = join(dirname(resolve(values.data)), "media");
+// An archive from before sessions were linked to cards gets its links once.
+await linkArchivedCards(sessionsRoot);
 const runs = new Runs(store);
 const hub = new Hub(store, runs);
 const app = createApp(store, { sessionsRoot, mediaRoot, runs, hub, ...(verifyAccess ? { verifyAccess } : {}) });

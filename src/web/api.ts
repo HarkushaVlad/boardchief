@@ -1,7 +1,7 @@
 // Talking to the board's server, and keeping a board fresh while it is open.
 import { useCallback, useEffect, useState } from "react";
 import type { Board, Card, CardWithDecisions, Decision, Media } from "../core/model.ts";
-import type { DecisionLink } from "../core/conversation.ts";
+import type { CardSessionLink, DecisionLink } from "../core/conversation.ts";
 import type { Run, RunItem } from "../core/run.ts";
 import { reportProblem } from "./ui.tsx";
 
@@ -120,11 +120,25 @@ export function useRun(runId: string) {
   return { run, items };
 }
 
+/** An agent's own session (in a terminal) that worked with a card. */
+export interface CardSession extends CardSessionLink {
+  title: string | null;
+  updatedAt: string | null;
+  /** How many other cards it worked with. */
+  otherCards: number;
+}
+
+export interface CardRuns {
+  runs: Run[];
+  sessions: CardSession[];
+  computer: string | null;
+}
+
 /** The conversations of a card, and whether the computer that runs them is there. */
 export function useCardRuns(boardId: string, cardId: string) {
-  const [data, setData] = useState<{ runs: Run[]; computer: string | null } | null>(null);
+  const [data, setData] = useState<CardRuns | null>(null);
   const reload = useCallback(() => {
-    api<{ runs: Run[]; computer: string | null }>(cardApi(boardId, cardId, "/runs")).then(setData, (failure: unknown) => reportProblem(failure, "Could not read the conversations"));
+    api<CardRuns>(cardApi(boardId, cardId, "/runs")).then(setData, (failure: unknown) => reportProblem(failure, "Could not read the conversations"));
   }, [boardId, cardId]);
   useEffect(reload, [reload]);
   useServerChanges(reload);

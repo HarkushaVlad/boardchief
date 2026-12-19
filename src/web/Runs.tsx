@@ -25,8 +25,8 @@ import {
 import { Focusable } from "react-aria-components";
 import type { SessionAgent } from "../core/conversation.ts";
 import type { PlanEntry, Run, RunItem, RunState } from "../core/run.ts";
-import { cardApi, send, useCardRuns, useRun } from "./api.ts";
-import { AgentIcon, agentName } from "./Conversation.tsx";
+import { cardApi, send, useCardRuns, useRun, type CardSession } from "./api.ts";
+import { AgentIcon, agentName, ConversationDrawer } from "./Conversation.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { Panel, reportProblem } from "./ui.tsx";
 import { Accordion, AccordionItem } from "@/components/base/accordion/accordion";
@@ -57,11 +57,17 @@ export function Conversations({ boardId, cardId }: { boardId: string; cardId: st
   const data = useCardRuns(boardId, cardId);
   const [starting, setStarting] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  const [session, setSession] = useState<CardSession | null>(null);
   const offline = data !== null && !data.computer;
+  // One list, newest first: conversations started here and the agents' own sessions in a terminal.
+  const rows = data ? [
+    ...data.runs.map((run) => ({ at: run.updatedAt, run, session: null })),
+    ...data.sessions.map((entry) => ({ at: entry.updatedAt ?? "", run: null, session: entry })),
+  ].sort((a, b) => b.at.localeCompare(a.at)) : [];
   const start = <Button variant="secondary" size="small" leadingIcon={RiAddLine} isDisabled={!data || offline} onClick={() => setStarting(true)}>New conversation</Button>;
   return (
     <Panel
-      title={`Conversations${data?.runs.length ? ` · ${data.runs.length}` : ""}`}
+      title={`Conversations${rows.length ? ` · ${rows.length}` : ""}`}
       action={offline ? (
         <TooltipTrigger>
           {/* A disabled button takes no hover: Focusable gives the tooltip something to hold. */}
@@ -70,33 +76,57 @@ export function Conversations({ boardId, cardId }: { boardId: string; cardId: st
         </TooltipTrigger>
       ) : start}
     >
-      {data && !data.runs.length ? (
+      {data && !rows.length ? (
         <p className="text-body-regular text-text-tertiary">
           {offline ? "No conversations yet. Agents run on your computer, which is offline now." : "No conversations yet. Start one to have Claude Code or Codex work on this card, here or from your phone."}
         </p>
       ) : null}
       <ul className="-mx-2 grid">
-        {data?.runs.map((run) => (
+        {rows.map(({ run, session: entry }) => run ? (
           <li key={run.id}>
-            <button
-              type="button"
-              onClick={() => setOpen(run.id)}
-              className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-start outline-none transition-colors duration-150 hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-            >
-              <AgentMark agent={run.agent} working={run.state === "working" || run.state === "starting"} />
-              <span className="grid min-w-0 flex-1">
-                <span className="truncate text-body-medium text-text-primary">{run.title ?? `${agentName(run.agent)} conversation`}</span>
-                <span className="truncate text-caption-1-regular text-text-tertiary">{agentName(run.agent)} · {at(run.updatedAt)}</span>
-              </span>
-              <Chip variant="caption" color={STATE[run.state].color}>{STATE[run.state].label}</Chip>
-              <RiArrowRightSLine size={16} aria-hidden="true" className="shrink-0 text-foreground-icon-tertiary rtl:-scale-x-100" />
-            </button>
+            <Row
+              onPress={() => setOpen(run.id)}
+              mark={<AgentMark agent={run.agent} working={run.state === "working" || run.state === "starting"} />}
+              title={run.title ?? `${agentName(run.agent)} conversation`}
+              meta={`${agentName(run.agent)} · ${at(run.updatedAt)}`}
+              chip={<Chip variant="caption" color={STATE[run.state].color}>{STATE[run.state].label}</Chip>}
+            />
           </li>
-        ))}
+        ) : entry ? (
+          <li key={entry.sessionId}>
+            <Row
+              onPress={() => setSession(entry)}
+              mark={<AgentMark agent={entry.agent} working={false} />}
+              title={entry.title ?? `${agentName(entry.agent)} session`}
+              meta={`${agentName(entry.agent)} in a terminal${entry.updatedAt ? ` · ${at(entry.updatedAt)}` : ""}${entry.otherCards ? ` · and ${entry.otherCards} other ${entry.otherCards === 1 ? "card" : "cards"}` : ""}`}
+              chip={<Chip variant="caption" color="soft">Terminal</Chip>}
+            />
+          </li>
+        ) : null)}
       </ul>
       {starting ? <NewConversation boardId={boardId} cardId={cardId} onClose={() => setStarting(false)} onStarted={(run) => { setStarting(false); setOpen(run.id); }} /> : null}
       {open ? <RunDrawer runId={open} onClose={() => setOpen(null)} /> : null}
+      {/* A terminal session is the terminal's to drive: here it reads, from its last word on this card. */}
+      {session ? <ConversationDrawer link={{ agent: session.agent, sessionId: session.sessionId, message: session.message, commits: [] }} reference={`boardchief:${boardId}/${cardId}`} mark="Last on this card" isOpen onOpenChange={(value) => { if (!value) setSession(null); }} /> : null}
     </Panel>
+  );
+}
+
+function Row({ onPress, mark, title, meta, chip }: { onPress: () => void; mark: React.ReactNode; title: string; meta: string; chip: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onPress}
+      className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-start outline-none transition-colors duration-150 hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+    >
+      {mark}
+      <span className="grid min-w-0 flex-1">
+        <span className="truncate text-body-medium text-text-primary">{title}</span>
+        <span className="truncate text-caption-1-regular text-text-tertiary">{meta}</span>
+      </span>
+      {chip}
+      <RiArrowRightSLine size={16} aria-hidden="true" className="shrink-0 text-foreground-icon-tertiary rtl:-scale-x-100" />
+    </button>
   );
 }
 

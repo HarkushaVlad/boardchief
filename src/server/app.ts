@@ -5,7 +5,7 @@ import { isStatus, type Actor } from "../core/model.ts";
 import { OWNER_VERDICTS, type OwnerVerdict } from "../core/review.ts";
 import { mediaFile, readMedia, saveMedia } from "../core/media.ts";
 import type { Media } from "../core/model.ts";
-import { appendSessionBatch, excerptText, isSessionAgent, readDecisionLinks, readSessionMessages, readSessionMeta, readSessionWindow, sessionOffsets, type DecisionLink } from "../core/sessions.ts";
+import { appendSessionBatch, excerptText, isSessionAgent, readCardLinks, readDecisionLinks, readSessionMessages, readSessionMeta, readSessionWindow, sessionOffsets, type DecisionLink } from "../core/sessions.ts";
 import { InvalidError, NotFoundError, Store } from "../core/store.ts";
 import { AccessDenied } from "./access.ts";
 import type { Runs } from "../core/runs.ts";
@@ -272,10 +272,27 @@ export function createApp(store: Store, options: AppOptions) {
 
   // ---------- conversations started from the board ----------
 
-  api.get("/boards/:board/cards/:card/runs", (c) => {
+  /**
+   * A card's conversations: those started from the board, and the agents' own sessions (in a
+   * terminal) that worked with the card, each with how many other cards it worked with.
+   */
+  api.get("/boards/:board/cards/:card/runs", async (c) => {
     const boardId = c.req.param("board");
-    store.card(boardId, c.req.param("card"));
-    return c.json({ runs: runs.forCard(boardId, c.req.param("card")), computer: hub.online(boardId)?.name ?? null });
+    const cardId = c.req.param("card");
+    store.card(boardId, cardId);
+    const started = runs.forCard(boardId, cardId);
+    const fromBoard = new Set(started.map((run) => run.sessionId));
+    const links = await readCardLinks(sessionsRoot);
+    const sessions = [];
+    for (const link of links[cardId] ?? []) {
+      if ((link.board && link.board !== boardId) || fromBoard.has(link.sessionId)) continue;
+      const meta = await readSessionMeta(sessionsRoot, link.agent, link.sessionId);
+      if (!meta) continue;
+      const others = Object.entries(links).filter(([id, entries]) => id !== cardId && entries.some((entry) => entry.sessionId === link.sessionId)).length;
+      sessions.push({ ...link, title: meta.title, updatedAt: meta.updatedAt, otherCards: others });
+    }
+    sessions.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+    return c.json({ runs: started, sessions, computer: hub.online(boardId)?.name ?? null });
   });
 
   api.post("/boards/:board/cards/:card/runs", async (c) => {

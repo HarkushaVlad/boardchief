@@ -213,6 +213,8 @@ export function Thread({ boardId, items, live, renderPermission }: {
         if (item.kind === "user") return <li key={item.key}><UserMessage boardId={boardId} text={item.text ?? ""} attachments={item.attachments ?? []} /></li>;
         if (item.kind === "assistant") return <li key={item.key}><AgentMessage text={item.text ?? ""} streaming={live && last} /></li>;
         if (item.kind === "permission") return <li key={item.key}>{renderPermission?.(item) ?? null}</li>;
+        // The summary the agent carries over after compacting is long: folded, under the compaction line.
+        if (item.text?.startsWith(SUMMARY)) return <li key={item.key}><CarriedOver text={item.text.slice(SUMMARY.length).trim()} /></li>;
         if (PICTURE_NOTE.test(item.text ?? "")) return null;
         return <li key={item.key} className="text-center text-caption-1-regular text-text-tertiary">{item.text}</li>;
       })}
@@ -303,6 +305,25 @@ const TRIGGER = "group/trigger flex w-full cursor-pointer items-center gap-2 rou
 const CHEVRON = "size-4 shrink-0 text-foreground-icon-tertiary transition-transform duration-200";
 
 /** The agent's work between messages: one line while it runs ("Reading sync.ts"), "6 steps" after. */
+const SUMMARY = "Summary carried over after compaction:";
+
+/** What the agent kept from before a compaction: one folded line, the summary on request. */
+function CarriedOver({ text }: { text: string }) {
+  return (
+    <Disclosure className="group/summary">
+      <Heading level={4} className="flex">
+        <AriaButton slot="trigger" className={TRIGGER}>
+          <span className="text-body-2-regular text-text-tertiary group-hover/trigger:text-text-secondary">Summary of the earlier part</span>
+          <RiArrowDownSLine aria-hidden className={cx(CHEVRON, "group-data-[expanded]/summary:rotate-180")} />
+        </AriaButton>
+      </Heading>
+      <DisclosurePanel className="h-(--disclosure-panel-height) overflow-clip transition-[height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none">
+        <Markdown className="mt-2 rounded-xl bg-background-secondary-default px-3 py-2.5 text-body-2-regular text-text-secondary">{text}</Markdown>
+      </DisclosurePanel>
+    </Disclosure>
+  );
+}
+
 function Steps({ items, running }: { items: RunItem[]; running: boolean }) {
   const steps = items.map((item): Step => item.kind === "thinking"
     ? { icon: RiBrainLine, label: "Thought it through", output: item.text ?? undefined, status: "completed" }

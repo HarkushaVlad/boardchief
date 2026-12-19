@@ -322,8 +322,8 @@ function SessionDrawer({ boardId, cardId, session, offline, onClose, onContinued
           agent={session.agent}
           onSend={continueHere}
           disabled={offline}
-          placeholder="Continue here"
-          status={offline ? "The computer is offline" : recent ? "Still open in a terminal? Close it there first" : "Continues this session on your computer"}
+          placeholder="Write to continue this session here"
+          status={offline ? "The computer is offline" : recent ? "Still open in a terminal? Close it there first" : "Your message resumes this terminal session as a conversation on the board"}
         />
       </DrawerFooter>
     </Drawer>

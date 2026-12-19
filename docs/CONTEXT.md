@@ -40,9 +40,9 @@ and boardchief:<board>/<card>#<decision>.
 
 **Review**: the conversation between the agent and the owner on a card in Review: questions,
 steps to check, and turns. The owner marks the card done or sends it back with answers. Done waits
-while a step has a problem. **Send back** says where the agent fixes it: in its conversation (the
-one that last worked on the card, a terminal session included), in a new conversation, or nowhere
-yet (an agent picks it up with the card).
+while a step has a problem. **Send back** starts the fix at once: in its conversation (the one that
+last worked on the card, a terminal session included) or in a new Claude Code or Codex
+conversation. Only while the computer is offline does it send the card back for later.
 
 **Owner** / **Agent**: who did something. Every change is recorded with one of them.
 

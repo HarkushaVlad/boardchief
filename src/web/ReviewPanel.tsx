@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Button, buttonStyles } from "@/components/base/buttons/button";
 import { Dropdown, DropdownDivider, DropdownGroup, DropdownItem, DropdownPopover, DropdownTrigger } from "@/components/base/dropdown/dropdown";
@@ -8,8 +8,8 @@ import { Radio, RadioGroup } from "@/components/base/radio/radio";
 import { Chip } from "@/components/base/badges/chip";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { cx } from "@/utils/cx";
-import { RiArrowDownSLine, RiChat3Line, RiChatNewLine, RiCheckLine, RiCloseLine, RiReplyLine, RiRobot2Line, RiStackLine, RiUserLine, type RemixiconComponentType } from "@remixicon/react";
-import { agentName } from "./Conversation.tsx";
+import { RiArrowDownSLine, RiCheckLine, RiCloseLine, RiReplyLine, RiRobot2Line, RiStackLine, RiUserLine } from "@remixicon/react";
+import { AgentIcon, agentName } from "./Conversation.tsx";
 import { OFFLINE } from "./Runs.tsx";
 import { useCardRuns, type CardRuns } from "./api.ts";
 import type { SessionAgent } from "../core/conversation.ts";
@@ -46,6 +46,8 @@ export function ReviewPanel({ boardId, card, deckPath, conversations, onRespond 
   const [draft, setDraft] = useState<ReviewDraft>(emptyDraft);
   const [showEarlier, setShowEarlier] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Every hook runs before the panel may render nothing: a card can gain or lose its review while open.
+  const attach = useAttach(boardId, (media) => setDraft((value) => ({ ...value, media: [...value.media, ...media] })));
   if (!review || (!review.thread.length && !review.questions.length && !review.checks.length)) return null;
 
   const mine = waitsOnOwner(card);
@@ -53,7 +55,6 @@ export function ReviewPanel({ boardId, card, deckPath, conversations, onRespond 
   const earlier = review.thread.length - recent.length;
   const turns = showEarlier ? review.thread : recent;
   const say = draftSaysSomething(draft);
-  const attach = useAttach(boardId, (media) => setDraft((value) => ({ ...value, media: [...value.media, ...media] })));
 
   const failing = failingChecks(card, draft);
   async function send(verdict: "done" | "send-back" | "answer" | "save", to?: FixIn) {
@@ -195,15 +196,16 @@ function SendBack({ disabled, conversations, onSend }: { disabled: boolean; conv
   const online = Boolean(conversations?.computer);
   const last = conversations ? lastConversation(conversations) : null;
   const pick = (to?: FixIn) => { setOpen(false); onSend(to); };
-  const row = (Icon: RemixiconComponentType, label: string, note: string, to?: FixIn) => (
+  const row = (icon: ReactNode, label: string, note: string, to?: FixIn) => (
     <DropdownItem onSelect={() => pick(to)} className="items-start">
-      <Icon className="mt-0.5 size-[18px] shrink-0 text-foreground-icon-secondary" aria-hidden />
+      {icon}
       <span className="grid min-w-0 gap-0.5 text-start">
         <span className="text-body-medium text-text-primary">{label}</span>
         <span className="truncate text-caption-1-regular text-text-secondary">{note}</span>
       </span>
     </DropdownItem>
   );
+  const mark = (agent: SessionAgent) => <AgentIcon agent={agent} size={18} className="mt-0.5 shrink-0 text-foreground-icon-secondary" />;
   return (
     <Dropdown isOpen={open} onOpenChange={setOpen}>
       <DropdownTrigger isDisabled={disabled} className={cx(buttonStyles.base, buttonStyles.size.small, buttonStyles.variant.secondary)}>
@@ -211,18 +213,21 @@ function SendBack({ disabled, conversations, onSend }: { disabled: boolean; conv
         <span className={buttonStyles.label.small}>Send back to the agent</span>
         <RiArrowDownSLine className={buttonStyles.icon.small} aria-hidden />
       </DropdownTrigger>
+      {/* Sending back starts the fix at once: in the conversation that worked on the card, or a new one. */}
       <DropdownPopover aria-label="Where the agent fixes it" placement="bottom start" className="w-80">
         {online ? (
-          <DropdownGroup label="Fix it now">
-            {last ? row(RiChat3Line, "In its conversation", last.title, last.to) : null}
-            {row(RiChatNewLine, "In a new Claude Code conversation", "Starts from the card and what you found", { agent: "claude-code" })}
-            {row(RiChatNewLine, "In a new Codex conversation", "Starts from the card and what you found", { agent: "codex" })}
+          <DropdownGroup>
+            {last ? row(mark(last.agent), "In its conversation", last.title, last.to) : null}
+            {row(mark("claude-code"), "In a new Claude Code conversation", "Starts from the card and what you found", { agent: "claude-code" })}
+            {row(mark("codex"), "In a new Codex conversation", "Starts from the card and what you found", { agent: "codex" })}
           </DropdownGroup>
         ) : (
-          <p className="px-2 py-1 text-caption-1-regular text-text-secondary">{OFFLINE}</p>
+          <>
+            <p className="px-2 py-1 text-caption-1-regular text-text-secondary">{OFFLINE}</p>
+            <DropdownDivider />
+            {row(<RiReplyLine className="mt-0.5 size-[18px] shrink-0 text-foreground-icon-secondary" aria-hidden />, "Send back for later", "An agent fixes it when it next opens the card")}
+          </>
         )}
-        <DropdownDivider />
-        {row(RiReplyLine, "Only send it back", "An agent picks it up with the card")}
       </DropdownPopover>
     </Dropdown>
   );
@@ -239,7 +244,7 @@ export function FixInPicker({ boardId, cardId, value, onChange }: { boardId: str
   const options: Array<{ id: string; label: string; to: FixIn | null }> = [
     ...(online && last ? [{ id: "its", label: `In its conversation: ${last.title}`, to: last.to }] : []),
     ...(online ? [{ id: "claude-code", label: "In a new Claude Code conversation", to: { agent: "claude-code" } as FixIn }, { id: "codex", label: "In a new Codex conversation", to: { agent: "codex" } as FixIn }] : []),
-    { id: "none", label: online ? "Nowhere yet: only send it back" : "Only send it back (the computer is offline)", to: null },
+    ...(online ? [] : [{ id: "none", label: "Later: the computer is offline", to: null }]),
   ];
   const chosen = options.find((option) => JSON.stringify(option.to) === JSON.stringify(value ?? null)) ?? null;
   // Until the owner picks, the first option holds: the conversation that worked on the card.

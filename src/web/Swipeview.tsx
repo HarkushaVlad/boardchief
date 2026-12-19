@@ -472,7 +472,7 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
   // A choice's own answer hides behind an option of its own until picked.
   const [ownOpen, setOwnOpen] = useState(() => Boolean(progress.text));
   const ownShown = useRef(ownOpen);
-  // After a refused swipe, the part still to fill shakes, with what it needs under it for a moment.
+  // After a refused swipe, the part still to fill shakes, with what it needs under it.
   const reduce = useReducedMotion();
   const [flash, setFlash] = useState<string | null>(null);
   const seen = useRef(refusal.count);
@@ -486,9 +486,10 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onSu
       element.scrollIntoView({ block: "nearest", behavior: "smooth" });
       if (!reduce) void animate(element, { x: [0, -10, 8, -6, 3, 0] }, { duration: 0.42, ease: "easeOut" });
     }
-    const timer = window.setTimeout(() => setFlash(null), 1800);
-    return () => window.clearTimeout(timer);
   }, [refusal, reduce]);
+  // The hint stays until the owner does something about it: picks, types, or clears.
+  const answer = step.kind === "question" ? progress.draft.answers[step.question.id] : undefined;
+  useEffect(() => setFlash(null), [answer, progress.text]);
   const needed = (child: ReactNode) => (
     <div ref={target} className="grid scroll-mb-4 gap-2">
       {child}
@@ -605,17 +606,16 @@ const IDLE = { count: 0, text: null };
 
 /**
  * The card behind the front one: a still copy of its face, smaller, raised so its top peeks out,
- * blurred and dim, as if further away. As the front card is dragged off it comes forward.
+ * blurred, as if further away; solid, so nothing shows through. As the front card is dragged off it comes forward.
  */
 function BackCard({ y, children }: { y: MotionValue<number>; children: ReactNode }) {
   const near = useTransform(y, (value) => Math.min(1, Math.abs(value) / REVEAL_PX));
   const scale = useTransform(near, [0, 1], [0.92, 1]);
   const lift = useTransform(near, [0, 1], [-22, 0]);
   const filter = useTransform(near, (value) => `blur(${((1 - value) * 2).toFixed(2)}px)`);
-  const opacity = useTransform(near, [0, 1], [0.75, 1]);
   return (
     <motion.div aria-hidden="true" inert className="pointer-events-none absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
-      <motion.div className="flex h-full origin-top flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-secondary-default" style={{ scale, y: lift, filter, opacity }}>
+      <motion.div className="flex h-full origin-top flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-secondary-default" style={{ scale, y: lift, filter }}>
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-hidden p-4 sm:p-6">{children}</div>
       </motion.div>
     </motion.div>
@@ -624,7 +624,7 @@ function BackCard({ y, children }: { y: MotionValue<number>; children: ReactNode
 
 /**
  * The steps still to come on this card, as a stack under the front one: up to three edges peeking
- * out below it, each a little smaller and dimmer, so the owner sees how much is left. They follow
+ * out below it, each a little smaller and solid, so the owner sees how much is left. They follow
  * the front card when it is pulled up or down, and close up as each step is answered.
  */
 function StepSheets({ y, cardId, step, left }: { y: MotionValue<number>; cardId: string; step: number; left: number }) {
@@ -640,7 +640,7 @@ function StepSheets({ y, cardId, step, left }: { y: MotionValue<number>; cardId:
             className="absolute inset-0 origin-bottom rounded-3xl border border-border-button-hover bg-background-secondary-default shadow-md"
             style={{ zIndex: -depth }}
             initial={reduce ? false : { y: (depth + 1) * 11, scale: 1 - (depth + 1) * 0.05, opacity: 0 }}
-            animate={{ y: depth * 11, scale: 1 - depth * 0.05, opacity: 1 - depth * 0.2 }}
+            animate={{ y: depth * 11, scale: 1 - depth * 0.05, opacity: 1 }}
             transition={{ duration: reduce ? 0 : 0.25, ease: [0.2, 0, 0, 1] }}
           />
         );

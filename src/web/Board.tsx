@@ -3,7 +3,7 @@ import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
   TouchSensor,
   useDroppable,
   useSensor,
@@ -29,7 +29,7 @@ import { Counter } from "@/components/base/badges/counter";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { Select, SelectItem } from "@/components/base/select/select";
-import { RiAddLine, RiArchiveLine, RiArrowDownSLine, RiArrowRightSLine, RiArrowUpDownLine, RiContractLeftLine, RiErrorWarningLine, RiStackLine, RiUserLine } from "@remixicon/react";
+import { RiAddLine, RiArchiveLine, RiArrowUpDownLine, RiContractLeftLine, RiErrorWarningLine, RiStackLine, RiUserLine } from "@remixicon/react";
 import BorderGlow from "@/components/reactbits/border-glow";
 import { SWIPEVIEW, swipeviewPath, waitsOnOwner } from "./review.ts";
 import { SORTS, sortCards, storedSorts, storeSorts, type SortKey } from "./sorting.ts";
@@ -78,13 +78,15 @@ export function BoardPage({ boardId }: { boardId: string }) {
   const waiting = cards.filter(waitsOnOwner).length;
 
   const sensors = useSensors(
-    // A drag starts only after 10px, so a click that slips a little still opens the card.
-    useSensor(PointerSensor, { activationConstraint: { distance: 10 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
+    // Mouse: a drag starts after 10px, so a click that slips a little still opens the card.
+    useSensor(MouseSensor, { activationConstraint: { distance: 10 } }),
+    // Touch: a press held still for 350ms lifts the card (with a buzz); moving sooner scrolls the page.
+    useSensor(TouchSensor, { activationConstraint: { delay: 350, tolerance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
   function onDragStart(event: DragStartEvent) {
+    if (event.activatorEvent.type.startsWith("touch")) navigator.vibrate?.(30);
     setActiveId(String(event.active.id));
     setDragColumns(columnsOf(cards, sorts));
   }
@@ -265,12 +267,18 @@ function Column({ boardId, status, cards, byId, sort, onSort, folded, onToggleFo
       data-status={status}
       aria-label={label}
     >
-      <header className="flex items-center gap-1.5 ps-4 pe-2 pt-3 pb-2 max-md:ps-2">
-        {/* Folding helps only on a phone, where columns stack; on a wide screen every column is in view. */}
-        <LinkButton variant="secondary" size="xs" className="md:hidden" leadingIcon={folded ? RiArrowRightSLine : RiArrowDownSLine} aria-expanded={!folded} aria-label={`${folded ? "Show" : "Hide"} ${label}`} onClick={onToggleFold} />
-        <StatusIcon size={15} aria-hidden="true" className="shrink-0 text-foreground-icon-tertiary" />
-        <h2 className="text-body-2-semibold text-text-primary">{label}</h2>
-        <Counter>{cards.length}</Counter>
+      <header className="flex items-center gap-1.5 ps-2 pe-2 pt-3 pb-2">
+        {/* On a phone, where columns stack, a tap on the title folds the column; on a wide screen every column is in view. */}
+        <button
+          type="button"
+          aria-expanded={!folded}
+          onClick={onToggleFold}
+          className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg ps-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring md:pointer-events-none"
+        >
+          <StatusIcon size={15} aria-hidden="true" className="shrink-0 text-foreground-icon-tertiary" />
+          <h2 className="text-body-2-semibold text-text-primary">{label}</h2>
+          <Counter>{cards.length}</Counter>
+        </button>
         <ColumnSort label={label} sort={sort} onSort={onSort} />
         {onClose ? <LinkButton variant="secondary" size="xs" leadingIcon={RiContractLeftLine} aria-label={`Fold ${label}`} title={`Fold ${label}`} onClick={onClose} /> : null}
         {cards.length || composing ? <LinkButton variant="secondary" size="xs" leadingIcon={RiAddLine} aria-label={`New card in ${label}`} title={`New card in ${label}`} onClick={onCompose} /> : null}
@@ -385,7 +393,7 @@ function CardTile({ card, boardId, lifted = false }: { card: Card; boardId: stri
       to={cardPath(boardId, card.id)}
       draggable={false}
       className={cx(
-        "flex flex-col gap-1 rounded-2xl border bg-background-primary-default px-3 py-2.5 outline-none select-none",
+        "flex flex-col gap-1 rounded-2xl border bg-background-primary-default px-3 py-2.5 outline-none select-none [-webkit-touch-callout:none]",
         "transition-[background-color,border-color] duration-150 hover:border-border-button-hover hover:bg-background-primary-hover",
         "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
         "border-separator-border",

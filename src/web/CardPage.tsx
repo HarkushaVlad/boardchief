@@ -19,7 +19,7 @@ import { Tag, TagGroup } from "@/components/base/tag-group/tag-group";
 import { cx } from "@/utils/cx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 import { cardSwipeviewPath } from "./review.ts";
-import { PageMessage, Panel, reportProblem, RouteLink, SectionLabel, STATUS_ICONS, tagColor } from "./ui.tsx";
+import { PageMessage, Panel, reportProblem, RouteLink, SectionLabel, STATUS_ICONS, tagColor, useGoBack } from "./ui.tsx";
 
 function formatDay(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
@@ -37,7 +37,7 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
     }
   }
 
-  const back = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate(boardPath(boardId)));
+  const back = useGoBack(boardPath(boardId));
 
   if (error) return <PageMessage back={{ to: boardPath(boardId), label: "Back to the board" }}>{error}</PageMessage>;
   if (!card) return <PageMessage loading>Loading the card…</PageMessage>;

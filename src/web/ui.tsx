@@ -3,7 +3,7 @@ import type { ChipColor } from "@/components/base/badges/chip";
 import { RiArchiveLine, RiCheckboxBlankCircleLine, RiCheckboxCircleLine, RiEyeLine, RiInboxLine, RiProgress4Line, type RemixiconComponentType } from "@remixicon/react";
 import type { Status } from "../core/model.ts";
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
-import { useHref, useLinkClickHandler } from "react-router";
+import { useHref, useLinkClickHandler, useNavigate } from "react-router";
 import { ButtonLink } from "@/components/base/buttons/button";
 import { LinkButton, type LinkButtonAnchorProps } from "@/components/base/buttons/link-button";
 import { Spinner } from "@/components/base/spinner/spinner";
@@ -17,6 +17,16 @@ export function RouteButton({ to, ...props }: Omit<ButtonLinkProps, "href" | "on
   const href = useHref(to);
   const onClick = useLinkClickHandler(to);
   return <ButtonLink {...(props as ButtonLinkProps)} href={href} onClick={onClick} />;
+}
+
+/**
+ * Leaving a page the way the browser's Back would: return to the page before, so the history
+ * never loops (board → Swipeview → card → Swipeview → board …). Opened from a link with nothing
+ * before it, the page is replaced by the fallback.
+ */
+export function useGoBack(fallback: string) {
+  const navigate = useNavigate();
+  return () => (window.history.state?.idx > 0 ? navigate(-1) : navigate(fallback, { replace: true }));
 }
 
 /** A BoardUI LinkButton (a text link) that navigates inside the app. */

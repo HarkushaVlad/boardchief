@@ -5,7 +5,6 @@
 // Swipeview holds only that card. A decision waits a few seconds before it is sent, so it can be undone.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform } from "motion/react";
-import { useNavigate } from "react-router";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { ButtonGroup, ButtonGroupItem } from "@/components/base/buttons/button-group";
@@ -29,7 +28,7 @@ import { Markdown } from "./Markdown.tsx";
 import { MediaRow } from "./Media.tsx";
 import { draftSaysSomething, emptyDraft, latestAgentMedia, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
 import { sortCards } from "./sorting.ts";
-import { PageMessage, reportProblem, RouteButton, RouteLink, SectionLabel, STATUS_ICONS, useShortcuts } from "./ui.tsx";
+import { PageMessage, reportProblem, RouteLink, SectionLabel, STATUS_ICONS, useGoBack, useShortcuts } from "./ui.tsx";
 
 type Side = "left" | "right";
 /** How the card in front came in: the next or previous step, or from elsewhere in the stack. */
@@ -58,7 +57,7 @@ const knock = () => navigator.vibrate?.([35, 45, 35]);
 
 export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: string }) {
   const { data, reload } = useBoard(boardId);
-  const navigate = useNavigate();
+  const leave = useGoBack(cardId ? cardPath(boardId, cardId) : boardPath(boardId));
   // The cards are taken once: the stack does not reshuffle while the owner works through it.
   const [queue, setQueue] = useState<Card[] | null>(null);
   const tight = useMedia(TIGHT);
@@ -212,7 +211,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
 
   useShortcuts((event) => {
     if (event.key === "z" && pending) { undo(); return true; }
-    if (event.key === "Escape") { navigate(cardId ? cardPath(boardId, cardId) : boardPath(boardId)); return true; }
+    if (event.key === "Escape") { leave(); return true; }
     if (event.key === "Backspace") { back(); return true; }
     if (step?.kind === "question" && step.question.kind === "choice" && /^[1-9]$/u.test(event.key)) {
       const option = step.question.options?.[Number(event.key) - 1];
@@ -226,7 +225,6 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   });
 
   if (!queue) return <PageMessage loading>Loading the review…</PageMessage>;
-  const exit = cardId ? cardPath(boardId, cardId) : boardPath(boardId);
   const decidedCount = Object.keys(decided).length;
   // The stack goes round: the cards above are the ones before, from its end too; each shows once.
   const others = visible.length - 1;
@@ -241,7 +239,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   return (
     <main className="mx-auto flex h-dvh w-full max-w-xl flex-col gap-3 overflow-x-clip px-3 py-3 sm:px-4 sm:py-4">
       <header className="flex items-center gap-2">
-        <RouteButton variant="secondary" size="small" iconOnly leadingIcon={RiArrowLeftLine} aria-label={cardId ? "Back to the card" : "Back to the board"} to={exit} />
+        <Button variant="secondary" size="small" iconOnly leadingIcon={RiArrowLeftLine} aria-label={cardId ? "Back to the card" : "Back to the board"} onClick={leave} />
         <h1 className="text-headline-medium text-text-primary">Swipeview</h1>
         {card && (queue.length > 1) ? (
           <span className="ms-auto text-body-2-regular text-text-secondary tabular-nums">
@@ -311,7 +309,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
           </p>
         </>
       ) : (
-        <Finished reviewed={decidedCount} total={queue.length} exit={exit} cardId={cardId} />
+        <Finished reviewed={decidedCount} total={queue.length} leave={leave} cardId={cardId} />
       )}
     </main>
   );
@@ -383,7 +381,7 @@ function Action({ side, label, ready, onPress }: { side: Side; label: string | n
   );
 }
 
-function Finished({ reviewed, total, exit, cardId }: { reviewed: number; total: number; exit: string; cardId: string | undefined }) {
+function Finished({ reviewed, total, leave, cardId }: { reviewed: number; total: number; leave: () => void; cardId: string | undefined }) {
   return (
     <div className="grid flex-1 place-content-center justify-items-center gap-3 text-center">
       <motion.span className="text-state-success-text" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.25, ease: "easeOut" }}>
@@ -391,7 +389,7 @@ function Finished({ reviewed, total, exit, cardId }: { reviewed: number; total: 
       </motion.span>
       <h2 className="text-title-3-semibold text-text-primary">{total ? "All reviewed" : "Nothing waits on you"}</h2>
       {total ? <p className="text-body-regular text-text-secondary">{reviewed} of {total} decided</p> : null}
-      <RouteButton to={exit}>{cardId ? "Back to the card" : "Back to the board"}</RouteButton>
+      <Button onClick={leave}>{cardId ? "Back to the card" : "Back to the board"}</Button>
     </div>
   );
 }

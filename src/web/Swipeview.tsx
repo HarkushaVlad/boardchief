@@ -637,7 +637,7 @@ function StepSheets({ x, y, cardId, step, left, render }: { x: MotionValue<numbe
   // One more than shows, so the deepest edge is there to take its place as the stack moves up.
   const shown = Math.min(4, Math.max(0, left));
   return (
-    <motion.div aria-hidden="true" inert className="pointer-events-none absolute inset-0" style={{ y }}>
+    <motion.div aria-hidden="true" inert className="pointer-events-none absolute inset-0 isolate" style={{ y }}>
       {Array.from({ length: shown }, (_, index) => (
         <Sheet key={`${cardId}:${step + index + 1}`} depth={index + 1} out={out}>{render(step + index + 1)}</Sheet>
       ))}

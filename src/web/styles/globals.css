@@ -1104,3 +1104,21 @@ input[type="search"]::-webkit-search-cancel-button {
     cursor: pointer;
   }
 }
+
+/* The caret at the end of text an agent is still writing. */
+.bc-caret > * > :last-child::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-inline-start: 2px;
+  vertical-align: -0.15em;
+  background: currentColor;
+  animation: bc-blink 1s steps(2, jump-none) infinite;
+}
+@keyframes bc-blink {
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bc-caret > * > :last-child::after { animation: none; }
+}

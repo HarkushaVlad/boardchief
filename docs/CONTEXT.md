@@ -24,6 +24,13 @@ a column shown in one makes the column manual, in the order on screen with the m
 **Conversation**: the agent's chat a decision was made in (Claude Code or Codex), uploaded from
 the agent's computer with secrets masked. Recording a decision marks its place in it.
 
+**Conversations** (on a card): the chats the owner started there with Claude Code or Codex. Each
+runs on the owner's **computer** (the connector), in the board's project, with the owner's own
+settings. The owner watches it live, answers its **requests** (what the agent would ask in the
+terminal) and writes to it; Stop ends the turn. A conversation is "working", "needs you" (a request
+waits), "your turn" (the turn ended) or "stopped" (it failed, or the computer went away mid-turn).
+While the computer is offline, no conversation starts.
+
 **Reference**: how a card or a decision is named for an agent: “<title>” · boardchief:<board>/<card>,
 and boardchief:<board>/<card>#<decision>.
 

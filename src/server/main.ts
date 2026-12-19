@@ -8,7 +8,8 @@ import { openDb } from "../core/db.ts";
 import { Store } from "../core/store.ts";
 import { accessConfigFromEnv, createAccessVerifier } from "./access.ts";
 import { createApp } from "./app.ts";
-import { attachChanges } from "./socket.ts";
+import { Runs } from "../core/runs.ts";
+import { Hub } from "./socket.ts";
 
 const { values } = parseArgs({
   options: {
@@ -29,7 +30,9 @@ if (!local && !access) throw new Error(`Serving on ${values.host} needs Cloudfla
 const sessionsRoot = join(dirname(resolve(values.data)), "sessions");
 const verifyAccess = access ? createAccessVerifier(access) : undefined;
 const mediaRoot = join(dirname(resolve(values.data)), "media");
-const app = createApp(store, { sessionsRoot, mediaRoot, ...(verifyAccess ? { verifyAccess } : {}) });
+const runs = new Runs(store);
+const hub = new Hub(store, runs);
+const app = createApp(store, { sessionsRoot, mediaRoot, runs, hub, ...(verifyAccess ? { verifyAccess } : {}) });
 
 const dist = resolve(import.meta.dirname, "../../dist");
 if (!values.dev) {
@@ -44,4 +47,4 @@ if (!values.dev) {
 const server = serve({ fetch: app.fetch, port: Number(values.port), hostname: values.host }, (info) => {
   console.log(`BoardChief on http://${info.address}:${info.port} (data: ${values.data})`);
 });
-attachChanges(server as import("node:http").Server, store, verifyAccess);
+hub.attach(server as import("node:http").Server, verifyAccess);

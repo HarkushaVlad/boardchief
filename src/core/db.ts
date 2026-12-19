@@ -63,6 +63,36 @@ const MIGRATIONS: string[] = [
   // Groups are gone: a group card stays as a plain card, its cards stand alone.
   `ALTER TABLE cards DROP COLUMN group_id;
    ALTER TABLE cards DROP COLUMN is_group;`,
+  // Conversations started from the board, run by the owner's computer (core/run.ts).
+  `CREATE TABLE runs (
+    id TEXT PRIMARY KEY,
+    board_id TEXT NOT NULL,
+    card_id TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    session_id TEXT,
+    title TEXT,
+    cwd TEXT,
+    state TEXT NOT NULL,
+    error TEXT,
+    config TEXT NOT NULL DEFAULT '[]',
+    usage TEXT,
+    rev INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (board_id, card_id) REFERENCES cards(board_id, id) ON DELETE CASCADE ON UPDATE CASCADE
+  );
+  CREATE INDEX runs_by_card ON runs (board_id, card_id, created_at);
+  CREATE TABLE run_items (
+    run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    rev INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    at TEXT NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (run_id, key)
+  );
+  CREATE INDEX run_items_by_rev ON run_items (run_id, rev);`,
 ];
 
 export type Db = DatabaseSync;

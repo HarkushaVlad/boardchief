@@ -84,6 +84,32 @@ for Codex the MCP server runs it while it is open. The server keeps them beside 
 `BoardChief-Card: <card id>` trailer are linked to the card's decisions before them. On the card
 page a decision opens its conversation; agents read it with `boardchief_read_decision`.
 
+### Conversations started from the board
+
+The owner starts Claude Code or Codex on a card from its page ("New conversation"), watches it work
+live, answers what it asks and writes to it, from the computer or the phone. The agents run on the
+owner's computer, in the board's project folder, with the owner's own settings: the same
+permissions, model and MCP servers as in the terminal. What the agent would ask in the terminal
+comes to the board as a request.
+
+The connector does it (`connector/`, its own package so the server's image does not carry the
+agents): one outgoing WebSocket to the board (`/api/computer`, with the Access token from
+`agent.env`, or straight to a board on this machine), and nothing but "run this agent on this card
+in this board's project". It drives the agents over the Agent Client Protocol through their
+adapters (`@agentclientprotocol/claude-agent-acp`, `@agentclientprotocol/codex-acp`), so both
+stream text, thinking, tool calls, plans and permission requests in one shape. A session is the
+agent's own: a later message resumes it, even after the connector restarted. Project folders come
+from `~/.config/boardchief/projects.json`, which `src/agent/connect.ts` fills.
+
+```bash
+node connector/install.ts     # npm ci in connector/, then a systemd user service
+journalctl --user -u boardchief-connector -f
+```
+
+While no computer is connected, "New conversation" is off and says so; a computer that leaves
+mid-turn stops its turns. The server keeps each conversation and its items in SQLite (`runs`,
+`run_items`); pages watch one over `/api/socket` and get each change as the agent streams it.
+
 ## On a server
 
 Anywhere but 127.0.0.1 the server only starts behind Cloudflare Access
@@ -98,6 +124,9 @@ Anywhere but 127.0.0.1 the server only starts behind Cloudflare Access
 - `src/mcp`: the MCP server for agents; `src/agent`: what runs on the agent's computer (the
   connection, the conversation upload, Claude Code's hooks, the installer).
 - `src/core/sessions.ts`: the conversation archive and its links to decisions.
+- `src/core/run.ts`, `src/core/runs.ts`: conversations started from the board, ACP updates folded
+  into items; `src/server/socket.ts`: the pages' and the computer's WebSockets;
+  `connector/`: the service on the owner's computer that runs the agents.
 - `src/web`: the page (React, React Router, dnd-kit, Motion), built on BoardUI (React Aria +
   Tailwind CSS v4; components are source in `src/web/components`, added with
   `npx boardui add <name> --dir src/web`). Each card has its own address, `/b/<board>/c/<card>`.

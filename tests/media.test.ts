@@ -8,6 +8,7 @@ import sharp from "sharp";
 import { openDb } from "../src/core/db.ts";
 import { Store } from "../src/core/store.ts";
 import { createApp } from "../src/server/app.ts";
+import { live } from "./live.ts";
 import type { Card } from "../src/core/model.ts";
 
 function setup() {
@@ -15,7 +16,7 @@ function setup() {
   const store = new Store(openDb(join(dir, "board.db")));
   store.createBoard({ id: "demo", title: "Demo" });
   const card = store.createCard("demo", { title: "New header" });
-  const app = createApp(store, { sessionsRoot: join(dir, "sessions"), mediaRoot: join(dir, "media") });
+  const app = createApp(store, { ...live(store), sessionsRoot: join(dir, "sessions"), mediaRoot: join(dir, "media") });
   const json = (path: string, body: unknown) => app.request(`/api${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return { store, card, app, json };
 }

@@ -455,7 +455,8 @@ export class Store {
       });
   }
 
-  private event(boardId: string, cardId: string | null, actor: Actor, kind: string, summary: string) {
+  /** One line of the board's history. */
+  event(boardId: string, cardId: string | null, actor: Actor, kind: string, summary: string) {
     this.db.prepare("INSERT INTO events (board_id, card_id, at, actor, kind, summary) VALUES (?, ?, ?, ?, ?, ?)")
       .run(boardId, cardId, now(), actor, kind, summary);
   }

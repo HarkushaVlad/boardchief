@@ -10,6 +10,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { openDb } from "../src/core/db.ts";
 import { Store } from "../src/core/store.ts";
 import { createApp } from "../src/server/app.ts";
+import { live } from "./live.ts";
 
 let server: ServerType;
 let client: Client;
@@ -19,7 +20,7 @@ const project = join(dir, "project");
 before(async () => {
   const store = new Store(openDb(join(dir, "board.db")));
   store.createBoard({ id: "iskra", title: "Iskra" });
-  const port: number = await new Promise((done) => { server = serve({ fetch: createApp(store, { sessionsRoot: join(dir, "sessions"), mediaRoot: join(dir, "sessions", "media") }).fetch, port: 0, hostname: "127.0.0.1" }, (info) => done(info.port)); });
+  const port: number = await new Promise((done) => { server = serve({ fetch: createApp(store, { ...live(store), sessionsRoot: join(dir, "sessions"), mediaRoot: join(dir, "sessions", "media") }).fetch, port: 0, hostname: "127.0.0.1" }, (info) => done(info.port)); });
   mkdirSync(join(project, ".boardchief"), { recursive: true });
   writeFileSync(join(project, ".boardchief", "project.json"), JSON.stringify({ board: "iskra" }));
   client = new Client({ name: "test", version: "1" });

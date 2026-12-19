@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Board, Card, CardWithDecisions, Decision, Media } from "../core/model.ts";
 import type { DecisionLink } from "../core/conversation.ts";
+import type { Run, RunItem } from "../core/run.ts";
+import { reportProblem } from "./ui.tsx";
 
 export class ApiError extends Error {}
 
@@ -33,10 +35,16 @@ export interface BoardData {
   board: Board;
   cards: Card[];
   decisions: Decision[];
+  /** Conversations at work on the board's cards, or waiting on the owner. */
+  runs: Run[];
+  /** The computer that runs the board's agents, while it is connected. */
+  computer: string | null;
 }
 
 let socket: WebSocket | null = null;
 const listeners = new Set<() => void>();
+/** The conversations this page watches, with what it has of each (the rev it saw last). */
+const watched = new Map<string, { rev: number; listeners: Set<(run: Run, items: RunItem[]) => void> }>();
 
 /**
  * Calls `onChange` whenever anything on the server changes, from this page or anywhere else. One
@@ -57,12 +65,70 @@ function openSocket(retry = 0) {
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   socket = new WebSocket(url);
   const notify = () => { for (const listener of listeners) listener(); };
-  socket.addEventListener("open", () => { if (retry) notify(); retry = 0; });
-  socket.addEventListener("message", notify);
+  const open = socket;
+  socket.addEventListener("open", () => {
+    if (retry) notify();
+    retry = 0;
+    // Watched again from what each already has: nothing streamed while away is lost.
+    for (const [id, entry] of watched) open.send(JSON.stringify({ watch: id, since: entry.rev }));
+  });
+  socket.addEventListener("message", (event) => {
+    const data = String(event.data);
+    if (data === "changed") return notify();
+    const message = JSON.parse(data) as { type: string; run: Run; items: RunItem[] };
+    if (message.type !== "run") return;
+    const entry = watched.get(message.run.id);
+    if (!entry) return;
+    entry.rev = Math.max(entry.rev, message.run.rev);
+    for (const listener of entry.listeners) listener(message.run, message.items);
+  });
   socket.addEventListener("close", () => {
     socket = null;
     window.setTimeout(() => openSocket(retry + 1), Math.min(10_000, 500 * 2 ** retry));
   });
+}
+
+/** Keeps a conversation started from the board live: its run and its items as the agent streams them. */
+export function useRun(runId: string) {
+  const [run, setRun] = useState<Run | null>(null);
+  const [items, setItems] = useState<RunItem[]>([]);
+  useEffect(() => {
+    setRun(null);
+    setItems([]);
+    const listener = (next: Run, changed: RunItem[]) => {
+      setRun(next);
+      if (!changed.length) return;
+      setItems((before) => {
+        const byKey = new Map(before.map((item) => [item.key, item]));
+        for (const item of changed) byKey.set(item.key, item);
+        return [...byKey.values()].sort((a, b) => a.seq - b.seq);
+      });
+    };
+    const entry = watched.get(runId) ?? { rev: 0, listeners: new Set() };
+    entry.rev = 0;
+    entry.listeners.add(listener);
+    watched.set(runId, entry);
+    openSocket();
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ watch: runId, since: 0 }));
+    return () => {
+      entry.listeners.delete(listener);
+      if (entry.listeners.size) return;
+      watched.delete(runId);
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ unwatch: runId }));
+    };
+  }, [runId]);
+  return { run, items };
+}
+
+/** The conversations of a card, and whether the computer that runs them is there. */
+export function useCardRuns(boardId: string, cardId: string) {
+  const [data, setData] = useState<{ runs: Run[]; computer: string | null } | null>(null);
+  const reload = useCallback(() => {
+    api<{ runs: Run[]; computer: string | null }>(cardApi(boardId, cardId, "/runs")).then(setData, (failure: unknown) => reportProblem(failure, "Could not read the conversations"));
+  }, [boardId, cardId]);
+  useEffect(reload, [reload]);
+  useServerChanges(reload);
+  return data;
 }
 
 export function useBoard(boardId: string) {

@@ -8,6 +8,8 @@ import type { Media } from "../core/model.ts";
 import { appendSessionBatch, excerptText, isSessionAgent, readDecisionLinks, readSessionMessages, readSessionMeta, readSessionWindow, sessionOffsets, type DecisionLink } from "../core/sessions.ts";
 import { InvalidError, NotFoundError, Store } from "../core/store.ts";
 import { AccessDenied } from "./access.ts";
+import type { Runs } from "../core/runs.ts";
+import type { Hub } from "./socket.ts";
 
 type Body = Record<string, unknown>;
 
@@ -35,6 +37,9 @@ export interface AppOptions {
   sessionsRoot: string;
   /** Where pictures and videos attached to reviews are kept. */
   mediaRoot: string;
+  /** The conversations started from the board, and the live connections that carry them. */
+  runs: Runs;
+  hub: Hub;
 }
 
 export function createApp(store: Store, options: AppOptions) {
@@ -43,7 +48,7 @@ export function createApp(store: Store, options: AppOptions) {
   // For the container's health check; says nothing about the board.
   app.get("/healthz", (c) => c.text("ok"));
 
-  const { verifyAccess, sessionsRoot, mediaRoot } = options;
+  const { verifyAccess, sessionsRoot, mediaRoot, runs, hub } = options;
   if (verifyAccess) {
     app.use("*", async (c, next) => {
       try {
@@ -73,7 +78,7 @@ export function createApp(store: Store, options: AppOptions) {
 
   api.get("/boards/:board", (c) => {
     const boardId = c.req.param("board");
-    return c.json({ board: store.board(boardId), cards: store.cards(boardId), decisions: store.decisions(boardId) });
+    return c.json({ board: store.board(boardId), cards: store.cards(boardId), decisions: store.decisions(boardId), runs: runs.active(boardId), computer: hub.online(boardId)?.name ?? null });
   });
 
   api.get("/boards/:board/cards/:card", async (c) => {
@@ -263,6 +268,77 @@ export function createApp(store: Store, options: AppOptions) {
     const number = (name: string) => (c.req.query(name) === undefined ? undefined : Number(c.req.query(name)));
     const excerpt = excerptText(messages, link.message, { before: number("before"), after: number("after"), thinking: c.req.query("thinking") === "true" });
     return c.json({ ...found, link, meta: await readSessionMeta(sessionsRoot, link.agent, link.sessionId), excerpt });
+  });
+
+  // ---------- conversations started from the board ----------
+
+  api.get("/boards/:board/cards/:card/runs", (c) => {
+    const boardId = c.req.param("board");
+    store.card(boardId, c.req.param("card"));
+    return c.json({ runs: runs.forCard(boardId, c.req.param("card")), computer: hub.online(boardId)?.name ?? null });
+  });
+
+  api.post("/boards/:board/cards/:card/runs", async (c) => {
+    const boardId = c.req.param("board");
+    const cardId = c.req.param("card");
+    const body = await c.req.json<Body>();
+    if (!isSessionAgent(body.agent)) throw new InvalidError("Say which agent: claude-code or codex.");
+    const computer = hub.online(boardId);
+    if (!computer) throw new InvalidError("The computer that runs agents for this board is offline.");
+    const run = runs.start(boardId, cardId, body.agent, String(body.text ?? ""));
+    const card = store.card(boardId, cardId);
+    // The agent starts from the card: the owner's message, and where the work is written down.
+    const text = `${runs.items(run.id)[0]!.text}\n\n(This conversation is about the card “${card.title}” · boardchief:${boardId}/${cardId}. Read it with boardchief_get_card first, and keep it true as you work.)`;
+    hub.send(boardId, { type: "prompt", run: run.id, agent: run.agent, sessionId: null, cwd: computer.dir, text, board: boardId, card: cardId });
+    hub.changed();
+    return c.json({ run }, 201);
+  });
+
+  api.get("/runs/:run", (c) => {
+    const run = runs.run(c.req.param("run"));
+    return c.json({ run, items: runs.items(run.id, Number(c.req.query("since")) || 0) });
+  });
+
+  api.post("/runs/:run/messages", async (c) => {
+    const run = runs.run(c.req.param("run"));
+    const body = await c.req.json<Body>();
+    const computer = hub.online(run.boardId);
+    if (!computer) throw new InvalidError("The computer that runs agents for this board is offline.");
+    const item = runs.say(run.id, String(body.text ?? ""));
+    hub.send(run.boardId, { type: "prompt", run: run.id, agent: run.agent, sessionId: run.sessionId, cwd: run.cwd ?? computer.dir, text: item.text!, board: run.boardId, card: run.cardId });
+    hub.runChanged(run.id, [item]);
+    hub.changed();
+    return c.json({ item }, 201);
+  });
+
+  api.post("/runs/:run/cancel", (c) => {
+    const run = runs.run(c.req.param("run"));
+    hub.send(run.boardId, { type: "cancel", run: run.id });
+    return c.body(null, 204);
+  });
+
+  api.post("/runs/:run/permissions/:request", async (c) => {
+    const run = runs.run(c.req.param("run"));
+    const body = await c.req.json<Body>();
+    if (typeof body.optionId !== "string") throw new InvalidError("Pick one of the request's options: optionId.");
+    if (!hub.online(run.boardId)) throw new InvalidError("The computer that runs agents for this board is offline.");
+    const item = runs.answer(run.id, c.req.param("request"), body.optionId);
+    hub.send(run.boardId, { type: "permission", run: run.id, requestId: c.req.param("request"), optionId: body.optionId });
+    hub.runChanged(run.id, [item]);
+    hub.changed();
+    return c.json({ item });
+  });
+
+  api.post("/runs/:run/config", async (c) => {
+    const run = runs.run(c.req.param("run"));
+    const body = await c.req.json<Body>();
+    if (typeof body.configId !== "string" || typeof body.value !== "string") throw new InvalidError("Say which setting and its value: configId, value.");
+    const option = run.config.find((entry) => entry.id === body.configId);
+    if (!option?.options.some((choice) => choice.value === body.value)) throw new InvalidError("Pick one of the setting's values.");
+    hub.send(run.boardId, { type: "config", run: run.id, configId: body.configId, value: body.value });
+    runs.setConfig(run.id, body.configId, body.value);
+    hub.runChanged(run.id, []);
+    return c.json({ run: runs.run(run.id) });
   });
 
   app.route("/api", api);

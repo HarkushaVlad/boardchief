@@ -41,8 +41,9 @@ const FLY_MS = 200;
 const UNDO_TOAST = "swipeview-undo";
 const MOVE_TARGETS: Status[] = ["backlog", "todo", "in-progress", "archived"];
 /** How many cards of the stack show above and below the open one. */
-const SHOWN_ABOVE = 2;
-const SHOWN_BELOW = 4;
+/** How many cards of the stack show around the open one: fewer on a phone, so the open card keeps its room. */
+const SHOWN = { roomy: { above: 2, below: 4 }, tight: { above: 1, below: 2 } };
+const TIGHT = "(max-width: 639px), (max-height: 760px)";
 const STACK_SPRING = { type: "spring", stiffness: 520, damping: 42, mass: 0.8 } as const;
 
 /** Where the owner is in one card's review. */
@@ -58,6 +59,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   const navigate = useNavigate();
   // The cards are taken once: the stack does not reshuffle while the owner works through it.
   const [queue, setQueue] = useState<Card[] | null>(null);
+  const tight = useMedia(TIGHT);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   const [pending, setPending] = useState<Pending | null>(null);
@@ -219,15 +221,16 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   const decidedCount = Object.keys(decided).length;
   // The stack goes round: the cards above are the ones before, from its end too; each shows once.
   const others = visible.length - 1;
-  const belowCount = Math.min(SHOWN_BELOW, others);
-  const aboveCount = Math.min(SHOWN_ABOVE, others - belowCount);
+  const shown = tight ? SHOWN.tight : SHOWN.roomy;
+  const belowCount = Math.min(shown.below, others);
+  const aboveCount = Math.min(shown.above, others - belowCount);
   const around = (offset: number) => visible[(((position + offset) % visible.length) + visible.length) % visible.length]!;
   const above = Array.from({ length: aboveCount }, (_, index) => ({ card: around(index - aboveCount), offset: index - aboveCount }));
   const below = Array.from({ length: belowCount }, (_, index) => ({ card: around(index + 1), offset: index + 1 }));
   const hidden = others - aboveCount - belowCount;
 
   return (
-    <main className="mx-auto flex h-dvh w-full max-w-xl flex-col gap-3 px-4 py-4">
+    <main className="mx-auto flex h-dvh w-full max-w-xl flex-col gap-3 overflow-x-clip px-3 py-3 sm:px-4 sm:py-4">
       <header className="flex items-center gap-2">
         <RouteButton variant="secondary" size="small" iconOnly leadingIcon={RiArrowLeftLine} aria-label={cardId ? "Back to the card" : "Back to the board"} to={exit} />
         <h1 className="text-headline-medium text-text-primary">Swipeview</h1>
@@ -274,7 +277,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
                       <Button variant="secondary" size="small" onClick={() => decide("save", here.draft)}>Later</Button>
                       <span className="ms-auto">Move to</span>
                       <ButtonGroup size="small" aria-label="Move to">
-                        {MOVE_TARGETS.map((status) => <ButtonGroupItem key={status} size="small" leadingIcon={STATUS_ICONS[status]} onClick={() => fly("right", () => decide("move", here.draft, status))}>{STATUS_LABELS[status]}</ButtonGroupItem>)}
+                        {MOVE_TARGETS.map((status) => <ButtonGroupItem key={status} size="small" leadingIcon={STATUS_ICONS[status]} aria-label={STATUS_LABELS[status]} title={STATUS_LABELS[status]} onClick={() => fly("right", () => decide("move", here.draft, status))}><span className="max-sm:hidden">{STATUS_LABELS[status]}</span></ButtonGroupItem>)}
                       </ButtonGroup>
                     </div>
                   </>
@@ -554,6 +557,8 @@ function SwipeCard({ entering, leaving, canLeft, canRight, canUp, canDown, label
       animate={{ x: 0, y: 0, scale: 1, opacity: 1 }}
       transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
       drag
+      // A gesture keeps the direction it starts in: sideways answers, up or down changes the card.
+      dragDirectionLock
       dragSnapToOrigin
       // Up and down follow the finger where the stack goes on, and resist where it ends.
       dragElastic={{ left: 0.8, right: 0.8, top: canUp ? 0.8 : 0.15, bottom: canDown ? 0.8 : 0.15 }}
@@ -579,10 +584,20 @@ function SwipeCard({ entering, leaving, canLeft, canRight, canUp, canDown, label
         </span>
       ) : null}
       {/* Long content scrolls inside the card; on a touch screen it then pans instead of dragging. */}
-      <div ref={scroller} className={cx("grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-6", overflows && "touch-pan-y")}>
+      <div ref={scroller} className={cx("grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-4 sm:p-6", overflows && "touch-pan-y")}>
         {children}
       </div>
     </motion.article>
   );
 }
 
+function useMedia(query: string) {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const change = () => setMatches(list.matches);
+    list.addEventListener("change", change);
+    return () => list.removeEventListener("change", change);
+  }, [query]);
+  return matches;
+}

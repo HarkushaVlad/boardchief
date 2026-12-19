@@ -6,8 +6,8 @@ import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { Divider } from "@/components/base/divider/divider";
 import { Chip } from "@/components/base/badges/chip";
-import { Input } from "@/components/base/input/input";
-import { Textarea } from "@/components/base/textarea/textarea";
+import { TextField } from "@/components/base/input/input";
+import { Textarea, TextareaBase } from "@/components/base/textarea/textarea";
 import { RiAddLine, RiArrowDownSLine, RiArrowGoBackLine, RiArrowLeftLine, RiArrowUpSLine, RiChat3Line, RiCheckLine, RiCheckboxBlankCircleLine, RiCloseLine, RiDeleteBinLine, RiErrorWarningLine, RiGitCommitLine, RiPencilLine, RiPriceTag3Line, RiUserLine } from "@remixicon/react";
 import { AlertDialog, ModalTrigger } from "@/components/base/modal/modal";
 import { Select, SelectItem } from "@/components/base/select/select";
@@ -45,10 +45,10 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
   const patch = (body: Record<string, unknown>) => act(() => send(cardApi(boardId, cardId), "PATCH", body));
 
   return (
-    <main className="mx-auto grid w-full max-w-215 content-start gap-4 px-4 pt-2 pb-16">
+    <main className="mx-auto grid w-full max-w-215 grid-cols-[minmax(0,1fr)] content-start gap-4 px-4 pt-2 pb-16">
       <header className="sticky top-0 z-10 flex items-center gap-2 bg-background-full py-2">
         <Button variant="secondary" size="small" iconOnly leadingIcon={RiArrowLeftLine} aria-label="Back to the board" onClick={back} />
-        <EditableTitle value={card.title} onSave={(title) => patch({ title })} />
+        <span className="flex-1" />
         <Select aria-label="Column" size="sm" value={card.status} onChange={(key) => act(() => send(cardApi(boardId, cardId, "/move"), "POST", { status: key as Status }))}>
           {STATUSES.map((status) => {
             const Icon = STATUS_ICONS[status];
@@ -68,6 +68,7 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
           />
         </ModalTrigger>
       </header>
+      <EditableTitle value={card.title} onSave={(title) => patch({ title })} />
       <TagsRow boardId={boardId} card={card} onSave={patch} />
 
       <ReviewPanel card={card} deckPath={cardSwipeviewPath(boardId, cardId)} boardId={boardId} onRespond={(verdict, draft) => act(() => send(cardApi(boardId, cardId, "/review/respond"), "POST", { verdict, answers: draft.answers, checks: draft.checks, comment: draft.comment.trim() || null }))} />
@@ -83,19 +84,20 @@ function EditableTitle({ value, onSave }: { value: string; onSave: (value: strin
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   return (
-    <Input
-      className="min-w-0 flex-1"
-      fieldClassName="bg-transparent"
-      inputClassName="text-title-3-semibold"
-      value={draft}
-      aria-label="Title"
-      onChange={setDraft}
-      onBlur={() => { if (draft.trim() && draft.trim() !== value) onSave(draft); else setDraft(value); }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") (event.target as HTMLInputElement).blur();
-        if (event.key === "Escape") { setDraft(value); (event.target as HTMLInputElement).blur(); }
-      }}
-    />
+    // A field that wraps like a heading: a long title reads in full on a phone. Enter saves, it never makes a new line.
+    <TextField className="-mt-2 -mb-1" value={draft} aria-label="Title" onChange={(next) => setDraft(next.replace(/\n/g, " "))}>
+      <TextareaBase
+        rows={1}
+        autoResize
+        fieldClassName="border-transparent bg-transparent shadow-none"
+        className="text-title-2-medium"
+        onBlur={() => { if (draft.trim() && draft.trim() !== value) onSave(draft); else setDraft(value); }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+          if (event.key === "Escape") { setDraft(value); event.currentTarget.blur(); }
+        }}
+      />
+    </TextField>
   );
 }
 
@@ -343,7 +345,7 @@ function TagsRow({ boardId, card, onSave }: { boardId: string; card: CardWithDec
   const [editing, setEditing] = useState(false);
   return (
     <>
-      <div className="-mt-2 flex flex-wrap items-center gap-1.5 ps-10">
+      <div className="-mt-2 flex flex-wrap items-center gap-1.5 ps-3">
         {card.tags.map((tag) => <Chip key={tag} variant="caption" color={tagColor(tag)} className="gap-1"><RiPriceTag3Line size={12} aria-hidden="true" />{tag}</Chip>)}
         {card.blockedBy ? <Chip variant="caption" color="rose" className="gap-1"><RiErrorWarningLine size={12} aria-hidden="true" />Blocked</Chip> : null}
         <LinkButton variant="secondary" size="xs" leadingIcon={editing ? RiCloseLine : RiPriceTag3Line} aria-expanded={editing} onClick={() => setEditing((value) => !value)}>

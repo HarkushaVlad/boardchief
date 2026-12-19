@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Select, SelectItem } from "@/components/base/select/select";
 import { Button, buttonStyles } from "@/components/base/buttons/button";
 import { Dropdown, DropdownDivider, DropdownGroup, DropdownItem, DropdownPopover, DropdownTrigger } from "@/components/base/dropdown/dropdown";
 import { LinkButton } from "@/components/base/buttons/link-button";
@@ -9,7 +10,8 @@ import { Textarea } from "@/components/base/textarea/textarea";
 import { cx } from "@/utils/cx";
 import { RiArrowDownSLine, RiChat3Line, RiChatNewLine, RiCheckLine, RiCloseLine, RiReplyLine, RiRobot2Line, RiStackLine, RiUserLine, type RemixiconComponentType } from "@remixicon/react";
 import { agentName } from "./Conversation.tsx";
-import type { CardRuns } from "./api.ts";
+import { OFFLINE } from "./Runs.tsx";
+import { useCardRuns, type CardRuns } from "./api.ts";
 import type { SessionAgent } from "../core/conversation.ts";
 import { Markdown } from "./Markdown.tsx";
 import { AttachButton, MediaRow, useAttach } from "./Media.tsx";
@@ -217,12 +219,36 @@ function SendBack({ disabled, conversations, onSend }: { disabled: boolean; conv
             {row(RiChatNewLine, "In a new Codex conversation", "Starts from the card and what you found", { agent: "codex" })}
           </DropdownGroup>
         ) : (
-          <p className="px-2 py-1 text-caption-1-regular text-text-secondary">Your computer is offline: start the BoardChief connector to have an agent fix it now.</p>
+          <p className="px-2 py-1 text-caption-1-regular text-text-secondary">{OFFLINE}</p>
         )}
         <DropdownDivider />
         {row(RiReplyLine, "Only send it back", "An agent picks it up with the card")}
       </DropdownPopover>
     </Dropdown>
+  );
+}
+
+/**
+ * Where a card sent back from Swipeview is fixed, chosen before the swipe: its conversation when
+ * the computer is on, else nowhere yet.
+ */
+export function FixInPicker({ boardId, cardId, value, onChange }: { boardId: string; cardId: string; value: FixIn | null | undefined; onChange: (to: FixIn | null) => void }) {
+  const data = useCardRuns(boardId, cardId);
+  const online = Boolean(data?.computer);
+  const last = data ? lastConversation(data) : null;
+  const options: Array<{ id: string; label: string; to: FixIn | null }> = [
+    ...(online && last ? [{ id: "its", label: `In its conversation: ${last.title}`, to: last.to }] : []),
+    ...(online ? [{ id: "claude-code", label: "In a new Claude Code conversation", to: { agent: "claude-code" } as FixIn }, { id: "codex", label: "In a new Codex conversation", to: { agent: "codex" } as FixIn }] : []),
+    { id: "none", label: online ? "Nowhere yet: only send it back" : "Only send it back (the computer is offline)", to: null },
+  ];
+  const chosen = options.find((option) => JSON.stringify(option.to) === JSON.stringify(value ?? null)) ?? null;
+  // Until the owner picks, the first option holds: the conversation that worked on the card.
+  useEffect(() => { if (data && value === undefined) onChange(options[0]!.to); }, [data, value]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!data) return null;
+  return (
+    <Select aria-label="If sent back, fix it" label="If sent back, fix it" size="sm" value={chosen?.id ?? "none"} onChange={(key) => onChange(options.find((option) => option.id === key)?.to ?? null)}>
+      {options.map((option) => <SelectItem key={option.id} id={option.id} textValue={option.label}>{option.label}</SelectItem>)}
+    </Select>
   );
 }
 

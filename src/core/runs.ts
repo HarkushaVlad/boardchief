@@ -23,7 +23,8 @@ function runFromRow(row: Row): Run {
     agent: row.agent as SessionAgent,
     sessionId: (row.session_id as string | null) ?? null,
     continues: row.continues === 1,
-    title: (row.title as string | null) ?? null,
+    // Titles kept before the board cut its note off are cut on the way out.
+    title: ownWords((row.title as string | null) ?? null),
     cwd: (row.cwd as string | null) ?? null,
     state: row.state as RunState,
     error: (row.error as string | null) ?? null,
@@ -79,7 +80,7 @@ export class Runs {
     const at = now();
     return transaction(this.db, () => {
       this.db.prepare("INSERT INTO runs (id, board_id, card_id, agent, session_id, title, continues, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?)")
-        .run(id, boardId, cardId, agent, from?.sessionId ?? null, from?.title ?? null, from ? 1 : 0, at, at);
+        .run(id, boardId, cardId, agent, from?.sessionId ?? null, from ? from.title : ownWords(text.split("\n").find((line) => line.trim()) ?? null), from ? 1 : 0, at, at);
       this.put(id, [{ key: `user:${at}`, kind: "user", at, text: message, ...(attachments.length ? { attachments } : {}) }]);
       this.store.event(boardId, cardId, "owner", "run.start", `Started ${agent === "codex" ? "Codex" : "Claude Code"} on ${card.title}`);
       return this.run(id);
@@ -141,7 +142,8 @@ export class Runs {
 
   private applyRun(runId: string, fold: Fold) {
     const { title, usage, config } = fold.run;
-    if (title !== undefined) this.db.prepare("UPDATE runs SET title = ? WHERE id = ?").run(title, runId);
+    // An agent that titles the conversation by its first message would show the board's note on it.
+    if (title !== undefined) this.db.prepare("UPDATE runs SET title = ? WHERE id = ?").run(ownWords(title), runId);
     // The agent reports the cost now and then: a report without it keeps the last one.
     if (usage) this.db.prepare("UPDATE runs SET usage = ? WHERE id = ?").run(JSON.stringify({ ...usage, cost: usage.cost ?? this.run(runId).usage?.cost ?? null }), runId);
     if (config !== undefined) this.db.prepare("UPDATE runs SET config = ? WHERE id = ?").run(JSON.stringify(config), runId);
@@ -208,4 +210,11 @@ function clean(text: string, attachments: Attachment[]): string {
   if (typeof text !== "string" || (!text.trim() && !attachments.length)) throw new InvalidError("Write what the agent should do.");
   if (text.length > MAX_MESSAGE) throw new InvalidError(`Keep a message under ${MAX_MESSAGE} characters.`);
   return text.trim();
+}
+
+/** A conversation's title in the owner's words: the board's note on the card is cut off, and it stays one short line. */
+function ownWords(title: string | null): string | null {
+  const own = title?.replace(/\s*\((?:This conversation is about|Sent from the board)[\s\S]*$/u, "").trim();
+  if (!own) return null;
+  return own.length > 80 ? `${own.slice(0, 79).trimEnd()}…` : own;
 }

@@ -300,12 +300,14 @@ function Column({ boardId, status, cards, byId, sort, onSort, folded, onToggleFo
           <h2 className="text-body-2-semibold text-text-primary">{label}</h2>
           <Counter>{cards.length}</Counter>
         </button>
-        <ColumnSort label={label} sort={sort} onSort={onSort} />
+        {/* Sorting needs two cards to mean anything. */}
+        {cards.length > 1 ? <ColumnSort label={label} sort={sort} onSort={onSort} /> : null}
         {onClose ? <LinkButton variant="secondary" size="xs" leadingIcon={RiContractLeftLine} aria-label={`Fold ${label}`} title={`Fold ${label}`} onClick={onClose} /> : null}
-        {cards.length || composing ? <LinkButton variant="secondary" size="xs" leadingIcon={RiAddLine} aria-label={`New card in ${label}`} title={`New card in ${label}`} onClick={onCompose} /> : null}
+        {/* An empty column offers "Add a card" in its body; on a phone, where columns stack, only this plus, so empty ones stay one line. */}
+        <LinkButton variant="secondary" size="xs" className={cx(!cards.length && !composing && "md:hidden")} leadingIcon={RiAddLine} aria-label={`New card in ${label}`} title={`New card in ${label}`} onClick={onCompose} />
       </header>
       <div className={cx("relative flex min-h-0 flex-1 flex-col", folded && "max-md:hidden")}>
-        <div ref={setNodeRef} onScroll={fade.onScroll} className="flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 max-md:overflow-visible">
+        <div ref={setNodeRef} onScroll={fade.onScroll} className={cx("flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 max-md:overflow-visible", !cards.length && !composing && "max-md:min-h-2 max-md:pb-1")}>
           {composing ? <Composer boardId={boardId} status={status} onClose={onCloseComposer} onCreated={onCreated} /> : null}
           <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy}>
             <ol className="flex flex-col gap-2">
@@ -315,7 +317,7 @@ function Column({ boardId, status, cards, byId, sort, onSort, folded, onToggleFo
             </ol>
           </SortableContext>
           {!cards.length && !composing ? (
-            <Button variant="secondary" size="small" leadingIcon={RiAddLine} className="w-full" onClick={onCompose}>Add a card</Button>
+            <Button variant="secondary" size="small" leadingIcon={RiAddLine} className="w-full max-md:hidden" onClick={onCompose}>Add a card</Button>
           ) : null}
         </div>
         <ScrollFade progress={fade.progress} surfaceClassName="from-background-secondary-default" />

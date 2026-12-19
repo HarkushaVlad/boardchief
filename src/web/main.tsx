@@ -28,6 +28,7 @@ function BoardsPage() {
         <h1 className="text-title-2-semibold text-text-primary">Boards</h1>
         <ThemeToggle appearance="segmented" size="small" />
       </header>
+      {!boards.length ? <p className="text-body-regular text-text-secondary">No boards yet. Create one here, or run /boardchief in a project folder with Claude Code or Codex.</p> : null}
       <ul className="grid gap-2">
         {boards.map((board) => (
           <li key={board.id}>

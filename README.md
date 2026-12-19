@@ -46,9 +46,9 @@ node src/agent/install.ts
 ```
 
 It registers the MCP server (`src/mcp/main.ts`) with Claude Code (user scope) and Codex
-(`~/.codex/config.toml`), adds Claude Code hooks (`src/agent/hook.ts`: SessionStart, Stop,
-SessionEnd) and links the `boardchief` skill (`skills/boardchief`) for both. Run it again after
-moving the checkout. Settings live in `~/.config/boardchief/agent.env`, so no secret lands in
+(`~/.codex/config.toml`), adds Claude Code hooks (`src/agent/hook.ts`: SessionStart,
+UserPromptSubmit, PostToolUse, Stop, SessionEnd) and links the `boardchief` skill (`skills/boardchief`) for both. An agent that is not installed is skipped,
+and it prints the next steps. Run it again after moving the checkout. Settings live in `~/.config/boardchief/agent.env`, so no secret lands in
 Claude's or Codex's config:
 
 ```bash

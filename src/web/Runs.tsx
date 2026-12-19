@@ -38,6 +38,9 @@ const STATE: Record<RunState, { label: string; color: ChipColor }> = {
 
 const at = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
+/** Why no conversation starts, and what puts it right: said the same way wherever it shows. */
+export const OFFLINE = "No computer runs agents for this board now. On yours, start the connector (node connector/install.ts) and connect the project with /boardchief.";
+
 /** The card's conversations with its agents, and the button that starts one. */
 export function Conversations({ boardId, cardId, data }: { boardId: string; cardId: string; data: CardRuns | null }) {
   const [starting, setStarting] = useState(false);
@@ -57,13 +60,13 @@ export function Conversations({ boardId, cardId, data }: { boardId: string; card
         <TooltipTrigger>
           {/* A disabled button takes no hover: Focusable gives the tooltip something to hold. */}
           <Focusable><span tabIndex={0} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring">{start}</span></Focusable>
-          <Tooltip>Your computer is offline: start the BoardChief connector on it.</Tooltip>
+          <Tooltip>{OFFLINE}</Tooltip>
         </TooltipTrigger>
       ) : start}
     >
       {data && !rows.length ? (
         <p className="text-body-regular text-text-tertiary">
-          {offline ? "No conversations yet. Agents run on your computer, which is offline now." : "No conversations yet. Start one to have Claude Code or Codex work on this card, here or from your phone."}
+          {offline ? OFFLINE : "No conversations yet. Start one to have Claude Code or Codex work on this card, here or from your phone."}
         </p>
       ) : null}
       <ul className="-mx-2 grid">

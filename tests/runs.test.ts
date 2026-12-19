@@ -120,3 +120,11 @@ async function until(check: () => boolean | Promise<boolean>, ms = 3_000) {
     await new Promise((done) => setTimeout(done, 20));
   }
 }
+
+test("a conversation is titled in the owner's words, without the board's note on the card", () => {
+  const { runs } = fresh();
+  const run = runs.start("demo", "fix-the-thing", "claude-code", "\nFix the login\nIt fails on Safari.");
+  assert.equal(runs.run(run.id).title, "Fix the login");
+  runs.update(run.id, { sessionUpdate: "session_info_update", title: "Say hi (This conversation is about the card “Fix the thing” · boardchief:demo/fix-the-thing. Rea" });
+  assert.equal(runs.run(run.id).title, "Say hi");
+});

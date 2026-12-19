@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { SETTINGS } from "./connection.ts";
+import { BASE, SETTINGS } from "./connection.ts";
 
 const repo = resolve(import.meta.dirname, "../..");
 const mcp = join(repo, "src/mcp/main.ts");
@@ -40,10 +40,25 @@ function isLink(path: string) {
   }
 }
 
+/** Whether a command is on this computer: an agent that is not installed is left out, and said so. */
+function has(command: string) {
+  try {
+    execFileSync(command, ["--version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+const claude = has("claude");
+const codex = has("codex");
+if (!claude && !codex) throw new Error("Neither Claude Code (claude) nor Codex (codex) is on this computer's PATH: install one, then run this again.");
+
 // ---------- Claude Code ----------
 
+if (claude) {
 const claudeHome = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
 const settingsPath = join(claudeHome, "settings.json");
+mkdirSync(claudeHome, { recursive: true });
 const settings = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, "utf8")) as { hooks?: Record<string, Array<{ matcher?: string; hooks: Array<{ type: string; command: string; timeout?: number }> }>> } : {};
 settings.hooks ??= {};
 const command = `node ${JSON.stringify(hook)}`;
@@ -64,9 +79,11 @@ execFileSync("claude", ["mcp", "add", "-s", "user", "boardchief", "--", "node", 
 done.push("Claude Code: MCP server boardchief (user scope)");
 unlink(join(claudeHome, "skills/bc"));
 link(join(repo, "skills/boardchief"), join(claudeHome, "skills/boardchief"));
+} else done.push("Claude Code: not on this computer, skipped");
 
 // ---------- Codex ----------
 
+if (codex) {
 const codexHome = process.env.CODEX_HOME ?? join(homedir(), ".codex");
 const codexConfig = join(codexHome, "config.toml");
 const toml = existsSync(codexConfig) ? readFileSync(codexConfig, "utf8") : "";
@@ -77,7 +94,12 @@ writeFileSync(codexConfig, `${without.trimEnd()}${without.trim() ? "\n\n" : ""}$
 done.push(`${codexConfig}: MCP server boardchief`);
 unlink(join(codexHome, "skills/bc"));
 link(join(repo, "skills/boardchief"), join(codexHome, "skills/boardchief"));
+} else done.push("Codex: not on this computer, skipped");
 
 console.log(done.map((line) => `- ${line}`).join("\n"));
-if (!existsSync(SETTINGS)) console.log(`\nNext: put BOARDCHIEF_URL (and the Access token, if the board sits behind Cloudflare Access) in ${SETTINGS}.`);
-console.log("Restart Claude Code and Codex to load them.");
+console.log(`
+The agents reach the board at ${BASE}${existsSync(SETTINGS) ? ` (from ${SETTINGS})` : `. For another one, put BOARDCHIEF_URL (and the Access token, if it sits behind Cloudflare Access) in ${SETTINGS}`}.
+Next:
+  1. Restart Claude Code and Codex to load them.
+  2. In a project folder, run /boardchief: it connects the project to a board (a new one, or the one named like the folder).
+  3. To start agents from the board (New conversation on a card): node ${join(repo, "connector/install.ts")}`);

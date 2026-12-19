@@ -72,6 +72,24 @@ function offerCommands(agent: SessionAgent, list: AgentCommand[]) {
   toBoard({ type: "commands", agent, commands: list });
 }
 
+/**
+ * An agent that has not offered its commands yet (a new computer) is asked: a session opened in a
+ * project, with nothing said, makes it list them. The adapter is closed again unless a
+ * conversation took it up meanwhile.
+ */
+async function askCommands(kind: SessionAgent, cwd: string) {
+  const agent = agentFor(kind);
+  try {
+    await agent.ready;
+    await agent.connection.agent.request("session/new", { cwd, mcpServers: [] });
+    for (let waited = 0; !commands[kind] && waited < 20; waited += 1) await new Promise((resolve) => setTimeout(resolve, 500));
+    if (!commands[kind]) log(`${kind} did not list its commands`);
+  } catch (error) {
+    log(`Could not ask ${kind} for its commands:`, problem(error));
+  }
+  if (![...sessions.values()].some((session) => session.agent === kind)) agent.process.kill();
+}
+
 /** Each board's project files (git's view: tracked, and new ones it does not ignore), sent when they change. */
 const sentFiles = new Map<string, string>();
 async function offerFiles() {
@@ -210,7 +228,7 @@ async function work(session: Session) {
     }
   } catch (error) {
     session.queue.length = 0;
-    toBoard({ type: "failed", run: session.run, error: problem(error) });
+    toBoard({ type: "failed", run: session.run, error: problem(error, session.agent) });
   } finally {
     session.busy = false;
   }
@@ -229,7 +247,7 @@ async function handle(message: ToComputer) {
         session.queue.push(await promptOf(message, images));
         void work(session);
       } catch (error) {
-        toBoard({ type: "failed", run: message.run, error: problem(error) });
+        toBoard({ type: "failed", run: message.run, error: problem(error, message.agent) });
       }
       return;
     }
@@ -255,7 +273,14 @@ async function handle(message: ToComputer) {
   }
 }
 
-function problem(error: unknown): string {
+/** What went wrong, in words the owner can act on; `kind` names the agent it happened in. */
+function problem(error: unknown, kind?: SessionAgent): string {
+  // -32000: the agent is not signed in on this computer.
+  if (kind && error instanceof acp.RequestError && error.code === -32000) {
+    return kind === "codex"
+      ? "Codex is not signed in on this computer: run “codex login” there, then send again."
+      : "Claude Code is not signed in on this computer: run “claude” there and log in with /login, then send again.";
+  }
   if (error instanceof acp.RequestError) return error.message;
   if (error && typeof error === "object" && "message" in error) return String((error as { message: unknown }).message);
   return String(error);
@@ -280,6 +305,8 @@ function connect(retry = 0) {
     log(`Connected to ${BASE}: ${boards.map((entry) => entry.board).join(", ") || "no projects"}`);
     toBoard({ type: "hello", computer: hostname(), boards, agents: Object.keys(BIN) as SessionAgent[] });
     for (const [agent, list] of Object.entries(commands)) toBoard({ type: "commands", agent: agent as SessionAgent, commands: list });
+    const first = boards[0]?.dir;
+    if (first) for (const kind of Object.keys(BIN) as SessionAgent[]) if (!commands[kind]) void askCommands(kind, first);
     sentFiles.clear();
     void offerFiles();
   });

@@ -31,6 +31,8 @@ export interface Decision {
   /** What was set aside and why. */
   rejected: string | null;
   commits: string[];
+  /** The agent that recorded it (claude-code, codex, …); null for the owner's and older ones. */
+  agent: string | null;
 }
 
 /** A picture or video an agent attached to a review, served at /api/boards/<board>/media/<id>. */

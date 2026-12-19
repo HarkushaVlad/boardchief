@@ -1,8 +1,8 @@
-// Swipeview: a stack of every card that waits on the owner. The card in front is open at its review,
-// a step at a time; the others lie above and below it. Left and right answer the step: no / yes,
-// problem / works, skip / send, send back / done. Text goes in the field on the card, and the swipe
-// sends it. Up and down (a drag, the arrow keys or a click) move through the stack; a decided card
-// leaves it. A decision waits a few seconds before it is sent, so it can be undone.
+// Swipeview: a stack of every card that waits on the owner, endless: up and down (a drag, the arrow
+// keys or a click) go round it. The card in front is open at its review, a step at a time; left and
+// right answer the step: no / yes, problem / works, skip / send, send back / done. Text goes in the
+// field on the card, and the swipe sends it. A decided card leaves the stack. From a card's page,
+// Swipeview holds only that card. A decision waits a few seconds before it is sent, so it can be undone.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform } from "motion/react";
 import { useNavigate } from "react-router";
@@ -29,7 +29,7 @@ import { Markdown } from "./Markdown.tsx";
 import { MediaRow } from "./Media.tsx";
 import { draftSaysSomething, emptyDraft, latestAgentMedia, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
 import { sortCards } from "./sorting.ts";
-import { PageMessage, reportProblem, RouteButton, RouteLink, SectionLabel, useShortcuts } from "./ui.tsx";
+import { PageMessage, reportProblem, RouteButton, RouteLink, SectionLabel, STATUS_ICONS, useShortcuts } from "./ui.tsx";
 
 type Side = "left" | "right";
 /** How the card in front came in: the next or previous step, or from elsewhere in the stack. */
@@ -68,8 +68,9 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   useEffect(() => {
     if (!data || queue) return;
     const waiting = sortCards(data.cards.filter(waitsOnOwner), "manual");
-    setQueue(waiting);
-    setActiveId(waiting.some((card) => card.id === cardId) ? cardId! : waiting[0]?.id ?? null);
+    const taken = cardId ? waiting.filter((card) => card.id === cardId) : waiting;
+    setQueue(taken);
+    setActiveId(taken[0]?.id ?? null);
   }, [data, queue, cardId]);
 
   const visible = useMemo(() => (queue ?? []).filter((card) => !decided[card.id]), [queue, decided]);
@@ -132,9 +133,9 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     update({ step: here.step - 1, text: textFor(previous, here.draft) });
   }
 
-  /** Up and down the stack: +1 is the card below. */
+  /** Up and down the stack, round and round: +1 is the card below. */
   function moveBy(delta: number) {
-    const next = visible[position + delta];
+    const next = visible.length > 1 && delta ? visible[(((position + delta) % visible.length) + visible.length) % visible.length] : undefined;
     if (!next || leaving) return;
     buzz();
     setEntering("card");
@@ -155,7 +156,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     setDecided({ ...decided, [card.id]: verdict });
     // The card below takes its place; at the bottom of the stack, the one above.
     setEntering("card");
-    setActiveId((visible[position + 1] ?? visible[position - 1])?.id ?? null);
+    setActiveId(visible.length > 1 ? visible[(position + 1) % visible.length]!.id : null);
   }
 
   function undo() {
@@ -216,17 +217,21 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   if (!queue) return <PageMessage loading>Loading the review…</PageMessage>;
   const exit = cardId ? cardPath(boardId, cardId) : boardPath(boardId);
   const decidedCount = Object.keys(decided).length;
-  const above = visible.slice(Math.max(0, position - SHOWN_ABOVE), Math.max(0, position));
-  const below = visible.slice(position + 1, position + 1 + SHOWN_BELOW);
-  const moreAbove = Math.max(0, position - SHOWN_ABOVE);
-  const moreBelow = Math.max(0, visible.length - position - 1 - SHOWN_BELOW);
+  // The stack goes round: the cards above are the ones before, from its end too; each shows once.
+  const others = visible.length - 1;
+  const belowCount = Math.min(SHOWN_BELOW, others);
+  const aboveCount = Math.min(SHOWN_ABOVE, others - belowCount);
+  const around = (offset: number) => visible[(((position + offset) % visible.length) + visible.length) % visible.length]!;
+  const above = Array.from({ length: aboveCount }, (_, index) => ({ card: around(index - aboveCount), offset: index - aboveCount }));
+  const below = Array.from({ length: belowCount }, (_, index) => ({ card: around(index + 1), offset: index + 1 }));
+  const hidden = others - aboveCount - belowCount;
 
   return (
     <main className="mx-auto flex h-dvh w-full max-w-xl flex-col gap-3 px-4 py-4">
       <header className="flex items-center gap-2">
         <RouteButton variant="secondary" size="small" iconOnly leadingIcon={RiArrowLeftLine} aria-label={cardId ? "Back to the card" : "Back to the board"} to={exit} />
         <h1 className="text-headline-medium text-text-primary">Swipeview</h1>
-        {card ? (
+        {card && (queue.length > 1) ? (
           <span className="ms-auto text-body-2-regular text-text-secondary tabular-nums">
             {position + 1} of {visible.length}{decidedCount ? <span className="text-text-tertiary"> · {decidedCount} decided</span> : null}
           </span>
@@ -237,10 +242,9 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
         <>
           {/* The stack: every card that waits on you. The one in front is open; drag it up or down, or click another. */}
           <ol className="flex min-h-0 flex-1 flex-col gap-1.5" aria-label="Cards waiting on you">
-            {moreAbove ? <li className="shrink-0"><LinkButton variant="secondary" size="xs" className="w-full justify-center" onClick={() => moveBy(-position)}>{moreAbove} more above</LinkButton></li> : null}
-            {above.map((entry, index) => (
+            {above.map(({ card: entry, offset }, index) => (
               <motion.li key={entry.id} layout transition={STACK_SPRING} className="shrink-0" style={{ opacity: 0.55 + 0.2 * index }}>
-                <Strip card={entry} progress={progress[entry.id]} onOpen={() => moveBy(visible.indexOf(entry) - position)} />
+                <Strip card={entry} progress={progress[entry.id]} onOpen={() => moveBy(offset)} />
               </motion.li>
             ))}
             <motion.li key={card.id} layout transition={STACK_SPRING} className="my-1 flex min-h-0 flex-1 flex-col gap-2.5" aria-current="true">
@@ -250,8 +254,8 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
                 leaving={leaving}
                 canLeft={sides.leftReady}
                 canRight={sides.rightReady}
-                canUp={position < visible.length - 1}
-                canDown={position > 0}
+                canUp={visible.length > 1}
+                canDown={visible.length > 1}
                 labels={{ left: sides.left ?? "", right: sides.right ?? "" }}
                 onSwipe={(direction) => (direction === "left" || direction === "right" ? answer(direction) : moveBy(direction === "up" ? 1 : -1))}
               >
@@ -270,7 +274,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
                       <Button variant="secondary" size="small" onClick={() => decide("save", here.draft)}>Later</Button>
                       <span className="ms-auto">Move to</span>
                       <ButtonGroup size="small" aria-label="Move to">
-                        {MOVE_TARGETS.map((status) => <ButtonGroupItem key={status} size="small" onClick={() => fly("right", () => decide("move", here.draft, status))}>{STATUS_LABELS[status]}</ButtonGroupItem>)}
+                        {MOVE_TARGETS.map((status) => <ButtonGroupItem key={status} size="small" leadingIcon={STATUS_ICONS[status]} onClick={() => fly("right", () => decide("move", here.draft, status))}>{STATUS_LABELS[status]}</ButtonGroupItem>)}
                       </ButtonGroup>
                     </div>
                   </>
@@ -282,15 +286,15 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
                 <Action side="right" label={sides.right} ready={sides.rightReady} onPress={() => answer("right")} />
               </div>
             </motion.li>
-            {below.map((entry, index) => (
+            {below.map(({ card: entry, offset }, index) => (
               <motion.li key={entry.id} layout transition={STACK_SPRING} className="shrink-0" style={{ opacity: 1 - 0.14 * index, scale: 1 - 0.02 * (index + 1) }}>
-                <Strip card={entry} progress={progress[entry.id]} onOpen={() => moveBy(visible.indexOf(entry) - position)} />
+                <Strip card={entry} progress={progress[entry.id]} onOpen={() => moveBy(offset)} />
               </motion.li>
             ))}
-            {moreBelow ? <li className="shrink-0"><LinkButton variant="secondary" size="xs" className="w-full justify-center" onClick={() => moveBy(visible.length - 1 - position)}>{moreBelow} more below</LinkButton></li> : null}
+            {hidden ? <li className="shrink-0 text-center text-caption-1-regular text-text-tertiary">{hidden} more in the stack</li> : null}
           </ol>
           <p className="flex flex-wrap items-center justify-center gap-1 text-caption-1-regular text-text-tertiary pointer-coarse:hidden">
-            <Kbd>←</Kbd><Kbd>→</Kbd> answer · drag up or down, <Kbd>↑</Kbd><Kbd>↓</Kbd> cards · <Kbd>⌫</Kbd> back · <Kbd>Z</Kbd> undo · <Kbd>Esc</Kbd> leave
+            <Kbd>←</Kbd><Kbd>→</Kbd> answer{visible.length > 1 ? <> · drag up or down, <Kbd>↑</Kbd><Kbd>↓</Kbd> cards</> : null} · <Kbd>⌫</Kbd> back · <Kbd>Z</Kbd> undo · <Kbd>Esc</Kbd> leave
           </p>
         </>
       ) : (

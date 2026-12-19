@@ -104,6 +104,7 @@ function decisionFromRow(row: Row): Decision {
     text: row.text as string,
     rejected: (row.rejected as string | null) ?? null,
     commits: JSON.parse(row.commits as string) as string[],
+    agent: (row.agent as string | null) ?? null,
   };
 }
 
@@ -329,6 +330,7 @@ export class Store {
     by?: Actor;
     commits?: string[];
     at?: string;
+    agent?: string | null;
   }, actor: Actor = "owner"): Decision {
     const card = this.card(boardId, cardId);
     const existing = input.decisionId ? card.decisions.find((entry) => entry.id === input.decisionId) : undefined;
@@ -344,10 +346,11 @@ export class Store {
     const by = input.by ?? existing?.by ?? actor;
     const at = existing?.at ?? input.at ?? now();
     const id = existing?.id ?? `d-${randomBytes(3).toString("hex")}`;
+    const agent = existing ? existing.agent : by === "agent" ? input.agent ?? null : null;
     return transaction(this.db, () => {
-      this.db.prepare(`INSERT INTO decisions (board_id, id, card_id, at, by, text, rejected, commits) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      this.db.prepare(`INSERT INTO decisions (board_id, id, card_id, at, by, text, rejected, commits, agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (board_id, id) DO UPDATE SET text = excluded.text, rejected = excluded.rejected, by = excluded.by, commits = excluded.commits`)
-        .run(boardId, id, cardId, at, by, decisionText, rejected, JSON.stringify(commits));
+        .run(boardId, id, cardId, at, by, decisionText, rejected, JSON.stringify(commits), agent);
       this.db.prepare("UPDATE cards SET updated_at = ? WHERE board_id = ? AND id = ?").run(now(), boardId, cardId);
       this.event(boardId, cardId, actor, existing ? "decision.edit" : "decision.add", `${existing ? "Edited" : "Recorded"} a decision on ${card.title}`);
       return this.decisions(boardId, cardId).find((entry) => entry.id === id)!;

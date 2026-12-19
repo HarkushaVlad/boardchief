@@ -8,7 +8,7 @@ import { Divider } from "@/components/base/divider/divider";
 import { Chip } from "@/components/base/badges/chip";
 import { Input } from "@/components/base/input/input";
 import { Textarea } from "@/components/base/textarea/textarea";
-import { RiAddLine, RiArrowDownSLine, RiArrowLeftLine, RiArrowUpSLine, RiChat3Line, RiCheckLine, RiCheckboxBlankCircleLine, RiCloseLine, RiDeleteBinLine, RiErrorWarningLine, RiGitCommitLine, RiPencilLine, RiPriceTag3Line, RiUserLine } from "@remixicon/react";
+import { RiAddLine, RiArrowDownSLine, RiArrowGoBackLine, RiArrowLeftLine, RiArrowUpSLine, RiChat3Line, RiCheckLine, RiCheckboxBlankCircleLine, RiCloseLine, RiDeleteBinLine, RiErrorWarningLine, RiGitCommitLine, RiPencilLine, RiPriceTag3Line, RiUserLine } from "@remixicon/react";
 import { AlertDialog, ModalTrigger } from "@/components/base/modal/modal";
 import { Select, SelectItem } from "@/components/base/select/select";
 import type { DecisionLink } from "../core/conversation.ts";
@@ -19,7 +19,7 @@ import { Tag, TagGroup } from "@/components/base/tag-group/tag-group";
 import { cx } from "@/utils/cx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 import { cardSwipeviewPath } from "./review.ts";
-import { PageMessage, Panel, reportProblem, RouteLink, SectionLabel, tagColor } from "./ui.tsx";
+import { PageMessage, Panel, reportProblem, RouteLink, SectionLabel, STATUS_ICONS, tagColor } from "./ui.tsx";
 
 function formatDay(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
@@ -50,7 +50,10 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
         <Button variant="secondary" size="small" iconOnly leadingIcon={RiArrowLeftLine} aria-label="Back to the board" onClick={back} />
         <EditableTitle value={card.title} onSave={(title) => patch({ title })} />
         <Select aria-label="Column" size="sm" value={card.status} onChange={(key) => act(() => send(cardApi(boardId, cardId, "/move"), "POST", { status: key as Status }))}>
-          {STATUSES.map((status) => <SelectItem key={status} id={status} textValue={STATUS_LABELS[status]}>{STATUS_LABELS[status]}</SelectItem>)}
+          {STATUSES.map((status) => {
+            const Icon = STATUS_ICONS[status];
+            return <SelectItem key={status} id={status} textValue={STATUS_LABELS[status]}><span className="inline-flex items-center gap-2"><Icon size={14} aria-hidden="true" className="shrink-0 text-foreground-icon-tertiary" />{STATUS_LABELS[status]}</span></SelectItem>;
+          })}
         </Select>
         <ModalTrigger>
           <Button variant="secondary" size="small" iconOnly leadingIcon={RiDeleteBinLine} aria-label="Delete card" />
@@ -65,9 +68,9 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
           />
         </ModalTrigger>
       </header>
+      <TagsRow boardId={boardId} card={card} onSave={patch} />
 
       <ReviewPanel card={card} deckPath={cardSwipeviewPath(boardId, cardId)} boardId={boardId} onRespond={(verdict, draft) => act(() => send(cardApi(boardId, cardId, "/review/respond"), "POST", { verdict, answers: draft.answers, checks: draft.checks, comment: draft.comment.trim() || null }))} />
-      <Labels boardId={boardId} card={card} onSave={patch} />
       <Brief card={card} onSave={patch} />
       <Decisions boardId={boardId} card={card} conversations={conversations} onSave={(body) => act(() => send(cardApi(boardId, cardId, "/decisions"), "POST", body))} onWithdraw={(id) => act(() => send(cardApi(boardId, cardId, `/decisions/${id}`), "DELETE"))} />
       <Details value={card.details} onSave={(details) => patch({ details })} />
@@ -191,34 +194,40 @@ function Decisions({ boardId, card, conversations, onSave, onWithdraw }: { board
     >
       {editing === "new" ? <DecisionForm onCancel={() => setEditing(null)} onSave={(body) => { onSave({ ...body, by: "owner" }); setEditing(null); }} /> : null}
       {!card.decisions.length && editing !== "new" ? <Empty>Nothing decided yet. A decision records what was chosen, why, and what was set aside.</Empty> : null}
-      <ol className="relative grid gap-5 before:absolute before:start-3 before:top-3 before:bottom-3 before:w-px before:-translate-x-1/2 before:bg-separator-border rtl:before:translate-x-1/2">
-        {shown.map(({ decision, number }) => {
+      <ol className="grid">
+        {shown.map(({ decision, number }, index) => {
+          const last = index === shown.length - 1 && !hidden;
           const link = conversations[decision.id];
           const commits = [...new Set([...decision.commits, ...(link?.commits ?? [])])];
           if (editing !== "new" && editing?.id === decision.id) {
-            return <li key={decision.id} className="relative ps-9"><DecisionForm decision={decision} onCancel={() => setEditing(null)} onSave={(body) => { onSave({ ...body, decisionId: decision.id }); setEditing(null); }} /></li>;
+            return <li key={decision.id} className="ps-9 pb-5"><DecisionForm decision={decision} onCancel={() => setEditing(null)} onSave={(body) => { onSave({ ...body, decisionId: decision.id }); setEditing(null); }} /></li>;
           }
-          const who = decision.by === "owner" ? "You" : link ? agentName(link.agent) : "Agent";
+          const agent = link?.agent ?? decision.agent;
+          const who = decision.by === "owner" ? "You" : agent ? agentName(agent) : "Agent";
           const body = (
             <>
               <Markdown>{decision.text}</Markdown>
-              {decision.rejected ? <p className="mt-1.5 text-body-2-regular text-text-secondary"><b className="text-body-2-semibold text-text-primary">Set aside:</b> {decision.rejected}</p> : null}
+              {decision.rejected ? <p className="mt-1.5 text-body-2-regular text-text-secondary"><b className="text-body-2-semibold text-text-primary">Not chosen:</b> {decision.rejected}</p> : null}
             </>
           );
           return (
-            <li key={decision.id} className="relative grid grid-cols-[24px_1fr] gap-3">
-              <span className={cx("relative z-1 mt-0.5 grid size-6 place-items-center rounded-full border", decision.by === "owner" ? "border-accent-500 bg-accent-500 text-text-white" : "border-border-button-default bg-background-primary-default text-foreground-icon-secondary")} aria-hidden="true">
-                {decision.by === "owner" ? <RiUserLine size={13} /> : <AgentIcon agent={link?.agent ?? ""} size={13} />}
-              </span>
-              <div className="grid min-w-0 gap-1.5">
-                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption-1-regular text-text-secondary">
+            <li key={decision.id} className="grid grid-cols-[28px_1fr] gap-3">
+              {/* The road: who decided, and a line on to the decision before it. */}
+              <div className="flex flex-col items-center" aria-hidden="true">
+                <span className={cx("flex size-7 shrink-0 items-center justify-center rounded-full border", decision.by === "owner" ? "border-accent-500 bg-accent-500 text-text-white" : "border-border-button-default bg-background-primary-default text-foreground-icon-secondary")}>
+                  {decision.by === "owner" ? <RiUserLine size={14} className="block" /> : <AgentIcon agent={agent ?? ""} size={14} className="block" />}
+                </span>
+                {last ? null : <span className="my-1 w-px flex-1 bg-separator-border" />}
+              </div>
+              <div className="grid min-w-0 gap-1.5 pb-5">
+                <p className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 text-caption-1-regular text-text-secondary">
                   <span className="text-caption-1-semibold text-text-primary">{who}</span>
                   <time dateTime={decision.at}>{formatDay(decision.at)}</time>
                   <span className="text-text-tertiary">#{number}</span>
-                  <span className="ms-auto flex items-center gap-0.5">
-                    <LinkButton variant="secondary" size="xs" leadingIcon={RiPencilLine} onClick={() => setEditing(decision)}>Edit</LinkButton>
+                  <span className="ms-auto flex items-center gap-1.5">
+                    <Button variant="secondary" size="xs" leadingIcon={RiPencilLine} onClick={() => setEditing(decision)}>Edit</Button>
                     <ModalTrigger>
-                      <LinkButton variant="secondary" size="xs" leadingIcon={RiCloseLine}>Withdraw</LinkButton>
+                      <Button variant="secondary" size="xs" leadingIcon={RiArrowGoBackLine}>Withdraw</Button>
                       <AlertDialog title="Withdraw this decision?" description="It leaves the card's record." confirmLabel="Withdraw" onConfirm={() => onWithdraw(decision.id)} />
                     </ModalTrigger>
                   </span>
@@ -245,7 +254,7 @@ function Decisions({ boardId, card, conversations, onSave, onWithdraw }: { board
         })}
       </ol>
       {hidden > 0 || all ? (
-        <LinkButton variant="secondary" size="small" className="mt-4 ms-9" leadingIcon={all ? RiArrowUpSLine : RiArrowDownSLine} onClick={() => setAll((value) => !value)}>
+        <LinkButton variant="secondary" size="small" className="ms-10" leadingIcon={all ? RiArrowUpSLine : RiArrowDownSLine} onClick={() => setAll((value) => !value)}>
           {all ? "Show the newest only" : `${hidden} earlier ${hidden === 1 ? "decision" : "decisions"}`}
         </LinkButton>
       ) : null}
@@ -258,7 +267,7 @@ function Decisions({ boardId, card, conversations, onSave, onWithdraw }: { board
  * Tags and what blocks the card. Tags are free words; "owner" and "agent" say who can act.
  * "Your turn" and "Blocked" are not tags: the board shows them from the review and Blocked by.
  */
-function Labels({ boardId, card, onSave }: { boardId: string; card: CardWithDecisions; onSave: (body: Record<string, unknown>) => void }) {
+function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWithDecisions; onSave: (body: Record<string, unknown>) => void }) {
   const { data } = useBoard(boardId);
   const [input, setInput] = useState("");
   const cards = data?.cards ?? [];
@@ -271,7 +280,7 @@ function Labels({ boardId, card, onSave }: { boardId: string; card: CardWithDeci
     if (clean && !card.tags.includes(clean)) onSave({ tags: [...card.tags, clean] });
   }
   return (
-    <Panel title="Tags">
+    <Panel title="Tags and blockers">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid content-start gap-2">
           <TagGroup aria-label="Tags" size="small" items={card.tags.map((tag) => ({ id: tag }))} emptyState={<span className="text-body-2-regular text-text-tertiary">No tags yet</span>} onRemove={(keys) => onSave({ tags: card.tags.filter((tag) => !keys.has(tag)) })}>
@@ -285,6 +294,7 @@ function Labels({ boardId, card, onSave }: { boardId: string; card: CardWithDeci
             <ComboBox
               aria-label="Add a tag"
               placeholder="Add a tag: owner, agent, a topic"
+              autoFocus
               size="small"
               leadingIcon={RiAddLine}
               allowsCustomValue
@@ -325,13 +335,33 @@ function Labels({ boardId, card, onSave }: { boardId: string; card: CardWithDeci
   );
 }
 
+/**
+ * Under the title: the card's tags and what blocks it, at a glance. "Tags" opens the editor right
+ * below, at the top of the card.
+ */
+function TagsRow({ boardId, card, onSave }: { boardId: string; card: CardWithDecisions; onSave: (body: Record<string, unknown>) => void }) {
+  const [editing, setEditing] = useState(false);
+  return (
+    <>
+      <div className="-mt-2 flex flex-wrap items-center gap-1.5 ps-10">
+        {card.tags.map((tag) => <Chip key={tag} variant="caption" color={tagColor(tag)} className="gap-1"><RiPriceTag3Line size={12} aria-hidden="true" />{tag}</Chip>)}
+        {card.blockedBy ? <Chip variant="caption" color="rose" className="gap-1"><RiErrorWarningLine size={12} aria-hidden="true" />Blocked</Chip> : null}
+        <LinkButton variant="secondary" size="xs" leadingIcon={editing ? RiCloseLine : RiPriceTag3Line} aria-expanded={editing} onClick={() => setEditing((value) => !value)}>
+          {editing ? "Close" : card.tags.length || card.blockedBy ? "Edit tags" : "Add tags"}
+        </LinkButton>
+      </div>
+      {editing ? <TagsEditor boardId={boardId} card={card} onSave={onSave} /> : null}
+    </>
+  );
+}
+
 function DecisionForm({ decision, onSave, onCancel }: { decision?: Decision; onSave: (body: Record<string, unknown>) => void; onCancel: () => void }) {
   const [text, setText] = useState(decision?.text ?? "");
   const [rejected, setRejected] = useState(decision?.rejected ?? "");
   return (
     <form className="mb-4 grid gap-3" onSubmit={(event) => { event.preventDefault(); if (text.trim()) onSave({ text, rejected: rejected.trim() || null }); }}>
       <Textarea label="What was decided, and why" rows={3} autoResize autoFocus value={text} onChange={setText} />
-      <Textarea label="Set aside" hint="Optional: what else was considered and why not" rows={2} autoResize value={rejected} onChange={setRejected} />
+      <Textarea label="Not chosen" hint="Optional: what else was considered, and why it lost" rows={2} autoResize value={rejected} onChange={setRejected} />
       <FormActions onCancel={onCancel} disabled={!text.trim()} />
     </form>
   );

@@ -96,6 +96,15 @@ function fullCard(board: string, card: CardWithDecisions, links: Record<string, 
 // (src/agent/connect.ts), and the tools appear then, without a restart.
 let project = findProject(process.cwd());
 const server = new McpServer({ name: "boardchief", version: "0.3.0" }, project ? { instructions: INSTRUCTIONS } : {});
+
+/** Which agent this is, from the name its MCP client gave: claude-code, codex, or that name. */
+function clientAgent(): string | undefined {
+  const name = server.server.getClientVersion()?.name.toLowerCase();
+  if (!name) return undefined;
+  if (name.includes("claude")) return "claude-code";
+  if (name.includes("codex")) return "codex";
+  return name.replace(/[^a-z0-9-]+/gu, "-").slice(0, 40) || undefined;
+}
 const tools: RegisteredTool[] = [];
 
 function tool<Shape extends z.ZodRawShape>(name: string, description: string, shape: Shape, annotations: { readOnlyHint?: boolean; destructiveHint?: boolean }, run: (input: z.infer<z.ZodObject<Shape>>) => Promise<string>) {
@@ -247,7 +256,7 @@ tool(
   async (input) => {
     const { board, cardId } = cardRef(input);
     if (!input.decisionId && !input.text?.trim()) throw new BoardError("Say what was decided: text.");
-    const { decision } = await call<{ decision: Decision }>("POST", cardPath(board, cardId, "/decisions"), strip(input));
+    const { decision } = await call<{ decision: Decision }>("POST", cardPath(board, cardId, "/decisions"), { ...strip(input), agent: clientAgent() });
     syncSoon();
     return `${input.decisionId ? "Amended" : "Recorded"} ${decision.id} · boardchief:${board}/${cardId}#${decision.id}.`;
   },

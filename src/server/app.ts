@@ -144,6 +144,7 @@ export function createApp(store: Store, options: AppOptions) {
       rejected: nullableString(body.rejected),
       by: body.by === "agent" || body.by === "owner" ? body.by : undefined,
       commits: stringList(body.commits),
+      agent: typeof body.agent === "string" && /^[a-z0-9-]{1,40}$/u.test(body.agent) ? body.agent : undefined,
     }), actorOf(body));
     return c.json({ decision }, 201);
   });

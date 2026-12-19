@@ -58,6 +58,8 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX events_by_board ON events (board_id, id);
   `,
+  // Which agent recorded a decision: claude-code, codex, or another MCP client's name.
+  `ALTER TABLE decisions ADD COLUMN agent TEXT;`,
 ];
 
 export type Db = DatabaseSync;

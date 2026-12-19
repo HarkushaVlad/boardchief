@@ -21,7 +21,7 @@ import { Kbd } from "@/components/base/kbd/kbd";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { cx } from "@/utils/cx";
-import { PageMessage, reportProblem, RouteLink, tagColor, useShortcuts } from "./ui.tsx";
+import { PageMessage, reportProblem, RouteLink, STATUS_ICONS, tagColor, useShortcuts } from "./ui.tsx";
 import { STATUS_LABELS, STATUSES, type Card, type Status } from "../core/model.ts";
 import { cardApi, cardPath, send, useBoard, type BoardData } from "./api.ts";
 import { Chip } from "@/components/base/badges/chip";
@@ -29,7 +29,7 @@ import { Counter } from "@/components/base/badges/counter";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { Select, SelectItem } from "@/components/base/select/select";
-import { RiAddLine, RiArchiveLine, RiArrowDownSLine, RiArrowRightSLine, RiArrowUpDownLine, RiContractLeftLine, RiDraggable, RiErrorWarningLine, RiStackLine, RiUserLine } from "@remixicon/react";
+import { RiAddLine, RiArchiveLine, RiArrowDownSLine, RiArrowRightSLine, RiArrowUpDownLine, RiContractLeftLine, RiErrorWarningLine, RiStackLine, RiUserLine } from "@remixicon/react";
 import BorderGlow from "@/components/reactbits/border-glow";
 import { SWIPEVIEW, swipeviewPath, waitsOnOwner } from "./review.ts";
 import { SORTS, sortCards, storedSorts, storeSorts, type SortKey } from "./sorting.ts";
@@ -78,7 +78,8 @@ export function BoardPage({ boardId }: { boardId: string }) {
   const waiting = cards.filter(waitsOnOwner).length;
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    // A drag starts only after 10px, so a click that slips a little still opens the card.
+    useSensor(PointerSensor, { activationConstraint: { distance: 10 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
@@ -242,6 +243,7 @@ function Column({ boardId, status, cards, byId, sort, onSort, folded, onToggleFo
   const { setNodeRef, isOver } = useDroppable({ id: `column:${status}` });
   const fade = useScrollFade();
   const label = STATUS_LABELS[status];
+  const StatusIcon = STATUS_ICONS[status];
   return (
     <section
       className={cx("flex min-h-0 flex-col rounded-3xl border bg-background-secondary-default transition-colors duration-150", isOver ? "border-accent-500" : "border-border-button-default")}
@@ -251,6 +253,7 @@ function Column({ boardId, status, cards, byId, sort, onSort, folded, onToggleFo
       <header className="flex items-center gap-1.5 ps-4 pe-2 pt-3 pb-2 max-md:ps-2">
         {/* Folding helps only on a phone, where columns stack; on a wide screen every column is in view. */}
         <LinkButton variant="secondary" size="xs" className="md:hidden" leadingIcon={folded ? RiArrowRightSLine : RiArrowDownSLine} aria-expanded={!folded} aria-label={`${folded ? "Show" : "Hide"} ${label}`} onClick={onToggleFold} />
+        <StatusIcon size={15} aria-hidden="true" className="shrink-0 text-foreground-icon-tertiary" />
         <h2 className="text-body-2-semibold text-text-primary">{label}</h2>
         <Counter>{cards.length}</Counter>
         <ColumnSort label={label} sort={sort} onSort={onSort} />
@@ -351,20 +354,11 @@ function ColumnSort({ label, sort, onSort }: { label: string; sort: SortKey; onS
 
 /** A tile opens its card on click; it moves only by its handle, so a click never drags it. */
 function SortableTile({ card, boardId, group }: { card: Card; boardId: string; group: Card | null }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: card.id });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: card.id });
+  // The whole tile drags; a plain click opens it. The pointer turns to a grabbing hand only while dragging.
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={cx("group/tile relative", isDragging && "opacity-35")}>
+    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={cx("active:cursor-grabbing", isDragging && "opacity-35")} {...attributes} {...listeners}>
       <CardTile card={card} boardId={boardId} group={group} />
-      <LinkButton
-        ref={setActivatorNodeRef}
-        variant="secondary"
-        size="xs"
-        leadingIcon={RiDraggable}
-        aria-label={`Move “${card.title}”`}
-        className="absolute end-1.5 top-1.5 cursor-grab touch-none opacity-0 transition-opacity duration-150 group-hover/tile:opacity-100 focus-visible:opacity-100 active:cursor-grabbing pointer-coarse:opacity-100"
-        {...attributes}
-        {...listeners}
-      />
     </li>
   );
 }
@@ -376,7 +370,7 @@ function CardTile({ card, boardId, group, lifted = false }: { card: Card; boardI
       to={cardPath(boardId, card.id)}
       draggable={false}
       className={cx(
-        "flex flex-col gap-1 rounded-2xl border bg-background-primary-default py-2.5 ps-3 pe-9 outline-none",
+        "flex flex-col gap-1 rounded-2xl border bg-background-primary-default px-3 py-2.5 outline-none select-none",
         "transition-[background-color,border-color] duration-150 hover:border-border-button-hover hover:bg-background-primary-hover",
         "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
         card.isGroup ? "border-dashed border-border-button-default" : "border-separator-border",

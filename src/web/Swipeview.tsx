@@ -305,7 +305,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
             {/* The deck: the card behind peeks out above the one in front, blurred, until the front one goes. */}
             <section className="relative z-10 mt-5 mb-8 min-h-0 flex-1" aria-label="Cards waiting on you">
               {backCard ? <BackCard key={`back:${backCard.id}`} y={y}>{face(backCard, false)}</BackCard> : null}
-              <StepSheets y={y} cardId={card.id} step={here.step} left={steps.length - here.step - 1} render={(stepAt) => face(card, false, stepAt)} />
+              <StepSheets x={x} y={y} cardId={card.id} step={here.step} left={steps.length - here.step - 1} render={(stepAt) => face(card, false, stepAt)} />
               <SwipeCard
                 key={`${card.id}:${here.step}`}
                 x={x}
@@ -626,31 +626,40 @@ function BackCard({ y, children }: { y: MotionValue<number>; children: ReactNode
 }
 
 /**
- * The steps still to come on this card, as a stack under the front one: up to three edges peeking
- * out below it, each a little smaller and solid, so the owner sees how much is left. They follow
- * the front card when it is pulled up or down, and close up as each step is answered.
+ * The steps still to come on this card, the real ones, as a stack under the front card: up to three
+ * edges peek out below it, each smaller, a little blurred and darker with depth. As the front card is
+ * pulled sideways the whole stack moves up a place with it, so the next step is already in front,
+ * sharp, by the time the card is gone. Pulled up or down, the stack follows the front card.
  */
-function StepSheets({ y, cardId, step, left, render }: { y: MotionValue<number>; cardId: string; step: number; left: number; render: (step: number) => ReactNode }) {
-  const reduce = useReducedMotion();
-  const shown = Math.min(3, Math.max(0, left));
+function StepSheets({ x, y, cardId, step, left, render }: { x: MotionValue<number>; y: MotionValue<number>; cardId: string; step: number; left: number; render: (step: number) => ReactNode }) {
+  // How far the front card is on its way out, 0 to 1.
+  const out = useTransform(x, (value) => Math.min(1, Math.abs(value) / SHEET_PULL));
+  // One more than shows, so the deepest edge is there to take its place as the stack moves up.
+  const shown = Math.min(4, Math.max(0, left));
   return (
     <motion.div aria-hidden="true" inert className="pointer-events-none absolute inset-0" style={{ y }}>
-      {Array.from({ length: shown }, (_, index) => {
-        const depth = index + 1;
-        return (
-          <motion.div
-            key={`${cardId}:${step + depth}`}
-            className="absolute inset-0 flex origin-bottom flex-col overflow-hidden rounded-3xl border border-border-button-hover bg-background-secondary-default shadow-md"
-            style={{ zIndex: -depth }}
-            initial={reduce ? false : { y: (depth + 1) * SHEET_Y, scale: 1 - (depth + 1) * SHEET_SCALE }}
-            animate={{ y: depth * SHEET_Y, scale: 1 - depth * SHEET_SCALE }}
-            transition={{ duration: reduce ? 0 : 0.25, ease: [0.2, 0, 0, 1] }}
-          >
-            {/* The real step, laid out as the front card lays it out, so coming forward changes nothing. */}
-            <div className="my-2 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-hidden px-4 py-2 sm:ps-6 sm:pe-5 sm:py-4 me-1">{render(step + depth)}</div>
-          </motion.div>
-        );
-      })}
+      {Array.from({ length: shown }, (_, index) => (
+        <Sheet key={`${cardId}:${step + index + 1}`} depth={index + 1} out={out}>{render(step + index + 1)}</Sheet>
+      ))}
+    </motion.div>
+  );
+}
+
+function Sheet({ depth, out, children }: { depth: number; out: MotionValue<number>; children: ReactNode }) {
+  const reduce = useReducedMotion();
+  const place = useTransform(out, (value) => depth - value);
+  const y = useTransform(place, (value) => value * SHEET_Y);
+  const scale = useTransform(place, (value) => 1 - value * SHEET_SCALE);
+  const filter = useTransform(place, (value) => (reduce ? "none" : `blur(${(value * SHEET_BLUR).toFixed(2)}px) brightness(${(1 - value * SHEET_DIM).toFixed(3)})`));
+  // The fourth edge only fades in as it moves up to third.
+  const opacity = useTransform(place, (value) => Math.max(0, Math.min(1, 4 - value)));
+  return (
+    <motion.div
+      className="absolute inset-0 flex origin-bottom flex-col overflow-hidden rounded-3xl border border-border-button-hover bg-background-secondary-default shadow-md"
+      style={{ zIndex: -depth, y, scale, filter, opacity }}
+    >
+      {/* The real step, laid out as the front card lays it out, so coming forward changes nothing. */}
+      <div className="my-2 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-hidden px-4 py-2 sm:ps-6 sm:pe-5 sm:py-4 me-1">{children}</div>
     </motion.div>
   );
 }
@@ -658,6 +667,10 @@ function StepSheets({ y, cardId, step, left, render }: { y: MotionValue<number>;
 /** How far each step under the front card sits lower, and how much smaller. */
 const SHEET_Y = 11;
 const SHEET_SCALE = 0.05;
+/** Blur and darkening per place in the stack, and the pull at which the stack has moved up a place. */
+const SHEET_BLUR = 1.2;
+const SHEET_DIM = 0.12;
+const SHEET_PULL = 220;
 
 /**
  * The card in front. Thrown left or right it answers the step; pulled down or up it goes and the
@@ -859,16 +872,13 @@ function SwipeCard({ x, y, entering, leaving, refusals, canLeft, canRight, canVe
     const spec = { duration: 0.25, ease: [0.2, 0, 0, 1] as const };
     x.set(!reduce && entering === "back" ? -60 : 0);
     y.set(0);
-    // The next step comes up from where it lay in the stack. Its own offset, not the shared y,
-    // which the stack follows too.
-    driftY.set(!reduce && entering === "next" ? SHEET_Y : 0);
+    // The next step needs no way in: the stack brought it to the front as the last one went.
     if (x.get()) void animate(x, 0, spec);
-    if (driftY.get()) void animate(driftY, 0, spec);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, as the card comes in
   const from = entering === "forward" ? false
     : entering === "back" ? { opacity: 0 }
     : entering === "card" ? { scale: 0.94, opacity: 0.5 }
-    : { scale: 1 - SHEET_SCALE, opacity: 1 };
+    : false;
   const side = leaving ?? lean.side;
   const strength = leaving ? 1 : lean.strength;
   return (

@@ -3,12 +3,13 @@
 // recorded in, at that place. Both open the same read-only drawer, drawn as a chat (Thread.tsx), that
 // grows while the session goes on. The board starts no conversations: the agents run in their own apps.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RiArrowDownSLine, RiArrowRightSLine, RiArrowUpSLine, RiClaudeLine, RiFileCopyLine, RiOpenaiLine, RiRobot2Line } from "@remixicon/react";
+import { RiArrowDownSLine, RiArrowRightSLine, RiArrowUpSLine, RiCheckLine, RiClaudeLine, RiExternalLinkLine, RiFileCopyLine, RiOpenaiLine, RiRobot2Line } from "@remixicon/react";
 import type { SessionAgent, SessionMessage, SessionMeta } from "../core/conversation.ts";
 import { api, useSessionGrowth, type CardSession } from "./api.ts";
 import { Thread } from "./Thread.tsx";
 import { Panel, reportProblem } from "./ui.tsx";
-import { Button } from "@/components/base/buttons/button";
+import { Button, buttonStyles } from "@/components/base/buttons/button";
+import { cx } from "@/utils/cx";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { Chip } from "@/components/base/badges/chip";
 import { Drawer, DrawerBody, DrawerHeader } from "@/components/base/drawer/drawer";
@@ -163,6 +164,7 @@ export function SessionDrawer({ agent, sessionId, around, mark, by = "agent", re
             </LinkButton>
           ) : null}
         </div>
+        <ContinueIn agent={agent} sessionId={sessionId} cwd={meta?.cwd} />
       </DrawerHeader>
       <DrawerBody className="pt-4">
         {problem ? <p className="py-6 text-body-regular text-text-error-primary">{problem}</p> : null}
@@ -177,6 +179,48 @@ export function SessionDrawer({ agent, sessionId, around, mark, by = "agent", re
         ) : null}
       </DrawerBody>
     </Drawer>
+  );
+}
+
+/** A path as one shell word. */
+const shellWord = (text: string) => (/^[\w@%+=:,./-]+$/u.test(text) ? text : `'${text.replace(/'/gu, "'\\''")}'`);
+
+/** The command that continues the session in a terminal, in its own folder. */
+function resumeCommand(agent: SessionAgent, sessionId: string, cwd: string | null | undefined) {
+  const resume = agent === "codex" ? `codex resume ${sessionId}` : `claude --resume ${sessionId}`;
+  return cwd ? `cd ${shellWord(cwd)} && ${resume}` : resume;
+}
+
+/**
+ * Where to go on with the session: the command for a terminal, and the Codex app, which opens a
+ * thread by its id (Claude's apps open no session by id).
+ */
+function ContinueIn({ agent, sessionId, cwd }: { agent: SessionAgent; sessionId: string; cwd: string | null | undefined }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const command = resumeCommand(agent, sessionId, cwd);
+  return (
+    <div className="mt-3 flex items-center gap-2">
+      <code dir="ltr" title={command} className="min-w-0 flex-1 truncate rounded-lg bg-background-secondary-default px-2.5 py-1.5 font-mono text-caption-1-regular text-text-secondary">{command}</code>
+      <Button
+        variant="secondary"
+        size="small"
+        leadingIcon={copied ? RiCheckLine : RiFileCopyLine}
+        onClick={() => navigator.clipboard.writeText(command).then(() => setCopied(true), (failure: unknown) => reportProblem(failure, "Could not copy"))}
+      >
+        {copied ? "Copied" : "Copy command"}
+      </Button>
+      {agent === "codex" ? (
+        <a href={`codex://threads/${encodeURIComponent(sessionId)}`} className={cx(buttonStyles.base, buttonStyles.size.small, buttonStyles.variant.secondary)}>
+          <RiExternalLinkLine className={buttonStyles.icon.small} aria-hidden />
+          <span className={buttonStyles.label.small}>Open in Codex</span>
+        </a>
+      ) : null}
+    </div>
   );
 }
 

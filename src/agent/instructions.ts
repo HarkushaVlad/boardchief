@@ -17,13 +17,13 @@ Working a card:
 7. While a hand-over you made in this conversation waits on the owner and they answer it here, record the answer with boardchief_owner_replied (their words, never yours), then act on it. Nothing to look for otherwise. Only the owner decides a card is done: on the board, or by saying so here, with or without a hand-over before (then boardchief_owner_replied with done). Never move a card to Done yourself.
 
 Parts of a card (the owner reads them at a glance, so they are short; the board refuses longer ones):
-- Goal: what it is for, one plain sentence.
+- Goal: what it is for, one plain sentence, only when the title does not say it.
 - Done when: at most 6 checks, one short line each.
 - Status: where it stands now, one or two plain sentences; replace it, never append.
 - Next step: the one next action, one short sentence.
-- Details: anything longer, Markdown (lists, headings, code, links). Link to files; do not paste them.
+- Details: only what git and the code do not hold: measurements, links, open questions, Markdown. No lists of commits, files or what was removed.
 
-Write for someone who has not seen the work: plain words, no commit ids, test counts, paths or tool names in Goal, Done when, Status or Next step (those go in commits and Details). No filler, no praise, no story of what you did, nothing another part already says. Leave out any line that does not help the owner decide or check.
+Write for someone who has not seen the work: plain words, no commit ids, test counts, paths or tool names in Goal, Done when, Status or Next step (those go in commits). No filler, no praise, no story of what you did, nothing another part already says. Leave out any line that does not help the owner decide or check.
 
 New cards go to Backlog unless the owner chose them (Todo) or you start them now. Tags: "owner" when the owner must act, "agent" when an agent can, plus a topic word or two. "Your turn" and "Blocked" are not tags: the board shows them from the review and blockedBy.
 

@@ -109,6 +109,7 @@ function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Recor
     setDraft({ goal: card.goal ?? "", doneWhen: card.doneWhen.join("\n"), statusNote: card.statusNote ?? "", nextStep: card.nextStep ?? "", details: card.details });
   }, [card.goal, card.doneWhen, card.statusNote, card.nextStep, card.details]);
 
+  const settled = card.status === "review" || card.status === "done";
   if (editing) {
     return (
       <Panel title="The card">
@@ -130,11 +131,14 @@ function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Recor
     );
   }
 
+  // Nothing the review and the column do not already say: no panel.
+  if (settled && !card.goal && !card.details.trim()) return null;
   return (
     <Panel title="The card" action={<EditButton label="Edit the card" onPress={() => setEditing(true)} />}>
       <div className="grid gap-4">
+        {/* In Review and Done the review and the column say where it stands: Done when, Now and Next would repeat them. */}
         {card.goal ? <Short text={card.goal} className="text-body-regular text-text-primary" /> : null}
-        {card.doneWhen.length ? (
+        {card.doneWhen.length && !settled ? (
           <ul className="grid gap-1.5" aria-label="Done when">
             {card.doneWhen.map((line) => {
               const Mark = card.status === "done" ? RiCheckLine : RiCheckboxBlankCircleLine;
@@ -142,7 +146,7 @@ function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Recor
             })}
           </ul>
         ) : null}
-        {card.statusNote || card.nextStep ? (
+        {(card.statusNote || card.nextStep) && !settled ? (
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-xl bg-background-secondary-default px-3 py-2.5">
             {card.statusNote ? <><dt className="text-body-medium text-text-tertiary">Now</dt><dd><Short text={card.statusNote} className="text-body-regular text-text-primary" /></dd></> : null}
             {card.nextStep ? <><dt className="text-body-medium text-text-tertiary">Next</dt><dd><Short text={card.nextStep} className="text-body-regular text-text-primary" /></dd></> : null}

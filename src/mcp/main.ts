@@ -128,11 +128,11 @@ const write = { readOnlyHint: false, destructiveHint: false };
 const statusSchema = z.enum(STATUSES as unknown as [Status, ...Status[]]);
 const cardIdSchema = z.string().describe("The card's id, or a boardchief:<board>/<card> reference.");
 const layout = {
-  goal: z.string().nullable().optional().describe("What the card is for: one plain sentence, at most 240 characters."),
+  goal: z.string().nullable().optional().describe("What the card is for: one plain sentence, at most 240 characters, only when the title does not say it."),
   doneWhen: z.array(z.string()).optional().describe("At most 6 checks that decide the card is done, one short line each (at most 120 characters). Replaces the list."),
   statusNote: z.string().nullable().optional().describe("Where the work stands now, in one or two plain sentences the owner reads at a glance (at most 200 characters): no commit ids, test counts or paths. Replaces the old one."),
   nextStep: z.string().nullable().optional().describe("The one next action, one short sentence (at most 160 characters)."),
-  details: z.string().optional().describe("Longer notes in Markdown (measurements, links, file paths). Replaces the old details."),
+  details: z.string().optional().describe("Only what git and the code do not hold, in Markdown: measurements, links, open questions. No lists of commits or files. Replaces the old details."),
   tags: z.array(z.string()).optional().describe('Replaces the tags. "owner" when the owner must act, "agent" when an agent can.'),
 };
 const strip = <T extends { board?: unknown; cwd?: unknown; cardId?: unknown }>({ board: _board, cwd: _cwd, cardId: _card, ...rest }: T) => rest;

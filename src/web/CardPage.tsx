@@ -13,6 +13,7 @@ import { Select, SelectItem } from "@/components/base/select/select";
 import type { DecisionLink } from "../core/conversation.ts";
 import { AgentIcon, agentName, Conversations, SessionDrawer } from "./Conversation.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { Accordion, AccordionItem } from "@/components/base/accordion/accordion";
 import { ComboBox, ComboBoxItem } from "@/components/base/combobox/combobox";
 import { Tag, TagGroup } from "@/components/base/tag-group/tag-group";
 import { cx } from "@/utils/cx";
@@ -75,7 +76,6 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
       <Conversations sessions={sessions} />
       <Brief card={card} onSave={patch} />
       <Decisions boardId={boardId} card={card} conversations={conversations} onSave={(body) => act(() => send(cardApi(boardId, cardId, "/decisions"), "POST", body))} onWithdraw={(id) => act(() => send(cardApi(boardId, cardId, `/decisions/${id}`), "DELETE"))} />
-      <Details value={card.details} onSave={(details) => patch({ details })} />
       <p className="text-center text-caption-1-regular text-text-tertiary">Created {formatDay(card.createdAt)} · changed {formatDay(card.updatedAt)}{card.completedAt ? ` · done ${formatDay(card.completedAt)}` : ""}</p>
     </main>
   );
@@ -103,18 +103,18 @@ function EditableTitle({ value, onSave }: { value: string; onSave: (value: strin
 }
 
 function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Record<string, unknown>) => void }) {
-  const [editing, setEditing] = useState(!card.goal && !card.doneWhen.length && !card.statusNote && !card.nextStep);
-  const [draft, setDraft] = useState({ goal: "", doneWhen: "", statusNote: "", nextStep: "" });
+  const [editing, setEditing] = useState(!card.goal && !card.doneWhen.length && !card.statusNote && !card.nextStep && !card.details.trim());
+  const [draft, setDraft] = useState({ goal: "", doneWhen: "", statusNote: "", nextStep: "", details: "" });
   useEffect(() => {
-    setDraft({ goal: card.goal ?? "", doneWhen: card.doneWhen.join("\n"), statusNote: card.statusNote ?? "", nextStep: card.nextStep ?? "" });
-  }, [card.goal, card.doneWhen, card.statusNote, card.nextStep]);
+    setDraft({ goal: card.goal ?? "", doneWhen: card.doneWhen.join("\n"), statusNote: card.statusNote ?? "", nextStep: card.nextStep ?? "", details: card.details });
+  }, [card.goal, card.doneWhen, card.statusNote, card.nextStep, card.details]);
 
   if (editing) {
     return (
       <Panel title="The card">
         <form className="grid gap-3" onSubmit={(event) => {
           event.preventDefault();
-          onSave({ goal: draft.goal || null, doneWhen: draft.doneWhen.split("\n"), statusNote: draft.statusNote || null, nextStep: draft.nextStep || null });
+          onSave({ goal: draft.goal || null, doneWhen: draft.doneWhen.split("\n"), statusNote: draft.statusNote || null, nextStep: draft.nextStep || null, details: draft.details });
           setEditing(false);
         }}>
           <Textarea label="Goal" hint="What it is for, one sentence" maxLength={240} rows={2} autoResize value={draft.goal} onChange={(goal) => setDraft({ ...draft, goal })} />
@@ -123,6 +123,7 @@ function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Recor
             <Textarea label="Status" hint="Where it stands, one or two sentences" maxLength={200} rows={3} autoResize value={draft.statusNote} onChange={(statusNote) => setDraft({ ...draft, statusNote })} />
             <Textarea label="Next step" hint="The one next action" maxLength={160} rows={3} autoResize value={draft.nextStep} onChange={(nextStep) => setDraft({ ...draft, nextStep })} />
           </div>
+          <Textarea label="Details" hint="Anything longer: measurements, links, notes (Markdown)" rows={6} autoResize inputClassName="font-mono text-body-2-regular" value={draft.details} onChange={(details) => setDraft({ ...draft, details })} />
           <FormActions onCancel={() => setEditing(false)} />
         </form>
       </Panel>
@@ -146,6 +147,14 @@ function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Recor
             {card.statusNote ? <><dt className="text-body-medium text-text-tertiary">Now</dt><dd><Short text={card.statusNote} className="text-body-regular text-text-primary" /></dd></> : null}
             {card.nextStep ? <><dt className="text-body-medium text-text-tertiary">Next</dt><dd><Short text={card.nextStep} className="text-body-regular text-text-primary" /></dd></> : null}
           </dl>
+        ) : null}
+        {/* The longer notes stay out of the way: the card reads at a glance, Details open on request. */}
+        {card.details.trim() ? (
+          <Accordion className="-mb-4 border-t border-separator-border">
+            <AccordionItem id="details" title={<span className="text-body-medium text-text-secondary">Details</span>} headingLevel={3}>
+              <Markdown>{card.details}</Markdown>
+            </AccordionItem>
+          </Accordion>
         ) : null}
       </div>
     </Panel>
@@ -376,18 +385,3 @@ function DecisionForm({ decision, onSave, onCancel }: { decision?: Decision; onS
   );
 }
 
-function Details({ value, onSave }: { value: string; onSave: (value: string) => void }) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  return (
-    <Panel title="Details" action={editing ? null : <EditButton label="Edit details" onPress={() => setEditing(true)} />}>
-      {editing ? (
-        <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); onSave(draft); setEditing(false); }}>
-          <Textarea aria-label="Details" rows={14} autoFocus inputClassName="font-mono text-body-2-regular" value={draft} onChange={setDraft} />
-          <FormActions onCancel={() => { setDraft(value); setEditing(false); }} />
-        </form>
-      ) : value.trim() ? <Markdown>{value}</Markdown> : <Empty>No details. Measurements, links and longer notes go here.</Empty>}
-    </Panel>
-  );
-}

@@ -15,7 +15,13 @@ it in a terminal.
 
 ## Install
 
-Node 26 or newer.
+Ask your agent (Claude Code or Codex):
+
+```text
+Install BoardChief from HarkushaVlad/boardchief on this computer. Follow the Install section of its README, check that the MCP tools work after a restart, then ask whether I want to set up BoardChief for a project and whether the board should run locally or on my server.
+```
+
+By hand, with Node 26 or newer:
 
 ```bash
 git clone git@github.com:HarkushaVlad/boardchief.git && cd boardchief

@@ -79,7 +79,7 @@ export function createApp(store: Store, options: AppOptions) {
 
   api.get("/boards/:board", (c) => {
     const boardId = c.req.param("board");
-    return c.json({ board: store.board(boardId), cards: store.cards(boardId), decisions: store.decisions(boardId), inbox: store.inbox(boardId).length });
+    return c.json({ board: store.board(boardId), cards: store.cards(boardId), decisions: store.decisions(boardId), unsorted: store.unsorted(boardId).length });
   });
 
   api.get("/boards/:board/cards/:card", async (c) => {
@@ -230,24 +230,30 @@ export function createApp(store: Store, options: AppOptions) {
     return c.json({ card });
   });
 
-  // ---------- inbox ----------
+  // ---------- unsorted ----------
 
-  api.get("/boards/:board/inbox", (c) => c.json({ notes: store.inbox(c.req.param("board"), { sorted: c.req.query("sorted") !== undefined }) }));
+  api.get("/boards/:board/unsorted", (c) => c.json({ notes: store.unsorted(c.req.param("board"), { sorted: c.req.query("sorted") !== undefined }) }));
 
-  api.post("/boards/:board/inbox", async (c) => {
+  api.post("/boards/:board/unsorted", async (c) => {
     const boardId = c.req.param("board");
     const body = await c.req.json<Body>();
-    return c.json({ note: store.addToInbox(boardId, { text: body.text, media: await attached(boardId, body.media) }) }, 201);
+    return c.json({ note: store.addUnsorted(boardId, { text: body.text, media: await attached(boardId, body.media) }) }, 201);
   });
 
   /** An agent sorted notes into cards: { notes: [ids], cards: [ids] }. */
-  api.post("/boards/:board/inbox/sorted", async (c) => {
+  api.post("/boards/:board/unsorted/sorted", async (c) => {
     const body = await c.req.json<Body>();
-    return c.json({ notes: store.sortInbox(c.req.param("board"), stringList(body.notes) ?? [], stringList(body.cards) ?? []) });
+    return c.json({ notes: store.markSorted(c.req.param("board"), stringList(body.notes) ?? [], stringList(body.cards) ?? []) });
   });
 
-  api.delete("/boards/:board/inbox/:note", (c) => {
-    store.removeFromInbox(c.req.param("board"), c.req.param("note"));
+  api.patch("/boards/:board/unsorted/:note", async (c) => {
+    const boardId = c.req.param("board");
+    const body = await c.req.json<Body>();
+    return c.json({ note: store.editUnsorted(boardId, c.req.param("note"), { text: body.text, media: await attached(boardId, body.media) }) });
+  });
+
+  api.delete("/boards/:board/unsorted/:note", (c) => {
+    store.removeUnsorted(c.req.param("board"), c.req.param("note"));
     return c.body(null, 204);
   });
 

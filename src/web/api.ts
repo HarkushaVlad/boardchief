@@ -34,8 +34,8 @@ export interface BoardData {
   board: Board;
   cards: Card[];
   decisions: Decision[];
-  /** Notes in the Inbox still to be sorted. */
-  inbox: number;
+  /** Notes in Unsorted, waiting for an agent to sort them into cards. */
+  unsorted: number;
 }
 
 let socket: WebSocket | null = null;

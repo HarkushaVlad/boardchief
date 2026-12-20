@@ -10,7 +10,7 @@ import {
   type Card,
   type CardWithDecisions,
   type Decision,
-  type InboxNote,
+  type UnsortedNote,
   type Media,
   type Review,
   type Status,
@@ -396,21 +396,21 @@ export class Store {
     });
   }
 
-  // ---------- Inbox ----------
+  // ---------- Unsorted ----------
 
-  /** The board's Inbox: notes still to sort, oldest first; with sorted, the sorted ones too. */
-  inbox(boardId: string, options: { sorted?: boolean } = {}): InboxNote[] {
+  /** The board's Unsorted: notes still to sort, oldest first; with sorted, the sorted ones too. */
+  unsorted(boardId: string, options: { sorted?: boolean } = {}): UnsortedNote[] {
     this.board(boardId);
-    const rows = this.db.prepare(`SELECT * FROM inbox WHERE board_id = ?${options.sorted ? "" : " AND sorted_at IS NULL"} ORDER BY created_at, id`).all(boardId) as Row[];
-    return rows.map(inboxNote);
+    const rows = this.db.prepare(`SELECT * FROM unsorted WHERE board_id = ?${options.sorted ? "" : " AND sorted_at IS NULL"} ORDER BY created_at, id`).all(boardId) as Row[];
+    return rows.map(unsortedNote);
   }
 
-  inboxCount(): Record<string, number> {
-    const rows = this.db.prepare("SELECT board_id, count(*) AS n FROM inbox WHERE sorted_at IS NULL GROUP BY board_id").all() as Array<{ board_id: string; n: number }>;
+  unsortedCount(): Record<string, number> {
+    const rows = this.db.prepare("SELECT board_id, count(*) AS n FROM unsorted WHERE sorted_at IS NULL GROUP BY board_id").all() as Array<{ board_id: string; n: number }>;
     return Object.fromEntries(rows.map((row) => [row.board_id, row.n]));
   }
 
-  addToInbox(boardId: string, input: { text: unknown; media?: Media[] | undefined }): InboxNote {
+  addUnsorted(boardId: string, input: { text: unknown; media?: Media[] | undefined }): UnsortedNote {
     this.board(boardId);
     const body = text(input.text ?? "", "text", 20_000);
     const media = input.media ?? [];
@@ -418,37 +418,51 @@ export class Store {
     const id = `n-${randomBytes(4).toString("hex")}`;
     const at = now();
     transaction(this.db, () => {
-      this.db.prepare("INSERT INTO inbox (board_id, id, text, media, created_at) VALUES (?, ?, ?, ?, ?)").run(boardId, id, body, JSON.stringify(media), at);
-      this.event(boardId, null, "owner", "inbox.add", "Added a note to the Inbox");
+      this.db.prepare("INSERT INTO unsorted (board_id, id, text, media, created_at) VALUES (?, ?, ?, ?, ?)").run(boardId, id, body, JSON.stringify(media), at);
+      this.event(boardId, null, "owner", "unsorted.add", "Added a note to Unsorted");
     });
-    return this.inboxNote(boardId, id);
+    return this.unsortedNote(boardId, id);
   }
 
-  /** An agent sorted notes into cards: they leave the Inbox, naming those cards. */
-  sortInbox(boardId: string, noteIds: string[], cardIds: string[]): InboxNote[] {
+  /** The owner rewrites a note still to be sorted: its text and pictures. */
+  editUnsorted(boardId: string, noteId: string, input: { text: unknown; media?: Media[] | undefined }): UnsortedNote {
+    const note = this.unsortedNote(boardId, noteId);
+    if (note.sortedAt) throw new InvalidError("This note is sorted already: change its cards instead.");
+    const body = text(input.text ?? "", "text", 20_000);
+    const media = input.media ?? note.media;
+    if (!body && !media.length) throw new InvalidError("A note needs text or a picture: remove it instead.");
+    transaction(this.db, () => {
+      this.db.prepare("UPDATE unsorted SET text = ?, media = ? WHERE board_id = ? AND id = ?").run(body, JSON.stringify(media), boardId, noteId);
+      this.event(boardId, null, "owner", "unsorted.edit", "Edited a note in Unsorted");
+    });
+    return this.unsortedNote(boardId, noteId);
+  }
+
+  /** An agent sorted notes into cards: they leave Unsorted, naming those cards. */
+  markSorted(boardId: string, noteIds: string[], cardIds: string[]): UnsortedNote[] {
     if (!noteIds.length) throw new InvalidError("Name the notes you sorted.");
     for (const cardId of cardIds) this.card(boardId, cardId);
-    const notes = noteIds.map((id) => this.inboxNote(boardId, id));
+    const notes = noteIds.map((id) => this.unsortedNote(boardId, id));
     const at = now();
     transaction(this.db, () => {
-      for (const note of notes) this.db.prepare("UPDATE inbox SET sorted_at = ?, sorted_into = ? WHERE board_id = ? AND id = ?").run(at, JSON.stringify(cardIds), boardId, note.id);
-      this.event(boardId, null, "agent", "inbox.sort", `Sorted ${notes.length} Inbox ${notes.length === 1 ? "note" : "notes"} into ${cardIds.length} ${cardIds.length === 1 ? "card" : "cards"}`);
+      for (const note of notes) this.db.prepare("UPDATE unsorted SET sorted_at = ?, sorted_into = ? WHERE board_id = ? AND id = ?").run(at, JSON.stringify(cardIds), boardId, note.id);
+      this.event(boardId, null, "agent", "unsorted.sort", `Sorted ${notes.length} ${notes.length === 1 ? "note" : "notes"} into ${cardIds.length} ${cardIds.length === 1 ? "card" : "cards"}`);
     });
-    return noteIds.map((id) => this.inboxNote(boardId, id));
+    return noteIds.map((id) => this.unsortedNote(boardId, id));
   }
 
-  removeFromInbox(boardId: string, noteId: string): void {
-    this.inboxNote(boardId, noteId);
+  removeUnsorted(boardId: string, noteId: string): void {
+    this.unsortedNote(boardId, noteId);
     transaction(this.db, () => {
-      this.db.prepare("DELETE FROM inbox WHERE board_id = ? AND id = ?").run(boardId, noteId);
-      this.event(boardId, null, "owner", "inbox.remove", "Removed a note from the Inbox");
+      this.db.prepare("DELETE FROM unsorted WHERE board_id = ? AND id = ?").run(boardId, noteId);
+      this.event(boardId, null, "owner", "unsorted.remove", "Removed a note from Unsorted");
     });
   }
 
-  private inboxNote(boardId: string, id: string): InboxNote {
-    const row = this.db.prepare("SELECT * FROM inbox WHERE board_id = ? AND id = ?").get(boardId, id) as Row | undefined;
-    if (!row) throw new NotFoundError(`No Inbox note ${id} on ${boardId}.`);
-    return inboxNote(row);
+  private unsortedNote(boardId: string, id: string): UnsortedNote {
+    const row = this.db.prepare("SELECT * FROM unsorted WHERE board_id = ? AND id = ?").get(boardId, id) as Row | undefined;
+    if (!row) throw new NotFoundError(`No Unsorted note ${id} on ${boardId}.`);
+    return unsortedNote(row);
   }
 
   // ---------- Between boards ----------
@@ -551,7 +565,7 @@ export class Store {
   }
 }
 
-function inboxNote(row: Row): InboxNote {
+function unsortedNote(row: Row): UnsortedNote {
   return {
     id: row.id as string,
     text: row.text as string,

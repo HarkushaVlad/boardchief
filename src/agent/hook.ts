@@ -20,10 +20,10 @@ const event = (() => {
   return (raw ? JSON.parse(raw) : {}) as { hook_event_name?: string; cwd?: string; session_id?: string };
 })();
 
-/** The board's cards and Inbox count, or a failure after 3 s: a hook must not hold the agent up. */
+/** The board's cards and Unsorted count, or a failure after 3 s: a hook must not hold the agent up. */
 function readBoard(board: string) {
   return Promise.race([
-    call<{ cards: Card[]; inbox: number }>("GET", `/boards/${enc(board)}`),
+    call<{ cards: Card[]; unsorted: number }>("GET", `/boards/${enc(board)}`),
     new Promise<never>((_, reject) => setTimeout(() => reject(new Error("the board did not answer in 3 s")), 3_000)),
   ]);
 }
@@ -68,13 +68,13 @@ async function ownerNews(board: string): Promise<string | null> {
 async function orientation(board: string): Promise<string> {
   const lines = [`This project plans its work on the BoardChief board \`${board}\` (${BASE}/b/${enc(board)}): use the boardchief_* tools, and read a card before working on it.`];
   try {
-    const { cards, inbox } = await readBoard(board);
+    const { cards, unsorted } = await readBoard(board);
     // What the orientation tells is heard: the first prompt does not repeat it.
     const seen = readSeen();
     for (const { card, turn } of unseen(cards, seen)) seen[card.id] = turn.at;
     writeSeen(seen);
     const answered = cards.filter((card) => card.review?.waitingOn === "agent");
-    if (inbox) lines.push(`The board's Inbox holds ${inbox} ${inbox === 1 ? "note" : "notes"} to sort into cards: sort them (boardchief_inbox) when the owner asks.`);
+    if (unsorted) lines.push(`Unsorted on the board holds ${unsorted} ${unsorted === 1 ? "note" : "notes"} to sort into cards: sort them (boardchief_unsorted) when the owner asks.`);
     if (answered.length) lines.push(`The owner answered on ${answered.map((card) => `“${card.title}” (boardchief:${board}/${card.id}, ${card.status === "todo" ? "sent back to Todo" : "in Review"})`).join("; ")}: read each with boardchief_get_card before working on it.`);
   } catch (failure) {
     lines.push(`BoardChief could not read the board: ${failure instanceof Error ? failure.message : String(failure)}`);

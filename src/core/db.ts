@@ -98,7 +98,7 @@ const MIGRATIONS: string[] = [
   // The board no longer starts conversations: agents run in their own apps, the board keeps their archive.
   `DROP TABLE run_items;
    DROP TABLE runs;`,
-  // The owner's Inbox: loose notes an agent later sorts into cards.
+  // Loose notes the owner writes down for an agent to sort into cards later (now named Unsorted).
   `CREATE TABLE inbox (
      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
      id TEXT NOT NULL,
@@ -109,6 +109,8 @@ const MIGRATIONS: string[] = [
      sorted_into TEXT NOT NULL DEFAULT '[]',
      PRIMARY KEY (board_id, id)
    );`,
+  // The owner named it Unsorted: what they write down that is not sorted into cards yet.
+  `ALTER TABLE inbox RENAME TO unsorted;`,
 ];
 
 export type Db = DatabaseSync;

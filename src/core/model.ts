@@ -36,10 +36,10 @@ export interface Decision {
 }
 
 /**
- * A note in a board's Inbox: what the owner jotted down (ideas, fixes, pictures) for an agent to
+ * A note in a board's Unsorted: what the owner jotted down (ideas, fixes, pictures) for an agent to
  * sort into cards later. Sorted, it names the cards it went into.
  */
-export interface InboxNote {
+export interface UnsortedNote {
   id: string;
   text: string;
   media: Media[];

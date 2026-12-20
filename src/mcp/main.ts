@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { STATUS_LABELS, STATUSES, type Board, type BoardEvent, type Card, type CardWithDecisions, type Decision, type InboxNote, type Status } from "../core/model.ts";
+import { STATUS_LABELS, STATUSES, type Board, type BoardEvent, type Card, type CardWithDecisions, type Decision, type UnsortedNote, type Status } from "../core/model.ts";
 import type { DecisionLink, SessionMeta } from "../core/sessions.ts";
 import { BASE, BoardError, boardOf, call, cardPath, download, enc, findProject, projectDirs, upload } from "../agent/connection.ts";
 import { INSTRUCTIONS } from "../agent/instructions.ts";
@@ -369,27 +369,27 @@ tool(
 );
 
 tool(
-  "boardchief_inbox",
-  "The board's Inbox: notes the owner jotted down for an agent to sort into cards, oldest first. Pictures are saved on this computer; their paths follow the note: look at them.",
+  "boardchief_unsorted",
+  "The board's Unsorted: notes the owner jotted down for an agent to sort into cards, oldest first. Pictures are saved on this computer; their paths follow the note: look at them.",
   { ...where },
   read,
   async (input) => {
     const board = pickBoard(input);
-    const { notes } = await call<{ notes: InboxNote[] }>("GET", `/boards/${enc(board)}/inbox`);
-    if (!notes.length) return "The Inbox is empty.";
-    const lines = [`# Inbox of ${board} (${notes.length})`];
+    const { notes } = await call<{ notes: UnsortedNote[] }>("GET", `/boards/${enc(board)}/unsorted`);
+    if (!notes.length) return "Unsorted is empty.";
+    const lines = [`# Unsorted on ${board} (${notes.length})`];
     for (const note of notes) {
       lines.push(`\n## ${note.id} · ${note.createdAt.slice(0, 16).replace("T", " ")}`, note.text || "(no text)");
       for (const item of note.media) lines.push(`attached: ${item.name} → ${await download(board, item)}`);
     }
-    lines.push("\nSort them into cards (create, merge, or add to an existing card), then call boardchief_inbox_sorted.");
+    lines.push("\nSort them into cards (create, merge, or add to an existing card), then call boardchief_mark_sorted.");
     return lines.join("\n");
   },
 );
 
 tool(
-  "boardchief_inbox_sorted",
-  "Mark Inbox notes sorted, naming the cards they went into: they leave the Inbox.",
+  "boardchief_mark_sorted",
+  "Mark Unsorted notes sorted, naming the cards they went into: they leave Unsorted.",
   {
     ...where,
     notes: z.array(z.string()).min(1).describe("The ids of the notes sorted."),
@@ -399,7 +399,7 @@ tool(
   async (input) => {
     const board = pickBoard(input);
     const cards = input.cards.map((cardId) => cardRef({ board, cardId }).cardId);
-    await call("POST", `/boards/${enc(board)}/inbox/sorted`, { notes: input.notes, cards });
+    await call("POST", `/boards/${enc(board)}/unsorted/sorted`, { notes: input.notes, cards });
     return `Sorted ${input.notes.length} ${input.notes.length === 1 ? "note" : "notes"} into ${cards.length} ${cards.length === 1 ? "card" : "cards"} · ${boardUrl(board)}`;
   },
 );

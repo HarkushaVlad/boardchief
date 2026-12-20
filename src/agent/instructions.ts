@@ -25,7 +25,7 @@ Parts of a card (the owner reads them at a glance, so they are short; the board 
 
 Write for someone who has not seen the work: plain words, no commit ids, test counts, paths or tool names in Goal, Done when, Status or Next step (those go in commits). No filler, no praise, no story of what you did, nothing another part already says. Leave out any line that does not help the owner decide or check.
 
-Inbox: loose notes the owner jotted down on the board (ideas, fixes, pictures). When the owner asks you to sort it, read it (boardchief_inbox), then turn the notes into cards: one card per piece of work, notes about the same thing merged into one card, a note that belongs to an existing card added to that card instead. Then mark them sorted (boardchief_inbox_sorted) with the cards they went into, and list those cards in your reply.
+Unsorted: loose notes the owner wrote down on the board (ideas, bugs, fixes, pictures). When the owner asks you to sort them, read it (boardchief_unsorted), then turn the notes into cards: one card per piece of work, notes about the same thing merged into one card, a note that belongs to an existing card added to that card instead. Then mark them sorted (boardchief_mark_sorted) with the cards they went into, and list those cards in your reply.
 
 New cards go to Backlog unless the owner chose them (Todo) or you start them now. Tags: "owner" when the owner must act, "agent" when an agent can, plus a topic word or two. "Your turn" and "Blocked" are not tags: the board shows them from the review and blockedBy.
 

@@ -222,6 +222,7 @@ export function createApp(store: Store, options: AppOptions) {
       comment: nullableString(body.comment),
       media: await attached(boardId, body.media),
       moveTo: isStatus(body.moveTo) ? body.moveTo : undefined,
+      inChat: body.inChat === true ? true : undefined,
     }));
     return c.json({ card });
   });

@@ -72,7 +72,7 @@ export function ReviewPanel({ boardId, card, deckPath, onRespond }: {
             <li key={`${turn.at}-${index}`} className={cx("rounded-2lg px-3 py-2.5", turn.by === "owner" ? "bg-accent-500/10" : "bg-background-primary-default")}>
               <span className="flex items-center gap-1.5 text-caption-1-regular text-text-secondary">
                 {turn.by === "agent" ? <RiRobot2Line size={13} aria-hidden="true" /> : <RiUserLine size={13} aria-hidden="true" />}
-                {turn.by === "agent" ? "Agent" : "You"}
+                {turn.by === "agent" ? "Agent" : turn.inChat ? "You, in the chat" : "You"}
                 {TURN_LABELS[turn.kind] ? <span className="text-caption-1-medium text-text-primary">{TURN_LABELS[turn.kind]}</span> : null}
                 <time className="ms-auto text-text-tertiary">{time(turn.at)}</time>
               </span>

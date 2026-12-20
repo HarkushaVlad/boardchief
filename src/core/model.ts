@@ -81,6 +81,8 @@ export interface ReviewTurn {
   text: string | null;
   /** Pictures or videos on the turn: the agent's proof of the work, or what the owner sees. */
   media?: Media[];
+  /** The owner said it in a conversation with the agent, which recorded it here. */
+  inChat?: true;
 }
 
 /** The conversation between the agent and the owner on a card in Review. */

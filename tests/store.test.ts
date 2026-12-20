@@ -137,3 +137,13 @@ test("cards move to another board with their decisions and review", () => {
   assert.deepEqual(store.cards("iskra").map((card) => card.id), ["voice"]);
   assert.throws(() => store.transferCards("iskra", ["nope"], "tools"), NotFoundError);
 });
+
+test("an answer the owner gave in a chat is recorded as theirs, marked as from the chat, and can mark the card done", () => {
+  const store = fresh();
+  store.createCard("iskra", { title: "Chat", status: "in-progress" });
+  store.askOwner("iskra", "chat", { questions: [{ prompt: "Ship it?", kind: "yes-no" }], checks: ["Open the page"] });
+  const done = store.respondToReview("iskra", "chat", { verdict: "done", answers: { q1: "yes" }, checks: { c1: true }, inChat: true });
+  assert.equal(done.status, "done");
+  assert.equal(done.review?.thread.at(-1)?.by, "owner");
+  assert.equal(done.review?.thread.at(-1)?.inChat, true);
+});

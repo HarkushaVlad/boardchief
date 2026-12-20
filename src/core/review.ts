@@ -39,6 +39,8 @@ export interface RespondInput {
   media?: Media[];
   /** The column for "move". */
   moveTo?: Status;
+  /** The owner said it in a conversation with the agent, which records it. */
+  inChat?: boolean;
 }
 
 export function emptyReview(): Review {
@@ -171,7 +173,7 @@ export function respond(previous: Review | null, input: RespondInput, at: string
       // Sent now: nothing is only saved any more.
       questions: questions.map(({ saved: _, ...entry }) => entry),
       checks: checks.map(({ saved: _, ...entry }) => entry),
-      thread: appended(before.thread, { at, by: "owner" satisfies Actor, kind, text: lines.join("\n") || null, ...(media ? { media } : {}) }),
+      thread: appended(before.thread, { at, by: "owner" satisfies Actor, kind, text: lines.join("\n") || null, ...(media ? { media } : {}), ...(input.inChat ? { inChat: true as const } : {}) }),
     },
     status: moveTo ?? (input.verdict === "done" ? "done" : "todo"),
   };

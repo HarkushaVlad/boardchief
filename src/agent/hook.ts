@@ -2,17 +2,22 @@
 // as JSON on stdin. In a project with a board:
 //   SessionStart        prints a short orientation (Claude Code adds stdout to the session's context)
 //                       and starts uploading the project's conversations
+//   UserPromptSubmit    also tells the session what the owner answered on the board since it last
+//                       heard (stdout joins the context), so answers given on a card reach a
+//                       conversation still going on
 //   UserPromptSubmit, PostToolUse, Stop, SessionEnd
 //                       upload the conversation so far, in the background (the board shows it live)
 // In any other folder it does nothing.
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Card } from "../core/model.ts";
 import { BASE, call, enc, findProject } from "./connection.ts";
 import { lastFailure, syncInBackground } from "./sync.ts";
 
 const event = (() => {
   const raw = readFileSync(0, "utf8").trim();
-  return (raw ? JSON.parse(raw) : {}) as { hook_event_name?: string; cwd?: string };
+  return (raw ? JSON.parse(raw) : {}) as { hook_event_name?: string; cwd?: string; session_id?: string };
 })();
 
 const cwd = event.cwd ?? process.cwd();
@@ -20,15 +25,65 @@ const project = findProject(cwd);
 if (project) {
   syncInBackground(project.dir);
   if (event.hook_event_name === "SessionStart") process.stdout.write(`${await orientation(project.board)}\n`);
+  if (event.hook_event_name === "UserPromptSubmit") {
+    const news = await ownerNews(project.board).catch(() => null);
+    if (news) process.stdout.write(`${news}\n`);
+  }
+}
+
+/** The board's cards, or a failure after 3 s: a hook must not hold the agent up. */
+function boardCards(board: string) {
+  return Promise.race([
+    call<{ cards: Card[] }>("GET", `/boards/${enc(board)}`).then((data) => data.cards),
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("the board did not answer in 3 s")), 3_000)),
+  ]);
+}
+
+/** When this session last heard of each card's owner turns: the newest turn it was told about. */
+const seenFile = join(tmpdir(), "boardchief", "seen", `${(event.session_id ?? "none").replace(/[^A-Za-z0-9_-]/gu, "")}.json`);
+
+function readSeen(): Record<string, string> {
+  try {
+    return JSON.parse(readFileSync(seenFile, "utf8")) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+function writeSeen(seen: Record<string, string>) {
+  mkdirSync(join(seenFile, ".."), { recursive: true });
+  writeFileSync(seenFile, JSON.stringify(seen));
+}
+
+/**
+ * Cards the owner answered and that wait on an agent, with the owner's last turn, where the session
+ * has not heard of it and it was given on the board (not relayed from a chat).
+ */
+function unseen(cards: Card[], seen: Record<string, string>) {
+  return cards.flatMap((card) => {
+    if (card.review?.waitingOn !== "agent") return [];
+    const turn = card.review.thread.findLast((entry) => entry.by === "owner");
+    return turn && !turn.inChat && turn.at > (seen[card.id] ?? "") ? [{ card, turn }] : [];
+  });
+}
+
+async function ownerNews(board: string): Promise<string | null> {
+  const seen = readSeen();
+  const found = unseen(await boardCards(board), seen);
+  if (!found.length) return null;
+  for (const { card, turn } of found) seen[card.id] = turn.at;
+  writeSeen(seen);
+  return `The owner answered on the board since your last turn: ${found.map(({ card }) => `“${card.title}” (boardchief:${board}/${card.id})`).join("; ")}. Read each with boardchief_get_card if it is yours to act on.`;
 }
 
 async function orientation(board: string): Promise<string> {
   const lines = [`This project plans its work on the BoardChief board \`${board}\` (${BASE}/b/${enc(board)}): use the boardchief_* tools, and read a card before working on it.`];
   try {
-    const { cards } = await Promise.race([
-      call<{ cards: Card[] }>("GET", `/boards/${enc(board)}`),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("the board did not answer in 3 s")), 3_000)),
-    ]);
+    const cards = await boardCards(board);
+    // What the orientation tells is heard: the first prompt does not repeat it.
+    const seen = readSeen();
+    for (const { card, turn } of unseen(cards, seen)) seen[card.id] = turn.at;
+    writeSeen(seen);
     const answered = cards.filter((card) => card.review?.waitingOn === "agent");
     if (answered.length) lines.push(`The owner answered on ${answered.map((card) => `“${card.title}” (boardchief:${board}/${card.id}, ${card.status === "todo" ? "sent back to Todo" : "in Review"})`).join("; ")}: read each with boardchief_get_card before working on it.`);
   } catch (failure) {

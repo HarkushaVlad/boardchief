@@ -332,6 +332,31 @@ tool(
 );
 
 tool(
+  "boardchief_owner_replied",
+  "Record the owner's reply to a card's review that they gave you in this conversation, so the card and their Swipeview no longer wait on it: their answers, the steps they tried, what to change, or done. Only what the owner said, in their words, never your own judgement; done only when they said the card is done.",
+  {
+    ...where,
+    cardId: cardIdSchema,
+    verdict: z.enum(["done", "answer", "send-back"]).describe("done: the owner said it is done. send-back: something to change or a step that fails. answer: only answers, the work goes on."),
+    answers: z.record(z.string(), z.string()).optional().describe("Answers by question id (as boardchief_get_card lists them): an option, yes or no, or their own words."),
+    checks: z.record(z.string(), z.union([z.literal(true), z.string()])).optional().describe("Steps by id: true when it works, or what is wrong, in their words."),
+    comment: z.string().optional().describe("Anything else the owner said about the card, in their words."),
+  },
+  write,
+  async (input) => {
+    const { board, cardId } = cardRef(input);
+    const { card } = await call<{ card: Card }>("POST", cardPath(board, cardId, "/review/respond"), {
+      verdict: input.verdict,
+      answers: input.answers ?? {},
+      checks: input.checks ?? {},
+      comment: input.comment ?? null,
+      inChat: true,
+    });
+    return `${reference(board, card)}: the owner's reply is on the card${card.status === "done" ? ", and it is Done" : ""}. ${cardUrl(board, card.id)}`;
+  },
+);
+
+tool(
   "boardchief_history",
   "Recent changes on the board, newest first: what, when, owner or agent.",
   { ...where, limit: z.number().int().min(1).max(200).optional().describe("How many entries; 30 by default.") },

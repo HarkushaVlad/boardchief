@@ -23,15 +23,16 @@ import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/
 import { cx } from "@/utils/cx";
 import {
   RiArrowGoBackLine, RiArrowLeftLine, RiArrowRightLine, RiCheckboxCircleLine,
-  RiCheckLine, RiCloseLine, RiEditLine, RiExternalLinkLine, RiQuestionLine, RiRobot2Line, RiTestTubeLine,
+  RiCheckLine, RiCloseLine, RiEditLine, RiExternalLinkLine, RiQuestionLine, RiRobot2Line, RiStackLine, RiTestTubeLine,
 } from "@remixicon/react";
 import { STATUS_LABELS, type Card, type Media, type Status } from "../core/model.ts";
-import { boardPath, cardApi, cardPath, send, useBoard } from "./api.ts";
+import { useSearchParams } from "react-router";
+import { api, boardPath, cardApi, cardPath, send, useBoard } from "./api.ts";
 import { Markdown } from "./Markdown.tsx";
 import { AttachButton, MediaRow, useAttach } from "./Media.tsx";
-import { draftSaysSomething, emptyDraft, responseBody, latestAgentMedia, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
+import { allSwipeviewPath, draftSaysSomething, emptyDraft, responseBody, latestAgentMedia, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
 import { sortCards } from "./sorting.ts";
-import { PageMessage, reportProblem, RouteLink, SectionLabel, STATUS_ICONS, useGoBack, useShortcuts } from "./ui.tsx";
+import { PageMessage, reportProblem, RouteButton, RouteLink, SectionLabel, STATUS_ICONS, useGoBack, useShortcuts } from "./ui.tsx";
 
 type Side = "left" | "right";
 /** How the card in front came in: the next or previous step, from behind (decided), or forward (switched). */
@@ -75,6 +76,9 @@ const knock = () => navigator.vibrate?.([35, 45, 35]);
 
 export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: string }) {
   const { data, reload } = useBoard(boardId);
+  // Over every board (?all=<boards gone through>): when this deck ends, the next board's follows.
+  const [search] = useSearchParams();
+  const gone = search.has("all") ? (search.get("all") ?? "").split(",").filter(Boolean).map(decodeURIComponent) : null;
   const leave = useGoBack(cardId ? cardPath(boardId, cardId) : boardPath(boardId));
   // The cards are taken once: the stack does not reshuffle while the owner works through it.
   const [queue, setQueue] = useState<Card[] | null>(null);
@@ -337,7 +341,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
       <main className="mx-auto flex h-full w-full max-w-xl flex-col gap-3 px-3 py-3 sm:px-4 sm:py-4">
         <header className="flex items-center gap-2">
           <Button variant="secondary" size="small" iconOnly leadingIcon={RiArrowLeftLine} aria-label={cardId ? "Back to the card" : "Back to the board"} onClick={leave} />
-          <h1 className="text-headline-medium text-text-primary">Swipeview</h1>
+          <h1 className="min-w-0 truncate text-headline-medium text-text-primary">Swipeview{gone && data ? <span className="text-text-tertiary"> · {data.board.title}</span> : null}</h1>
           {card && (queue.length > 1) ? (
             <span className="ms-auto text-body-2-regular text-text-secondary tabular-nums">
               {position + 1} of {visible.length}{decidedCount ? <span className="text-text-tertiary"> · {decidedCount} decided</span> : null}
@@ -391,7 +395,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
             </div>
           </>
         ) : (
-          <Finished reviewed={decidedCount} total={queue.length} leave={leave} cardId={cardId} />
+          <Finished reviewed={decidedCount} total={queue.length} leave={leave} cardId={cardId} next={gone ? <NextBoard boardId={boardId} gone={gone} /> : null} />
         )}
       </main>
     </div>
@@ -440,7 +444,17 @@ function Action({ side, label, ready, onPress }: { side: Side; label: string | n
   );
 }
 
-function Finished({ reviewed, total, leave, cardId }: { reviewed: number; total: number; leave: () => void; cardId: string | undefined }) {
+/** Going over every board: the next one with cards waiting on the owner, once this deck is through. */
+function NextBoard({ boardId, gone }: { boardId: string; gone: string[] }) {
+  const [boards, setBoards] = useState<Array<{ id: string; title: string; waiting: number }> | null>(null);
+  useEffect(() => { api<{ boards: Array<{ id: string; title: string; waiting: number }> }>("/boards").then((data) => setBoards(data.boards), (failure: unknown) => reportProblem(failure, "Could not read the boards")); }, []);
+  const done = [...gone, boardId];
+  const next = boards?.find((board) => board.waiting > 0 && !done.includes(board.id));
+  if (!next) return boards ? <p className="text-body-regular text-text-secondary">Nothing else waits on you on the other boards.</p> : null;
+  return <RouteButton leadingIcon={RiStackLine} to={allSwipeviewPath(next.id, done)}>{`Next: ${next.title} · ${next.waiting}`}</RouteButton>;
+}
+
+function Finished({ reviewed, total, leave, cardId, next }: { reviewed: number; total: number; leave: () => void; cardId: string | undefined; next: React.ReactNode }) {
   return (
     <div className="grid flex-1 place-content-center justify-items-center gap-3 text-center">
       <motion.span className="text-state-success-text" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.25, ease: "easeOut" }}>
@@ -448,7 +462,8 @@ function Finished({ reviewed, total, leave, cardId }: { reviewed: number; total:
       </motion.span>
       <h2 className="text-title-3-semibold text-text-primary">{total ? "All reviewed" : "Nothing waits on you"}</h2>
       {total ? <p className="text-body-regular text-text-secondary">{reviewed} of {total} decided</p> : null}
-      <Button onClick={leave}>{cardId ? "Back to the card" : "Back to the board"}</Button>
+      {next}
+      <Button variant={next ? "secondary" : "primary"} onClick={leave}>{cardId ? "Back to the card" : "Back to the board"}</Button>
     </div>
   );
 }

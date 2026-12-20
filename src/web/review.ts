@@ -7,6 +7,9 @@ export const SWIPEVIEW = "Swipeview";
 /** Every card waiting on the owner, one after another. */
 export const swipeviewPath = (boardId: string) => `/b/${encodeURIComponent(boardId)}/swipeview`;
 /** One card's review. */
+/** Swipeview over every board: this board's deck, then the next board's; `done` the boards already gone through. */
+export const allSwipeviewPath = (boardId: string, done: string[]) => `${swipeviewPath(boardId)}?all=${done.map(encodeURIComponent).join(",")}`;
+
 export const cardSwipeviewPath = (boardId: string, cardId: string) => `/b/${encodeURIComponent(boardId)}/c/${encodeURIComponent(cardId)}/swipeview`;
 import type { Card, Media, ReviewCheck, ReviewQuestion } from "../core/model.ts";
 

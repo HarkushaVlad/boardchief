@@ -154,3 +154,11 @@ test("the owner can say a card is done in a chat with no hand-over before", () =
   const done = store.respondToReview("iskra", "quick", { verdict: "done", inChat: true });
   assert.equal(done.status, "done");
 });
+
+test("each board counts the cards that wait on the owner", () => {
+  const store = fresh();
+  store.createCard("iskra", { title: "Asked", status: "in-progress" });
+  store.createCard("iskra", { title: "Quiet", status: "in-progress" });
+  store.askOwner("iskra", "asked", { note: "Look." });
+  assert.deepEqual(store.waitingOnOwner(), { iskra: 1 });
+});

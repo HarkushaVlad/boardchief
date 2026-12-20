@@ -10,7 +10,6 @@ import { Thread } from "./Thread.tsx";
 import { Panel, reportProblem } from "./ui.tsx";
 import { Button, buttonStyles } from "@/components/base/buttons/button";
 import { cx } from "@/utils/cx";
-import { LinkButton } from "@/components/base/buttons/link-button";
 import { Chip } from "@/components/base/badges/chip";
 import { Drawer, DrawerBody, DrawerHeader } from "@/components/base/drawer/drawer";
 import { Spinner } from "@/components/base/spinner/spinner";
@@ -152,19 +151,20 @@ export function SessionDrawer({ agent, sessionId, around, mark, by = "agent", re
       >
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {facts.map((fact) => <Chip key={fact} variant="caption" color="soft">{fact}</Chip>)}
-          {reference ? (
-            <LinkButton
-              variant="secondary"
-              size="xs"
-              leadingIcon={RiFileCopyLine}
-              className="ms-auto"
-              onClick={() => navigator.clipboard.writeText(reference).then(() => undefined, (failure: unknown) => reportProblem(failure, "Could not copy"))}
-            >
-              Copy for an agent
-            </LinkButton>
-          ) : null}
         </div>
-        <ContinueIn agent={agent} sessionId={sessionId} cwd={meta?.cwd} />
+        <dl className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2">
+          <CopyRow
+            label="Continue in a terminal"
+            text={resumeCommand(agent, sessionId, meta?.cwd)}
+            extra={agent === "codex" ? (
+              <a href={`codex://threads/${encodeURIComponent(sessionId)}`} className={cx(buttonStyles.base, buttonStyles.size.small, buttonStyles.variant.secondary)}>
+                <RiExternalLinkLine className={buttonStyles.icon.small} aria-hidden />
+                <span className={buttonStyles.label.small}>Open in Codex</span>
+              </a>
+            ) : null}
+          />
+          {reference ? <CopyRow label="Show this decision to an agent: paste it in a chat" text={reference} /> : null}
+        </dl>
       </DrawerHeader>
       <DrawerBody className="pt-4">
         {problem ? <p className="py-6 text-body-regular text-text-error-primary">{problem}</p> : null}
@@ -191,35 +191,30 @@ function resumeCommand(agent: SessionAgent, sessionId: string, cwd: string | nul
   return cwd ? `cd ${shellWord(cwd)} && ${resume}` : resume;
 }
 
-/**
- * Where to go on with the session: the command for a terminal, and the Codex app, which opens a
- * thread by its id (Claude's apps open no session by id).
- */
-function ContinueIn({ agent, sessionId, cwd }: { agent: SessionAgent; sessionId: string; cwd: string | null | undefined }) {
+/** A line to copy, with what it is for above it. */
+function CopyRow({ label, text, extra }: { label: string; text: string; extra?: React.ReactNode }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), 1600);
     return () => clearTimeout(timer);
   }, [copied]);
-  const command = resumeCommand(agent, sessionId, cwd);
   return (
-    <div className="mt-3 flex items-center gap-2">
-      <code dir="ltr" title={command} className="min-w-0 flex-1 truncate rounded-lg bg-background-secondary-default px-2.5 py-1.5 font-mono text-caption-1-regular text-text-secondary">{command}</code>
-      <Button
-        variant="secondary"
-        size="small"
-        leadingIcon={copied ? RiCheckLine : RiFileCopyLine}
-        onClick={() => navigator.clipboard.writeText(command).then(() => setCopied(true), (failure: unknown) => reportProblem(failure, "Could not copy"))}
-      >
-        {copied ? "Copied" : "Copy command"}
-      </Button>
-      {agent === "codex" ? (
-        <a href={`codex://threads/${encodeURIComponent(sessionId)}`} className={cx(buttonStyles.base, buttonStyles.size.small, buttonStyles.variant.secondary)}>
-          <RiExternalLinkLine className={buttonStyles.icon.small} aria-hidden />
-          <span className={buttonStyles.label.small}>Open in Codex</span>
-        </a>
-      ) : null}
+    <div className="grid min-w-0 gap-1">
+      <dt className="text-caption-1-regular text-text-tertiary">{label}</dt>
+      <dd className="flex min-w-0 items-center gap-2">
+        <code dir="ltr" title={text} className="min-w-0 flex-1 truncate rounded-lg bg-background-secondary-default px-2.5 py-1.5 font-mono text-caption-1-regular text-text-secondary">{text}</code>
+        <Button
+          variant="secondary"
+          size="small"
+          leadingIcon={copied ? RiCheckLine : RiFileCopyLine}
+          aria-label={`Copy: ${label}`}
+          onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true), (failure: unknown) => reportProblem(failure, "Could not copy"))}
+        >
+          {copied ? "Copied" : "Copy"}
+        </Button>
+        {extra}
+      </dd>
     </div>
   );
 }

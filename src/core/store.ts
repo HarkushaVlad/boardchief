@@ -141,6 +141,12 @@ export class Store {
     return this.db.prepare("SELECT * FROM boards ORDER BY updated_at DESC").all().map((row) => boardFromRow(row as Row));
   }
 
+  /** How many cards wait on the owner on each board: in Review, the review waiting on them. */
+  waitingOnOwner(): Record<string, number> {
+    const rows = this.db.prepare("SELECT board_id, count(*) AS n FROM cards WHERE status = 'review' AND json_extract(review, '$.waitingOn') = 'owner' GROUP BY board_id").all() as Array<{ board_id: string; n: number }>;
+    return Object.fromEntries(rows.map((row) => [row.board_id, row.n]));
+  }
+
   board(id: string): Board {
     const row = this.db.prepare("SELECT * FROM boards WHERE id = ?").get(id);
     if (!row) throw new NotFoundError(`No board ${id}.`);

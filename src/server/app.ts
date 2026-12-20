@@ -67,7 +67,10 @@ export function createApp(store: Store, options: AppOptions) {
 
   const api = new Hono();
 
-  api.get("/boards", (c) => c.json({ boards: store.listBoards() }));
+  api.get("/boards", (c) => {
+    const waiting = store.waitingOnOwner();
+    return c.json({ boards: store.listBoards().map((board) => ({ ...board, waiting: waiting[board.id] ?? 0 })) });
+  });
 
   api.post("/boards", async (c) => {
     const body = await c.req.json<Body>();

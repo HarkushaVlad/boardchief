@@ -8,31 +8,46 @@ import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Toaster } from "@/components/base/toast/toast";
 import { DirectionProvider } from "@/components/foundations/direction/direction";
-import { RiAddLine } from "@remixicon/react";
+import { RiAddLine, RiStackLine } from "@remixicon/react";
+import { Chip } from "@/components/base/badges/chip";
+import { allSwipeviewPath } from "./review.ts";
 import { PageMessage, reportProblem, RouteButton } from "./ui.tsx";
 import { BoardPage } from "./Board.tsx";
 import { CardPage } from "./CardPage.tsx";
 import "@/styles/globals.css";
 import "@/styles/app.css";
 
+/** A board on the boards page: with how many of its cards wait on the owner. */
+type ListedBoard = Board & { waiting: number };
+
 function BoardsPage() {
-  const [boards, setBoards] = useState<Board[] | null>(null);
+  const [boards, setBoards] = useState<ListedBoard[] | null>(null);
   const [title, setTitle] = useState("");
   const navigate = useNavigate();
-  useEffect(() => { void api<{ boards: Board[] }>("/boards").then((data) => setBoards(data.boards)); }, []);
+  useEffect(() => { void api<{ boards: ListedBoard[] }>("/boards").then((data) => setBoards(data.boards)); }, []);
   if (!boards) return <PageMessage loading>Loading…</PageMessage>;
   if (boards.length === 1 && !window.location.search.includes("all")) return <Navigate to={boardPath(boards[0]!.id)} replace />;
+  const waiting = boards.reduce((sum, board) => sum + board.waiting, 0);
+  const first = boards.find((board) => board.waiting > 0);
   return (
     <main className="mx-auto grid w-full max-w-xl gap-6 px-5 py-12">
       <header className="flex items-center justify-between gap-3">
         <h1 className="text-title-2-semibold text-text-primary">Boards</h1>
         <ThemeToggle appearance="segmented" size="small" />
       </header>
+      {/* What waits on the owner, from every board: one Swipeview that goes from board to board. */}
+      {first ? <RouteButton leadingIcon={RiStackLine} className="justify-center" to={allSwipeviewPath(first.id, [])}>{`Review all · ${waiting} waiting on you`}</RouteButton> : null}
       {!boards.length ? <p className="text-body-regular text-text-secondary">No boards yet. Create one here, or run /boardchief in a project folder with Claude Code or Codex.</p> : null}
       <ul className="grid gap-2">
         {boards.map((board) => (
           <li key={board.id}>
-            <RouteButton variant="secondary" className="w-full justify-start" to={boardPath(board.id)}>{board.title}</RouteButton>
+            {/* The label holds the title and the count: it fills the row, so the count sits at the end. */}
+            <RouteButton variant="secondary" className="w-full justify-start *:flex-1" to={boardPath(board.id)}>
+              <span className="flex w-full items-center gap-2">
+                <span className="flex-1 truncate text-start">{board.title}</span>
+                {board.waiting ? <Chip variant="caption" color="yellow">{`${board.waiting} your turn`}</Chip> : null}
+              </span>
+            </RouteButton>
           </li>
         ))}
       </ul>

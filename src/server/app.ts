@@ -181,7 +181,14 @@ export function createApp(store: Store, options: AppOptions) {
 
   api.get("/boards/:board/media/:id", async (c) => {
     const { media, bytes } = await mediaFile(mediaRoot, c.req.param("board"), c.req.param("id"), c.req.query("thumb") !== undefined);
-    return c.body(new Uint8Array(bytes), 200, { "content-type": media.type, "cache-control": "private, max-age=31536000, immutable" });
+    // Documents download under their own name; nothing uploaded is sniffed into something else.
+    const shown = media.type.startsWith("image/") || media.type.startsWith("video/") || media.type === "application/pdf";
+    return c.body(new Uint8Array(bytes), 200, {
+      "content-type": media.type,
+      "cache-control": "private, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "content-disposition": `${shown ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(media.name)}`,
+    });
   });
 
   /** Media the agent named by id (with an optional caption), as stored references. */

@@ -10,7 +10,20 @@ import sharp from "sharp";
 import type { Media } from "./model.ts";
 import { InvalidError, NotFoundError } from "./store-errors.ts";
 
-/** What a board takes: pictures and videos the page can show. */
+/** Files that are not shown in the page but kept to download: documents, text, archives. */
+export const FILE_TYPES: Record<string, string> = {
+  "application/pdf": "pdf",
+  "text/plain": "txt",
+  "text/markdown": "md",
+  "text/csv": "csv",
+  "application/json": "json",
+  "application/zip": "zip",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+};
+
+/** What a board takes: pictures and videos the page can show, and files to download. */
 export const MEDIA_TYPES: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
@@ -19,15 +32,28 @@ export const MEDIA_TYPES: Record<string, string> = {
   "image/avif": "avif",
   "video/mp4": "mp4",
   "video/webm": "webm",
+  ...FILE_TYPES,
 };
+
+/**
+ * The file's type: what the browser said, or from its name's extension when the browser did not know
+ * it (a .md file often comes as "" or application/octet-stream).
+ */
+export function typeOf(type: string, name: string): string {
+  if (MEDIA_TYPES[type]) return type;
+  const ext = /\.([a-z0-9]+)$/iu.exec(name)?.[1]?.toLowerCase();
+  const found = Object.entries(MEDIA_TYPES).find(([, known]) => known === ext || (ext === "markdown" && known === "md") || (ext === "jpeg" && known === "jpg"));
+  return found?.[0] ?? type;
+}
 /** The reverse proxy in front of the board takes 8 MB a request. */
 export const MEDIA_LIMIT = 8 * 1024 * 1024;
 
 const ID = /^m-[0-9a-f]{12}$/u;
 
-export async function saveMedia(root: string, boardId: string, input: { name: string; type: string; bytes: Uint8Array }): Promise<Media> {
+export async function saveMedia(root: string, boardId: string, upload: { name: string; type: string; bytes: Uint8Array }): Promise<Media> {
+  const input = { ...upload, type: typeOf(upload.type, upload.name) };
   const ext = MEDIA_TYPES[input.type];
-  if (!ext) throw new InvalidError(`A ${input.type || "file of unknown type"} cannot be shown on the board: send ${Object.keys(MEDIA_TYPES).join(", ")}.`);
+  if (!ext) throw new InvalidError(`${input.name || "This file"} (${input.type || "unknown type"}) cannot be kept on the board: send a picture, a video, or ${[...new Set(Object.values(FILE_TYPES))].join(", ")}.`);
   if (!input.bytes.length) throw new InvalidError("The file is empty.");
   if (input.bytes.length > MEDIA_LIMIT) throw new InvalidError(`${input.name} is ${(input.bytes.length / 1024 / 1024).toFixed(1)} MB; the board takes ${MEDIA_LIMIT / 1024 / 1024} MB at most. Shorten or compress it.`);
   const id = `m-${randomBytes(6).toString("hex")}`;

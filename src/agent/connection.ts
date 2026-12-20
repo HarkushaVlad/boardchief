@@ -41,13 +41,19 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
   return request<T>(method, path, body === undefined ? {} : { body: JSON.stringify({ ...body as object, actor: "agent" }) });
 }
 
-const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", avif: "image/avif", mp4: "video/mp4", webm: "video/webm" };
+const TYPES: Record<string, string> = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", avif: "image/avif", mp4: "video/mp4", webm: "video/webm",
+  pdf: "application/pdf", txt: "text/plain", md: "text/markdown", csv: "text/csv", json: "application/json", zip: "application/zip",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+};
 
-/** Uploads a picture or video from this computer to a board; returns its id for the review. */
+/** Uploads a picture, video or document from this computer to a board; returns its id for the review. */
 export async function upload(board: string, path: string): Promise<{ id: string; name: string }> {
   const name = basename(path);
   const type = TYPES[extname(name).slice(1).toLowerCase()];
-  if (!type) throw new BoardError(`${name}: attach a picture or video (${Object.keys(TYPES).join(", ")}).`);
+  if (!type) throw new BoardError(`${name}: attach a picture, video or document (${Object.keys(TYPES).join(", ")}).`);
   let bytes: Buffer;
   try {
     bytes = readFileSync(path);

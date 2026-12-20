@@ -1,5 +1,5 @@
 // Pictures and videos on a review: thumbnails in a row, and the full file in a dialog when
-// clicked; videos play in place. And the owner's side: attaching files to an answer, by the
+// clicked; videos play in place. Documents show as their name, and open or download. And the owner's side: attaching files to an answer, by the
 // Attach button, by pasting into a field, or by dropping them on it.
 import { useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import type { Media } from "../core/model.ts";
@@ -8,7 +8,7 @@ import { cx } from "@/utils/cx";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { CloseButton } from "@/components/base/buttons/close-button";
 import { Spinner } from "@/components/base/spinner/spinner";
-import { RiAttachment2, RiPlayCircleLine } from "@remixicon/react";
+import { RiAttachment2, RiFileTextLine, RiPlayCircleLine } from "@remixicon/react";
 import { uploadMedia } from "./api.ts";
 import { mediaUrl } from "./review.ts";
 import { reportProblem } from "./ui.tsx";
@@ -21,8 +21,20 @@ export function MediaRow({ boardId, media, labels, compact, className, onRemove 
     <>
       <ul className={cx(compact ? "flex flex-wrap gap-2" : cx("grid gap-2", media.length > 1 ? "grid-cols-2" : "grid-cols-1"), className)}>
         {media.map((item, index) => (
-          <li key={item.id} className={cx("relative", compact && "w-24")} title={compact ? item.caption ?? item.name : undefined}>
+          <li key={item.id} className={cx("relative", compact && (isVisual(item) ? "w-24" : "max-w-56"))} title={compact ? item.caption ?? item.name : undefined}>
             {onRemove ? <CloseButton size="xs" className="absolute end-1 top-1 z-1 rounded-full bg-background-primary-default" aria-label={`Remove ${item.name}`} onClick={() => onRemove(item)} /> : null}
+            {!isVisual(item) ? (
+              <a
+                href={mediaUrl(boardId, item)}
+                target="_blank"
+                rel="noreferrer"
+                className={cx("flex min-w-0 items-center gap-2 rounded-xl border border-separator-border bg-background-tertiary-default ps-3 text-body-2-regular text-text-primary outline-none hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring", compact ? "h-16" : "h-12", onRemove ? "pe-8" : "pe-3")}
+                title={item.caption ?? item.name}
+              >
+                <RiFileTextLine className="size-4 shrink-0 text-foreground-icon-secondary" aria-hidden />
+                <span className="min-w-0 truncate">{item.caption ?? item.name}</span>
+              </a>
+            ) : (
             <figure className="grid gap-1.5">
               <button
                 type="button"
@@ -46,6 +58,7 @@ export function MediaRow({ boardId, media, labels, compact, className, onRemove 
                 </figcaption>
               ) : null}
             </figure>
+            )}
           </li>
         ))}
       </ul>
@@ -65,7 +78,11 @@ export function MediaRow({ boardId, media, labels, compact, className, onRemove 
   );
 }
 
-const ATTACHABLE = (file: File) => file.type.startsWith("image/") || file.type.startsWith("video/");
+/** Pictures and videos show in the page; anything else is a document to open or download. */
+const isVisual = (item: Media) => item.type.startsWith("image/") || item.type.startsWith("video/");
+/** What the board keeps; the server refuses the rest and says why. */
+const ACCEPT = "image/*,video/*,.pdf,.txt,.md,.markdown,.csv,.json,.zip,.docx,.xlsx,.pptx";
+const ATTACHABLE = (file: File) => file.size > 0;
 
 /**
  * The owner attaching pictures or videos: upload, then hand the stored files to onAdd. Gives the
@@ -119,7 +136,7 @@ export function AttachButton({ busy, onFiles, className }: { busy: boolean; onFi
       <input
         ref={input}
         type="file"
-        accept="image/*,video/*"
+        accept={ACCEPT}
         multiple
         hidden
         onChange={(event) => {

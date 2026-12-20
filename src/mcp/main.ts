@@ -175,7 +175,7 @@ tool(
 
 tool(
   "boardchief_get_card",
-  "One card in full: its parts, decisions (and which have a conversation), Details, and the review: the owner's answers, checked steps, the thread. Pictures the owner attached are saved on this computer; their paths follow the turn: look at them.",
+  "One card in full: its parts, decisions (and which have a conversation), Details, and the review: the owner's answers, checked steps, the thread. Files the owner attached (pictures, videos, documents) are saved on this computer; their paths follow the turn: read them.",
   { ...where, cardId: cardIdSchema },
   read,
   async (input) => {
@@ -370,7 +370,7 @@ tool(
 
 tool(
   "boardchief_unsorted",
-  "The board's Unsorted: notes the owner jotted down for an agent to sort into cards, oldest first. Pictures are saved on this computer; their paths follow the note: look at them.",
+  "The board's Unsorted: notes the owner jotted down for an agent to sort into cards, oldest first. Files attached to a note (pictures, videos, documents) are saved on this computer; their paths follow the note: read them.",
   { ...where },
   read,
   async (input) => {

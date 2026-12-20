@@ -70,10 +70,10 @@ test("the owner attaches a picture to an answer, and it goes on their turn", asy
   assert.deepEqual([turn.by, turn.media?.[0]?.id], ["owner", media.id]);
 });
 
-test("only pictures and videos, and only files of this board", async () => {
+test("only kinds the board keeps, and only files of this board", async () => {
   const { card, app, json } = setup();
-  const text = await app.request("/api/boards/demo/media", { method: "POST", headers: { "content-type": "text/plain" }, body: "hi" });
-  assert.equal(text.status, 422);
+  const script = await app.request("/api/boards/demo/media", { method: "POST", headers: { "content-type": "application/javascript", "x-file-name": "run.js" }, body: "hi" });
+  assert.equal(script.status, 422);
   const unknown = await json(`/boards/demo/cards/${card.id}/review/ask`, { note: "x", media: ["m-000000000000"] });
   assert.equal(unknown.status, 404);
 });
@@ -95,4 +95,18 @@ test("an answer is kept as given, stays the owner's to change, and goes with the
   const sent = store.respondToReview("demo", card.id, { verdict: "send-back", checks: { c1: "Blank page" } });
   assert.equal(sent.review!.questions[0]!.saved, undefined);
   assert.match(sent.review!.thread.at(-1)!.text!, /Colour\? → Red/u);
+});
+
+test("documents are kept as sent and download under their name; unknown kinds are refused", async () => {
+  const { app } = setup();
+  const md = await app.request("/api/boards/demo/media", { method: "POST", headers: { "content-type": "application/octet-stream", "x-file-name": encodeURIComponent("план.md") }, body: new TextEncoder().encode("# План") });
+  assert.equal(md.status, 201);
+  const { media } = await md.json() as { media: { id: string; type: string } };
+  assert.equal(media.type, "text/markdown");
+  const served = await app.request(`/api/boards/demo/media/${media.id}`);
+  assert.equal(await served.text(), "# План");
+  assert.match(served.headers.get("content-disposition") ?? "", /^attachment; filename\*=UTF-8''%D0%BF/u);
+  assert.equal(served.headers.get("x-content-type-options"), "nosniff");
+  const html = await app.request("/api/boards/demo/media", { method: "POST", headers: { "content-type": "text/html", "x-file-name": "page.html" }, body: "<script></script>" });
+  assert.equal(html.status, 422);
 });

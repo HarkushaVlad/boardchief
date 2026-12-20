@@ -2,6 +2,7 @@
 // sorts them into cards later, when asked (boardchief_unsorted). Notes stay here until then.
 import { useCallback, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { RiDeleteBinLine, RiEditLine, RiStickyNoteLine } from "@remixicon/react";
+import { Counter } from "@/components/base/badges/counter";
 import { Button } from "@/components/base/buttons/button";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { Textarea } from "@/components/base/textarea/textarea";
@@ -25,7 +26,7 @@ export function UnsortedButton({ boardId, count, size, className }: { boardId: s
   return (
     <>
       <Button variant="secondary" size={size} className={className} leadingIcon={RiStickyNoteLine} title="Write down ideas, bugs and fixes for an agent to sort into cards" onClick={() => setOpen(true)}>
-        {count ? `Unsorted · ${count}` : "Unsorted"}
+        Unsorted{count ? <Counter color="neutral" className="ms-1.5">{count}</Counter> : null}
       </Button>
       <Modal isOpen={open} onOpenChange={setOpen} size="lg">
         <UnsortedWindow boardId={boardId} />

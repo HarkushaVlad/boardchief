@@ -26,7 +26,7 @@ import {
   RiCheckLine, RiCloseLine, RiEditLine, RiExternalLinkLine, RiQuestionLine, RiRobot2Line, RiStackLine, RiTestTubeLine,
 } from "@remixicon/react";
 import { STATUS_LABELS, type Card, type Media, type Status } from "../core/model.ts";
-import { useSearchParams } from "react-router";
+import { useNavigationType, useSearchParams } from "react-router";
 import { api, boardPath, cardApi, cardPath, send, useBoard } from "./api.ts";
 import { Markdown } from "./Markdown.tsx";
 import { AttachButton, MediaRow, useAttach } from "./Media.tsx";
@@ -70,6 +70,23 @@ function restored(card: Card): Progress {
   const step = Math.max(0, open);
   return { step, draft, text: steps[step] ? textFor(steps[step]!, draft) : "" };
 }
+const placeKey = (boardId: string) => `swipeview:${boardId}`;
+
+/**
+ * The card the owner was at when they left this deck in this tab, or the nearest one after it that
+ * still waits (it may have been decided on its page); the first card otherwise.
+ */
+function resumeAt(boardId: string, waiting: Card[]): string | null {
+  const saved = sessionStorage.getItem(placeKey(boardId));
+  const first = waiting[0]?.id ?? null;
+  if (!saved) return first;
+  const { at, order } = JSON.parse(saved) as { at: string; order: string[] };
+  const still = new Set(waiting.map((card) => card.id));
+  const from = order.indexOf(at);
+  const next = from < 0 ? undefined : order.slice(from).find((id) => still.has(id));
+  return next ?? first;
+}
+
 const buzz = () => navigator.vibrate?.(8);
 /** A refused swipe: a rough double knock, unlike the light tick of an answer. */
 const knock = () => navigator.vibrate?.([35, 45, 35]);
@@ -78,6 +95,8 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   const { data, reload } = useBoard(boardId);
   // Over every board (?all=<boards gone through>): when this deck ends, the next board's follows.
   const [search] = useSearchParams();
+  // Back from a card's page (a history step back), the deck opens where the owner left it.
+  const returned = useNavigationType() === "POP";
   const gone = search.has("all") ? (search.get("all") ?? "").split(",").filter(Boolean).map(decodeURIComponent) : null;
   const leave = useGoBack(cardId ? cardPath(boardId, cardId) : boardPath(boardId));
   // The cards are taken once: the stack does not reshuffle while the owner works through it.
@@ -107,12 +126,18 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     const waiting = sortCards(data.cards.filter(waitsOnOwner), "manual");
     const taken = cardId ? waiting.filter((card) => card.id === cardId) : waiting;
     setQueue(taken);
-    setActiveId(taken[0]?.id ?? null);
-  }, [data, queue, cardId]);
+    setActiveId(cardId || !returned ? taken[0]?.id ?? null : resumeAt(boardId, taken));
+  }, [data, queue, cardId, boardId, returned]);
 
   const visible = useMemo(() => (queue ?? []).filter((card) => !decided[card.id]), [queue, decided]);
   const card = visible.find((entry) => entry.id === activeId) ?? visible[0] ?? null;
   const position = card ? visible.indexOf(card) : -1;
+
+  // Where the owner is in the deck, so coming back from a card's page opens it there.
+  const atId = card?.id ?? null;
+  useEffect(() => {
+    if (!cardId && queue && atId) sessionStorage.setItem(placeKey(boardId), JSON.stringify({ at: atId, order: queue.map((entry) => entry.id) }));
+  }, [atId, queue, boardId, cardId]);
   const steps = useMemo(() => (card ? stepsFor(card) : []), [card]);
   const here = card ? progress[card.id] ?? restored(card) : fresh();
   const step: ReviewStep | null = steps[here.step] ?? null;
@@ -311,8 +336,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     return (
       <>
         <div className="flex items-center gap-2">
-          <span className="min-w-0 truncate text-body-medium text-text-primary">{entry.title}</span>
-          <RouteLink to={cardPath(boardId, entry.id)} variant="secondary" size="xs" leadingIcon={RiExternalLinkLine} aria-label="Open the card" />
+          <RouteLink to={cardPath(boardId, entry.id)} variant="secondary" trailingIcon={RiExternalLinkLine} className="min-w-0 text-text-primary">{entry.title}</RouteLink>
           <span className="ms-auto shrink-0 text-caption-1-regular text-text-tertiary tabular-nums">{at.step + 1} / {entrySteps.length}</span>
         </div>
         <ProgressTrack size="sm" percentage={(at.step / Math.max(1, entrySteps.length - 1)) * 100} aria-label="Steps of this card" />
@@ -610,14 +634,14 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onMe
       if (value === OWN) { setOwnOpen(true); onPick(null); } else { setOwnOpen(false); onPick(value); }
     };
     return (
-      <div className="grid gap-3" onDragOver={attach.onDragOver} onDrop={attach.onDrop}>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3" onDragOver={attach.onDragOver} onDrop={attach.onDrop}>
         <Kicker icon={RiQuestionLine}>The agent asks</Kicker>
         <h2 className={prompt}>{question.prompt}</h2>
         <MediaRow boardId={boardId} media={question.media ?? []} labels />
         {question.kind === "choice" ? needed(<>
           <RadioGroup aria-label={question.prompt} value={chosen} onChange={pick}>
             {question.options?.map((option, index) => (
-              <RadioCard key={option} value={option} onPress={unpick(option)} title={<span className="inline-flex items-center gap-3"><Kbd className="min-w-5 pointer-coarse:hidden">{index + 1}</Kbd>{option}</span>} />
+              <RadioCard key={option} value={option} onPress={unpick(option)} title={<span className="flex items-start gap-3 whitespace-normal"><Kbd className="mt-0.5 min-w-5 pointer-coarse:hidden">{index + 1}</Kbd><span className="min-w-0 break-words">{option}</span></span>} />
             ))}
             {chosen === OWN ? null : <RadioCard value={OWN} title={<span className="inline-flex items-center gap-3 text-text-secondary"><RiEditLine aria-hidden className="size-5 text-foreground-icon-tertiary" />Write your own answer</span>} />}
           </RadioGroup>
@@ -628,7 +652,7 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onMe
               initial={reduce ? false : { opacity: 0.6, scale: 0.98 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.18, ease: "easeOut" }}
-              className="grid gap-1 rounded-2lg border border-border-button-default bg-background-primary-default py-2 pe-5 ps-4"
+              className="grid grid-cols-[minmax(0,1fr)] gap-1 rounded-2lg border border-border-button-default bg-background-primary-default py-2 pe-5 ps-4"
             >
               <button type="button" aria-label="Clear your own answer" onClick={closeOwn} className="-me-5 -ms-4 flex items-center justify-between gap-3 rounded-xl py-1 pe-5 ps-4 text-start outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring">
                 <span className="inline-flex items-center gap-3 text-body-medium text-text-primary"><RiEditLine aria-hidden className="size-5 text-foreground-icon-tertiary" />Your own answer</span>
@@ -645,7 +669,7 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onMe
   }
   if (step.kind === "check") {
     return (
-      <div className="grid gap-3" onDragOver={attach.onDragOver} onDrop={attach.onDrop}>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3" onDragOver={attach.onDragOver} onDrop={attach.onDrop}>
         <Kicker icon={RiTestTubeLine}>Try this</Kicker>
         <h2 className={prompt}>{step.check.text}</h2>
         <MediaRow boardId={boardId} media={step.check.media ?? []} />
@@ -658,7 +682,7 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onMe
   const answered = review?.questions.filter((question) => progress.draft.answers[question.id] ?? question.answer) ?? [];
   const checks = review?.checks.filter((check) => progress.draft.checks[check.id] !== undefined || check.done || check.problem) ?? [];
   return (
-    <div className="grid gap-3" onDragOver={attach.onDragOver} onDrop={attach.onDrop}>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3" onDragOver={attach.onDragOver} onDrop={attach.onDrop}>
       <Kicker icon={RiCheckboxCircleLine}>Decide</Kicker>
       {answered.length || checks.length ? (
         <ul className="grid gap-1.5 text-body-regular text-text-secondary">

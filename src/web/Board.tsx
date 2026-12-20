@@ -24,6 +24,7 @@ import { cx } from "@/utils/cx";
 import { PageMessage, reportProblem, RouteLink, STATUS_ICONS, tagColor, useShortcuts } from "./ui.tsx";
 import { STATUS_LABELS, STATUSES, type Card, type Status } from "../core/model.ts";
 import { cardApi, cardPath, send, useBoard, type BoardData } from "./api.ts";
+import { InboxButton } from "./Inbox.tsx";
 import { Chip } from "@/components/base/badges/chip";
 import { Counter } from "@/components/base/badges/counter";
 import { Button } from "@/components/base/buttons/button";
@@ -184,12 +185,14 @@ export function BoardPage({ boardId }: { boardId: string }) {
         <RouteLink to="/?all" variant="secondary" aria-label="All boards">BoardChief</RouteLink>
         <h1 className="min-w-0 truncate text-title-3-semibold text-text-primary">{data.board.title}</h1>
         <div className="ms-auto flex items-center gap-2 max-md:hidden">
+          <InboxButton boardId={boardId} count={data.inbox} size="small" />
           {swipeview("small")}
           {newCard("small")}
         </div>
         <ThemeToggle appearance="segmented" size="small" className="max-md:ms-auto md:order-last" />
       </header>
       <nav aria-label="Board actions" className="fixed inset-x-0 bottom-0 z-20 flex gap-2 border-t border-separator-border bg-background-full/90 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden">
+        <InboxButton boardId={boardId} count={data.inbox} size="medium" className="min-w-0 flex-1 justify-center" />
         {swipeview("medium", "min-w-0 flex-1")}
         {newCard("medium", "min-w-0 flex-1")}
       </nav>

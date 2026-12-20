@@ -20,10 +20,10 @@ const event = (() => {
   return (raw ? JSON.parse(raw) : {}) as { hook_event_name?: string; cwd?: string; session_id?: string };
 })();
 
-/** The board's cards, or a failure after 3 s: a hook must not hold the agent up. */
-function boardCards(board: string) {
+/** The board's cards and Inbox count, or a failure after 3 s: a hook must not hold the agent up. */
+function readBoard(board: string) {
   return Promise.race([
-    call<{ cards: Card[] }>("GET", `/boards/${enc(board)}`).then((data) => data.cards),
+    call<{ cards: Card[]; inbox: number }>("GET", `/boards/${enc(board)}`),
     new Promise<never>((_, reject) => setTimeout(() => reject(new Error("the board did not answer in 3 s")), 3_000)),
   ]);
 }
@@ -58,7 +58,7 @@ function unseen(cards: Card[], seen: Record<string, string>) {
 
 async function ownerNews(board: string): Promise<string | null> {
   const seen = readSeen();
-  const found = unseen(await boardCards(board), seen);
+  const found = unseen((await readBoard(board)).cards, seen);
   if (!found.length) return null;
   for (const { card, turn } of found) seen[card.id] = turn.at;
   writeSeen(seen);
@@ -68,12 +68,13 @@ async function ownerNews(board: string): Promise<string | null> {
 async function orientation(board: string): Promise<string> {
   const lines = [`This project plans its work on the BoardChief board \`${board}\` (${BASE}/b/${enc(board)}): use the boardchief_* tools, and read a card before working on it.`];
   try {
-    const cards = await boardCards(board);
+    const { cards, inbox } = await readBoard(board);
     // What the orientation tells is heard: the first prompt does not repeat it.
     const seen = readSeen();
     for (const { card, turn } of unseen(cards, seen)) seen[card.id] = turn.at;
     writeSeen(seen);
     const answered = cards.filter((card) => card.review?.waitingOn === "agent");
+    if (inbox) lines.push(`The board's Inbox holds ${inbox} ${inbox === 1 ? "note" : "notes"} to sort into cards: sort them (boardchief_inbox) when the owner asks.`);
     if (answered.length) lines.push(`The owner answered on ${answered.map((card) => `“${card.title}” (boardchief:${board}/${card.id}, ${card.status === "todo" ? "sent back to Todo" : "in Review"})`).join("; ")}: read each with boardchief_get_card before working on it.`);
   } catch (failure) {
     lines.push(`BoardChief could not read the board: ${failure instanceof Error ? failure.message : String(failure)}`);

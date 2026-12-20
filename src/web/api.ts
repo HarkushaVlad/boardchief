@@ -34,6 +34,8 @@ export interface BoardData {
   board: Board;
   cards: Card[];
   decisions: Decision[];
+  /** Notes in the Inbox still to be sorted. */
+  inbox: number;
 }
 
 let socket: WebSocket | null = null;
@@ -44,7 +46,7 @@ const listeners = new Set<() => void>();
  * socket serves the whole page and stays open while it lives; when it drops, it comes back and the
  * page reads again, in case it missed a change.
  */
-function useServerChanges(onChange: () => void) {
+export function useServerChanges(onChange: () => void) {
   useEffect(() => {
     listeners.add(onChange);
     openSocket();

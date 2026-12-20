@@ -64,6 +64,18 @@ test("an agent works a card from start to review through the tools", async () =>
   assert.match((await run("boardchief_history", { limit: 3 })).text, /agent: Asked the owner/u);
 });
 
+test("an agent reads the Inbox and sorts it into cards", async () => {
+  assert.match((await run("boardchief_inbox", {})).text, /empty/u);
+  const port = (server.address() as { port: number }).port;
+  const added = await fetch(`http://127.0.0.1:${port}/api/boards/iskra/inbox`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "Темна тема\nЕкспорт у markdown" }) });
+  const { note } = await added.json() as { note: { id: string } };
+  const inbox = (await run("boardchief_inbox", {})).text;
+  assert.match(inbox, new RegExp(`${note.id}[\\s\\S]*Темна тема`, "u"));
+  await run("boardchief_create_card", { title: "Темна тема" });
+  assert.match((await run("boardchief_inbox_sorted", { notes: [note.id], cards: ["темна-тема"] })).text, /Sorted 1 note into 1 card/u);
+  assert.match((await run("boardchief_inbox", {})).text, /empty/u);
+});
+
 test("a project without a board says how to add one", async () => {
   const result = await run("boardchief_get_board", { cwd: dir });
   assert.equal(result.isError, true);

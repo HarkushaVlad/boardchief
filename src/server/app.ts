@@ -79,7 +79,7 @@ export function createApp(store: Store, options: AppOptions) {
 
   api.get("/boards/:board", (c) => {
     const boardId = c.req.param("board");
-    return c.json({ board: store.board(boardId), cards: store.cards(boardId), decisions: store.decisions(boardId) });
+    return c.json({ board: store.board(boardId), cards: store.cards(boardId), decisions: store.decisions(boardId), inbox: store.inbox(boardId).length });
   });
 
   api.get("/boards/:board/cards/:card", async (c) => {
@@ -228,6 +228,27 @@ export function createApp(store: Store, options: AppOptions) {
       inChat: body.inChat === true ? true : undefined,
     }));
     return c.json({ card });
+  });
+
+  // ---------- inbox ----------
+
+  api.get("/boards/:board/inbox", (c) => c.json({ notes: store.inbox(c.req.param("board"), { sorted: c.req.query("sorted") !== undefined }) }));
+
+  api.post("/boards/:board/inbox", async (c) => {
+    const boardId = c.req.param("board");
+    const body = await c.req.json<Body>();
+    return c.json({ note: store.addToInbox(boardId, { text: body.text, media: await attached(boardId, body.media) }) }, 201);
+  });
+
+  /** An agent sorted notes into cards: { notes: [ids], cards: [ids] }. */
+  api.post("/boards/:board/inbox/sorted", async (c) => {
+    const body = await c.req.json<Body>();
+    return c.json({ notes: store.sortInbox(c.req.param("board"), stringList(body.notes) ?? [], stringList(body.cards) ?? []) });
+  });
+
+  api.delete("/boards/:board/inbox/:note", (c) => {
+    store.removeFromInbox(c.req.param("board"), c.req.param("note"));
+    return c.body(null, 204);
   });
 
   api.get("/boards/:board/events", (c) => c.json({ events: store.events(c.req.param("board"), Math.min(500, Math.max(1, Number(c.req.query("limit")) || 100))) }));

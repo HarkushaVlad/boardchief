@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { STATUS_LABELS, STATUSES, type Board, type BoardEvent, type Card, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
+import { STATUS_LABELS, STATUSES, type Board, type BoardEvent, type Card, type CardWithDecisions, type Decision, type InboxNote, type Status } from "../core/model.ts";
 import type { DecisionLink, SessionMeta } from "../core/sessions.ts";
 import { BASE, BoardError, boardOf, call, cardPath, download, enc, findProject, projectDirs, upload } from "../agent/connection.ts";
 import { INSTRUCTIONS } from "../agent/instructions.ts";
@@ -365,6 +365,42 @@ tool(
     const board = pickBoard(input);
     const { events } = await call<{ events: BoardEvent[] }>("GET", `/boards/${enc(board)}/events?limit=${input.limit ?? 30}`);
     return events.length ? events.map((event) => `- ${event.at.slice(0, 16).replace("T", " ")} ${event.actor}: ${event.summary}`).join("\n") : "Nothing yet.";
+  },
+);
+
+tool(
+  "boardchief_inbox",
+  "The board's Inbox: notes the owner jotted down for an agent to sort into cards, oldest first. Pictures are saved on this computer; their paths follow the note: look at them.",
+  { ...where },
+  read,
+  async (input) => {
+    const board = pickBoard(input);
+    const { notes } = await call<{ notes: InboxNote[] }>("GET", `/boards/${enc(board)}/inbox`);
+    if (!notes.length) return "The Inbox is empty.";
+    const lines = [`# Inbox of ${board} (${notes.length})`];
+    for (const note of notes) {
+      lines.push(`\n## ${note.id} · ${note.createdAt.slice(0, 16).replace("T", " ")}`, note.text || "(no text)");
+      for (const item of note.media) lines.push(`attached: ${item.name} → ${await download(board, item)}`);
+    }
+    lines.push("\nSort them into cards (create, merge, or add to an existing card), then call boardchief_inbox_sorted.");
+    return lines.join("\n");
+  },
+);
+
+tool(
+  "boardchief_inbox_sorted",
+  "Mark Inbox notes sorted, naming the cards they went into: they leave the Inbox.",
+  {
+    ...where,
+    notes: z.array(z.string()).min(1).describe("The ids of the notes sorted."),
+    cards: z.array(cardIdSchema).describe("The cards they went into, new or existing."),
+  },
+  write,
+  async (input) => {
+    const board = pickBoard(input);
+    const cards = input.cards.map((cardId) => cardRef({ board, cardId }).cardId);
+    await call("POST", `/boards/${enc(board)}/inbox/sorted`, { notes: input.notes, cards });
+    return `Sorted ${input.notes.length} ${input.notes.length === 1 ? "note" : "notes"} into ${cards.length} ${cards.length === 1 ? "card" : "cards"} · ${boardUrl(board)}`;
   },
 );
 

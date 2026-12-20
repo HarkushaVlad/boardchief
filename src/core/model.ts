@@ -35,6 +35,19 @@ export interface Decision {
   agent: string | null;
 }
 
+/**
+ * A note in a board's Inbox: what the owner jotted down (ideas, fixes, pictures) for an agent to
+ * sort into cards later. Sorted, it names the cards it went into.
+ */
+export interface InboxNote {
+  id: string;
+  text: string;
+  media: Media[];
+  createdAt: string;
+  sortedAt: string | null;
+  sortedInto: string[];
+}
+
 /** A picture or video an agent attached to a review, served at /api/boards/<board>/media/<id>. */
 export interface Media {
   id: string;

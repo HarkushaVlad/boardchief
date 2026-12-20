@@ -3,6 +3,7 @@
 A planning board for you and your AI agents (Claude Code, Codex):
 
 - agents keep the cards current and record each decision, linked to the place in the chat where it was made;
+- **Inbox** takes a pile of ideas, fixes and pictures at once; an agent later sorts it into cards;
 - **Swipeview** is a Tinder-like way to review their changes: swipe through finished cards, on a phone too.
 
 ## Install

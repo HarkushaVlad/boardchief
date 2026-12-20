@@ -162,3 +162,19 @@ test("each board counts the cards that wait on the owner", () => {
   store.askOwner("iskra", "asked", { note: "Look." });
   assert.deepEqual(store.waitingOnOwner(), { iskra: 1 });
 });
+
+test("Inbox notes wait until an agent sorts them into cards", () => {
+  const store = fresh();
+  assert.throws(() => store.addToInbox("iskra", { text: "  " }), InvalidError);
+  const first = store.addToInbox("iskra", { text: "Голос гостя\nТемна тема" });
+  const second = store.addToInbox("iskra", { text: "Ще одна" });
+  assert.deepEqual(store.inboxCount(), { iskra: 2 });
+  const card = store.createCard("iskra", { title: "Голос гостя" }, "agent");
+  assert.throws(() => store.sortInbox("iskra", [first.id], ["nope"]), NotFoundError);
+  const [sorted] = store.sortInbox("iskra", [first.id], [card.id]);
+  assert.deepEqual(sorted!.sortedInto, [card.id]);
+  assert.deepEqual(store.inbox("iskra").map((note) => note.id), [second.id]);
+  assert.equal(store.inbox("iskra", { sorted: true }).length, 2);
+  store.removeFromInbox("iskra", second.id);
+  assert.deepEqual(store.inboxCount(), {});
+});

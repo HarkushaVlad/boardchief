@@ -98,6 +98,17 @@ const MIGRATIONS: string[] = [
   // The board no longer starts conversations: agents run in their own apps, the board keeps their archive.
   `DROP TABLE run_items;
    DROP TABLE runs;`,
+  // The owner's Inbox: loose notes an agent later sorts into cards.
+  `CREATE TABLE inbox (
+     board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+     id TEXT NOT NULL,
+     text TEXT NOT NULL,
+     media TEXT NOT NULL DEFAULT '[]',
+     created_at TEXT NOT NULL,
+     sorted_at TEXT,
+     sorted_into TEXT NOT NULL DEFAULT '[]',
+     PRIMARY KEY (board_id, id)
+   );`,
 ];
 
 export type Db = DatabaseSync;

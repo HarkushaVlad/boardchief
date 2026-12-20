@@ -3,12 +3,11 @@
 A planning board for you and your AI agents (Claude Code, Codex):
 
 - agents keep the cards current and record each decision, linked to the place in the chat where it was made;
-- **Swipeview** reviews finished cards one at a time, across every board, on a phone too;
-- only you mark a card done.
+- **Swipeview** is a Tinder-like way to review their changes: swipe through finished cards, on a phone too.
 
 ## Install
 
-Ask your agent (Claude Code or Codex):
+Ask your agent:
 
 ```text
 Install BoardChief from HarkushaVlad/boardchief on this computer. Follow the Install section of its README, check that the MCP tools work after a restart, then ask whether I want to set up BoardChief for a project and whether the board should run locally or on my server.

@@ -106,14 +106,26 @@ function useSessionWindow(agent: SessionAgent, sessionId: string, around: number
 }
 
 /**
- * A session in a side drawer, read-only. `around` opens it at a message and marks it with `mark`
- * (the decision recorded there); without it the drawer opens at the end.
+ * Where a decision was made, from the call that recorded it: the owner's last message before it when
+ * the owner decided, the agent's last words before it when the agent did. The call itself is only
+ * the record.
  */
-export function SessionDrawer({ agent, sessionId, around, mark, reference, onClose }: {
+function madeAt(messages: SessionMessage[], call: number, by: "owner" | "agent"): number {
+  const role = by === "owner" ? "user" : "assistant";
+  return messages.findLast((message) => message.i <= call && message.role === role && message.text.trim())?.i ?? call;
+}
+
+/**
+ * A session in a side drawer, read-only. `around` opens it at a message (the call that recorded a
+ * decision) and marks with `mark` the message where it was made, said by `by`; without it the
+ * drawer opens at the end.
+ */
+export function SessionDrawer({ agent, sessionId, around, mark, by = "agent", reference, onClose }: {
   agent: SessionAgent;
   sessionId: string;
   around?: number | undefined;
   mark?: string | undefined;
+  by?: "owner" | "agent" | undefined;
   /** A boardchief: reference to copy for an agent. */
   reference?: string | undefined;
   onClose: () => void;
@@ -158,7 +170,7 @@ export function SessionDrawer({ agent, sessionId, around, mark, reference, onClo
         {window ? (
           <div className="flex flex-col gap-5">
             {window.from > 0 ? <More icon={RiArrowUpSLine} onPress={earlier}>{`${window.from} earlier messages`}</More> : null}
-            <Thread messages={window.messages} mark={around !== undefined && mark ? { message: around, label: mark, ref: marked } : undefined} />
+            <Thread messages={window.messages} mark={around !== undefined && mark ? { message: madeAt(window.messages, around, by), label: mark, ref: marked } : undefined} />
             {window.to < window.total ? <More icon={RiArrowDownSLine} onPress={later}>{`${window.total - window.to} later messages`}</More> : null}
             <div ref={bottom} />
           </div>

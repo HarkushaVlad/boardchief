@@ -178,14 +178,15 @@ export function Thread({ messages, mark }: { messages: SessionMessage[]; mark?: 
         }
         const { message } = block;
         const marked = mark?.message === message.i ? mark : undefined;
-        return <li key={message.i} ref={marked?.ref} className="grid gap-1.5">{marked ? <MarkChip label={marked.label} /> : null}<MessageView message={message} /></li>;
+        return <li key={message.i} ref={marked?.ref} className="grid gap-1.5">{marked ? <MarkChip label={marked.label} end={message.role === "user"} /> : null}<MessageView message={message} /></li>;
       })}
     </ol>
   );
 }
 
-function MarkChip({ label }: { label: string }) {
-  return <Chip variant="caption" color="blue" className="justify-self-start">{label}</Chip>;
+/** The label over a marked message, on the side the message stands: the owner's on the end. */
+function MarkChip({ label, end = false }: { label: string; end?: boolean }) {
+  return <Chip variant="caption" color="blue" className={end ? "justify-self-end" : "justify-self-start"}>{label}</Chip>;
 }
 
 function MessageView({ message }: { message: SessionMessage }) {

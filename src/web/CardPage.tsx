@@ -267,7 +267,7 @@ function Decisions({ boardId, card, conversations, onSave, onWithdraw }: { board
           {all ? "Show the newest only" : `${hidden} earlier ${hidden === 1 ? "decision" : "decisions"}`}
         </LinkButton>
       ) : null}
-      {open && openLink ? <SessionDrawer agent={openLink.agent} sessionId={openLink.sessionId} around={openLink.message} mark="This decision" reference={`boardchief:${boardId}/${card.id}#${open}`} onClose={() => setOpen(null)} /> : null}
+      {open && openLink ? <SessionDrawer agent={openLink.agent} sessionId={openLink.sessionId} around={openLink.message} mark="This decision" by={card.decisions.find((decision) => decision.id === open)?.by} reference={`boardchief:${boardId}/${card.id}#${open}`} onClose={() => setOpen(null)} /> : null}
     </Panel>
   );
 }

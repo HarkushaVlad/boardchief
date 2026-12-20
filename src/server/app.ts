@@ -1,17 +1,13 @@
 // The HTTP API the board page and agents use. Open pages hear about changes over /api/socket
 // (socket.ts).
-import { basename } from "node:path";
 import { Hono } from "hono";
 import { isStatus, type Actor } from "../core/model.ts";
 import { OWNER_VERDICTS, type OwnerVerdict } from "../core/review.ts";
-import { MEDIA_LIMIT, mediaFile, readMedia, saveMedia } from "../core/media.ts";
-import type { SessionAgent } from "../core/conversation.ts";
-import type { Attachment, OutgoingMessage, Run, SentFile } from "../core/run.ts";
+import { mediaFile, readMedia, saveMedia } from "../core/media.ts";
 import type { Media } from "../core/model.ts";
 import { appendSessionBatch, excerptText, isSessionAgent, readCardLinks, readDecisionLinks, readSessionMessages, readSessionMeta, readSessionWindow, sessionOffsets, type DecisionLink } from "../core/sessions.ts";
 import { InvalidError, NotFoundError, Store } from "../core/store.ts";
 import { AccessDenied } from "./access.ts";
-import type { Runs } from "../core/runs.ts";
 import type { Hub } from "./socket.ts";
 
 type Body = Record<string, unknown>;
@@ -40,8 +36,7 @@ export interface AppOptions {
   sessionsRoot: string;
   /** Where pictures and videos attached to reviews are kept. */
   mediaRoot: string;
-  /** The conversations started from the board, and the live connections that carry them. */
-  runs: Runs;
+  /** The live connections to open pages. */
   hub: Hub;
 }
 
@@ -51,7 +46,7 @@ export function createApp(store: Store, options: AppOptions) {
   // For the container's health check; says nothing about the board.
   app.get("/healthz", (c) => c.text("ok"));
 
-  const { verifyAccess, sessionsRoot, mediaRoot, runs, hub } = options;
+  const { verifyAccess, sessionsRoot, mediaRoot, hub } = options;
   if (verifyAccess) {
     app.use("*", async (c, next) => {
       try {
@@ -81,7 +76,7 @@ export function createApp(store: Store, options: AppOptions) {
 
   api.get("/boards/:board", (c) => {
     const boardId = c.req.param("board");
-    return c.json({ board: store.board(boardId), cards: store.cards(boardId), decisions: store.decisions(boardId), runs: runs.active(boardId), computer: hub.online(boardId)?.name ?? null });
+    return c.json({ board: store.board(boardId), cards: store.cards(boardId), decisions: store.decisions(boardId) });
   });
 
   api.get("/boards/:board/cards/:card", async (c) => {
@@ -220,13 +215,6 @@ export function createApp(store: Store, options: AppOptions) {
     if (!(OWNER_VERDICTS as readonly unknown[]).includes(body.verdict)) throw new InvalidError(`verdict must be one of: ${OWNER_VERDICTS.join(", ")}.`);
     const boardId = c.req.param("board");
     const cardId = c.req.param("card");
-    // Sent back into a conversation: checked before anything is recorded, so a refusal changes nothing.
-    const to = body.verdict === "send-back" && body.to && typeof body.to === "object" ? body.to as Body : null;
-    if (to) {
-      if (!hub.online(boardId)) throw new InvalidError("The computer that runs agents for this board is offline: send it back without a conversation, or try again once it is on.");
-      if (typeof to.run === "string" && runs.run(to.run).cardId !== cardId) throw new InvalidError("That conversation is about another card.");
-      if (typeof to.run !== "string" && !isSessionAgent(to.agent)) throw new InvalidError("Say where the agent fixes it: a conversation, or claude-code or codex.");
-    }
     const card = store.respondToReview(boardId, cardId, defined({
       verdict: body.verdict as OwnerVerdict,
       answers: body.answers && typeof body.answers === "object" ? body.answers as Record<string, string | null> : undefined,
@@ -235,18 +223,7 @@ export function createApp(store: Store, options: AppOptions) {
       media: await attached(boardId, body.media),
       moveTo: isStatus(body.moveTo) ? body.moveTo : undefined,
     }));
-    if (!to) return c.json({ card });
-    // The agent gets what the owner found, with the pictures, and fixes it where it was told.
-    const turn = card.review!.thread.at(-1)!;
-    const text = `I checked “${card.title}” and sent it back (boardchief:${boardId}/${cardId}):\n\n${turn.text ?? ""}\n\nRead the card's review with boardchief_get_card and fix what it says, then hand it over again.`;
-    const sent = { message: { mentions: [], pictures: turn.media ?? [], files: [] }, attachments: (turn.media ?? []).map((media): Attachment => ({ kind: "picture", media })) };
-    if (typeof to.run === "string") {
-      const run = runs.run(to.run);
-      sayInRun(run, text, sent);
-      return c.json({ card, run: runs.run(run.id) });
-    }
-    const run = await startRun(boardId, cardId, to.agent as SessionAgent, text, sent, typeof to.sessionId === "string" ? to.sessionId : undefined);
-    return c.json({ card, run });
+    return c.json({ card });
   });
 
   api.get("/boards/:board/events", (c) => c.json({ events: store.events(c.req.param("board"), Math.min(500, Math.max(1, Number(c.req.query("limit")) || 100))) }));
@@ -279,7 +256,7 @@ export function createApp(store: Store, options: AppOptions) {
     const agent = c.req.param("agent");
     if (!isSessionAgent(agent)) throw new NotFoundError(`No agent ${agent}.`);
     const number = (name: string) => (c.req.query(name) === undefined ? undefined : Number(c.req.query(name)));
-    const window = await readSessionWindow(sessionsRoot, agent, c.req.param("session"), { from: number("from"), to: number("to"), around: number("around"), last: number("last"), before: c.req.query("before") });
+    const window = await readSessionWindow(sessionsRoot, agent, c.req.param("session"), { from: number("from"), to: number("to"), around: number("around"), last: number("last") });
     if (!window.meta) throw new NotFoundError("That conversation has not been uploaded.");
     return c.json(window);
   });
@@ -295,143 +272,22 @@ export function createApp(store: Store, options: AppOptions) {
     return c.json({ ...found, link, meta: await readSessionMeta(sessionsRoot, link.agent, link.sessionId), excerpt });
   });
 
-  // ---------- conversations started from the board ----------
-
-  /**
-   * A card's conversations: those started from the board, and the agents' own sessions (in a
-   * terminal) that worked with the card, each with how many other cards it worked with.
-   */
-  api.get("/boards/:board/cards/:card/runs", async (c) => {
+  /** The agents' sessions that worked with a card, newest first, each with how many other cards it worked with. */
+  api.get("/boards/:board/cards/:card/sessions", async (c) => {
     const boardId = c.req.param("board");
     const cardId = c.req.param("card");
     store.card(boardId, cardId);
-    const started = runs.forCard(boardId, cardId);
-    const fromBoard = new Set(started.map((run) => run.sessionId));
     const links = await readCardLinks(sessionsRoot);
     const sessions = [];
     for (const link of links[cardId] ?? []) {
-      if ((link.board && link.board !== boardId) || fromBoard.has(link.sessionId)) continue;
+      if (link.board && link.board !== boardId) continue;
       const meta = await readSessionMeta(sessionsRoot, link.agent, link.sessionId);
       if (!meta) continue;
       const others = Object.entries(links).filter(([id, entries]) => id !== cardId && entries.some((entry) => entry.sessionId === link.sessionId)).length;
       sessions.push({ ...link, title: meta.title, updatedAt: meta.updatedAt, otherCards: others });
     }
     sessions.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
-    return c.json({ runs: started, sessions, computer: hub.online(boardId)?.name ?? null });
-  });
-
-  /**
-   * What the owner sends with a message, checked: project files named with @, pictures already on the
-   * board, and files (at most 8 MB together) that go to the computer only.
-   */
-  async function outgoing(boardId: string, body: Body): Promise<{ message: Omit<OutgoingMessage, "text">; attachments: Attachment[] }> {
-    const mentions = (stringList(body.mentions) ?? []).filter((path) => !path.startsWith("/") && !path.split("/").includes(".."));
-    const pictures = await Promise.all((Array.isArray(body.pictures) ? body.pictures : []).map((id) => readMedia(mediaRoot, boardId, String(id))));
-    const files: SentFile[] = [];
-    let bytes = 0;
-    for (const raw of Array.isArray(body.files) ? body.files as Body[] : []) {
-      if (typeof raw.name !== "string" || typeof raw.data !== "string") throw new InvalidError("A file needs a name and its bytes.");
-      bytes += Math.floor((raw.data.length * 3) / 4);
-      files.push({ name: basename(raw.name), type: typeof raw.type === "string" && raw.type ? raw.type : "application/octet-stream", data: raw.data });
-    }
-    if (bytes > MEDIA_LIMIT) throw new InvalidError(`The files come to ${(bytes / 1024 / 1024).toFixed(1)} MB; send at most ${MEDIA_LIMIT / 1024 / 1024} MB with one message.`);
-    const attachments: Attachment[] = [
-      ...pictures.map((media): Attachment => ({ kind: "picture", media })),
-      ...files.map((file): Attachment => ({ kind: "file", name: file.name, type: file.type, size: Math.floor((file.data.length * 3) / 4) })),
-    ];
-    return { message: { mentions, pictures, files }, attachments };
-  }
-
-  /** What the message field offers for an agent on this board's computer: its slash commands, the project's files. */
-  api.get("/boards/:board/composer", (c) => {
-    const agent = c.req.query("agent");
-    if (!isSessionAgent(agent)) throw new InvalidError("Say which agent: claude-code or codex.");
-    return c.json({ commands: hub.commands(agent) });
-  });
-
-  api.get("/boards/:board/files", (c) => c.json({ paths: hub.files(c.req.param("board"), c.req.query("q") ?? "") }));
-
-  /**
-   * Starts a conversation on a card: a new one, or one that takes over a session begun in a terminal
-   * (`sessionId`). The agent starts from the card: the owner's message, and where the work is written down.
-   */
-  async function startRun(boardId: string, cardId: string, agent: SessionAgent, text: string, sent: { message: Omit<OutgoingMessage, "text">; attachments: Attachment[] }, sessionId?: string) {
-    const computer = hub.online(boardId);
-    if (!computer) throw new InvalidError("The computer that runs agents for this board is offline.");
-    let from: { sessionId: string; title: string | null } | undefined;
-    if (sessionId !== undefined) {
-      const meta = await readSessionMeta(sessionsRoot, agent, sessionId);
-      if (!meta) throw new InvalidError("That session has not been uploaded.");
-      from = { sessionId: meta.sessionId, title: meta.title };
-    }
-    const run = runs.start(boardId, cardId, agent, text, sent.attachments, from);
-    const card = store.card(boardId, cardId);
-    const said = runs.items(run.id)[0]!.text!;
-    const prompt = from ? `${said}\n\n(Sent from the board, on the card “${card.title}” · boardchief:${boardId}/${cardId}.)` : `${said}\n\n(This conversation is about the card “${card.title}” · boardchief:${boardId}/${cardId}. Read it with boardchief_get_card first, and keep it true as you work.)`;
-    hub.send(boardId, { type: "prompt", run: run.id, agent: run.agent, sessionId: from?.sessionId ?? null, cwd: computer.dir, text: prompt, ...sent.message, board: boardId, card: cardId });
-    hub.changed();
-    return run;
-  }
-
-  /** The owner's next message in a conversation; the agent takes it when its turn ends. */
-  function sayInRun(run: Run, text: string, sent: { message: Omit<OutgoingMessage, "text">; attachments: Attachment[] }) {
-    const computer = hub.online(run.boardId);
-    if (!computer) throw new InvalidError("The computer that runs agents for this board is offline.");
-    const item = runs.say(run.id, text, sent.attachments);
-    hub.send(run.boardId, { type: "prompt", run: run.id, agent: run.agent, sessionId: run.sessionId, cwd: run.cwd ?? computer.dir, text: item.text!, ...sent.message, board: run.boardId, card: run.cardId });
-    hub.runChanged(run.id, [item]);
-    hub.changed();
-    return item;
-  }
-
-  api.post("/boards/:board/cards/:card/runs", async (c) => {
-    const boardId = c.req.param("board");
-    const body = await c.req.json<Body>();
-    if (!isSessionAgent(body.agent)) throw new InvalidError("Say which agent: claude-code or codex.");
-    const run = await startRun(boardId, c.req.param("card"), body.agent, String(body.text ?? ""), await outgoing(boardId, body), body.sessionId === undefined ? undefined : String(body.sessionId));
-    return c.json({ run }, 201);
-  });
-
-  api.get("/runs/:run", (c) => {
-    const run = runs.run(c.req.param("run"));
-    return c.json({ run, items: runs.items(run.id, Number(c.req.query("since")) || 0) });
-  });
-
-  api.post("/runs/:run/messages", async (c) => {
-    const run = runs.run(c.req.param("run"));
-    const body = await c.req.json<Body>();
-    const item = sayInRun(run, String(body.text ?? ""), await outgoing(run.boardId, body));
-    return c.json({ item }, 201);
-  });
-
-  api.post("/runs/:run/cancel", (c) => {
-    const run = runs.run(c.req.param("run"));
-    hub.send(run.boardId, { type: "cancel", run: run.id });
-    return c.body(null, 204);
-  });
-
-  api.post("/runs/:run/permissions/:request", async (c) => {
-    const run = runs.run(c.req.param("run"));
-    const body = await c.req.json<Body>();
-    if (typeof body.optionId !== "string") throw new InvalidError("Pick one of the request's options: optionId.");
-    if (!hub.online(run.boardId)) throw new InvalidError("The computer that runs agents for this board is offline.");
-    const item = runs.answer(run.id, c.req.param("request"), body.optionId);
-    hub.send(run.boardId, { type: "permission", run: run.id, requestId: c.req.param("request"), optionId: body.optionId });
-    hub.runChanged(run.id, [item]);
-    hub.changed();
-    return c.json({ item });
-  });
-
-  api.post("/runs/:run/config", async (c) => {
-    const run = runs.run(c.req.param("run"));
-    const body = await c.req.json<Body>();
-    if (typeof body.configId !== "string" || typeof body.value !== "string") throw new InvalidError("Say which setting and its value: configId, value.");
-    const option = run.config.find((entry) => entry.id === body.configId);
-    if (!option?.options.some((choice) => choice.value === body.value)) throw new InvalidError("Pick one of the setting's values.");
-    hub.send(run.boardId, { type: "config", run: run.id, configId: body.configId, value: body.value });
-    runs.setConfig(run.id, body.configId, body.value);
-    hub.runChanged(run.id, []);
-    return c.json({ run: runs.run(run.id) });
+    return c.json({ sessions });
   });
 
   app.route("/api", api);

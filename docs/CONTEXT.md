@@ -26,23 +26,17 @@ a column shown in one makes the column manual, in the order on screen with the m
 **Conversation**: the agent's chat a decision was made in (Claude Code or Codex), uploaded from
 the agent's computer with secrets masked. Recording a decision marks its place in it.
 
-**Conversations** (on a card): the chats the owner started there with Claude Code or Codex. Each
-runs on the owner's **computer** (the connector), in the board's project, with the owner's own
-settings. The owner watches it live, answers its **requests** (what the agent would ask in the
-terminal) and writes to it; Stop ends the turn. A conversation is "working", "needs you" (a request
-waits), "your turn" (the turn ended) or "stopped" (it failed, or the computer went away mid-turn).
-While the computer is offline, no conversation starts. The message field works like the agent's
-own: `/` lists its commands, `@` a file of the project, and pictures and files attach (button,
-paste or drop).
+**Conversations** (on a card): the agents' sessions that worked with the card (called a board
+tool on it), from the same archive. They open read-only, as a chat, and follow a session still going
+on. The board starts no conversations: the agents run in their own apps (Claude Code, Codex).
 
 **Reference**: how a card or a decision is named for an agent: “<title>” · boardchief:<board>/<card>,
 and boardchief:<board>/<card>#<decision>.
 
 **Review**: the conversation between the agent and the owner on a card in Review: questions,
 steps to check, and turns. The owner marks the card done or sends it back with answers. Done waits
-while a step has a problem. **Send back** starts the fix at once: in its conversation (the one that
-last worked on the card, a terminal session included) or in a new Claude Code or Codex
-conversation. Only while the computer is offline does it send the card back for later.
+while a step has a problem. **Send back** returns the card to the agent with what to change: the
+next agent that opens the card reads it and fixes it.
 
 **Owner** / **Agent**: who did something. Every change is recorded with one of them.
 

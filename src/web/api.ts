@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Board, Card, CardWithDecisions, Decision, Media } from "../core/model.ts";
 import type { CardSessionLink, DecisionLink } from "../core/conversation.ts";
-import type { Run, RunItem } from "../core/run.ts";
 import { reportProblem } from "./ui.tsx";
 
 export class ApiError extends Error {}
@@ -35,16 +34,10 @@ export interface BoardData {
   board: Board;
   cards: Card[];
   decisions: Decision[];
-  /** Conversations at work on the board's cards, or waiting on the owner. */
-  runs: Run[];
-  /** The computer that runs the board's agents, while it is connected. */
-  computer: string | null;
 }
 
 let socket: WebSocket | null = null;
 const listeners = new Set<() => void>();
-/** The conversations this page watches, with what it has of each (the rev it saw last). */
-const watched = new Map<string, { rev: number; listeners: Set<(run: Run, items: RunItem[]) => void> }>();
 
 /**
  * Calls `onChange` whenever anything on the server changes, from this page or anywhere else. One
@@ -65,25 +58,15 @@ function openSocket(retry = 0) {
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   socket = new WebSocket(url);
   const notify = () => { for (const listener of listeners) listener(); };
-  const open = socket;
   socket.addEventListener("open", () => {
     if (retry) notify();
     retry = 0;
-    // Watched again from what each already has: nothing streamed while away is lost.
-    for (const [id, entry] of watched) open.send(JSON.stringify({ watch: id, since: entry.rev }));
   });
   socket.addEventListener("message", (event) => {
     const data = String(event.data);
     if (data === "changed") return notify();
-    const message = JSON.parse(data) as { type: "run"; run: Run; items: RunItem[] } | { type: "session"; agent: string; sessionId: string };
-    if (message.type === "session") {
-      for (const listener of sessionListeners) listener(message.agent, message.sessionId);
-      return;
-    }
-    const entry = watched.get(message.run.id);
-    if (!entry) return;
-    entry.rev = Math.max(entry.rev, message.run.rev);
-    for (const listener of entry.listeners) listener(message.run, message.items);
+    const message = JSON.parse(data) as { type: "session"; agent: string; sessionId: string };
+    for (const listener of sessionListeners) listener(message.agent, message.sessionId);
   });
   socket.addEventListener("close", () => {
     socket = null;
@@ -105,39 +88,7 @@ export function useSessionGrowth(listener: (agent: string, sessionId: string) =>
   }, []);
 }
 
-/** Keeps a conversation started from the board live: its run and its items as the agent streams them. */
-export function useRun(runId: string) {
-  const [run, setRun] = useState<Run | null>(null);
-  const [items, setItems] = useState<RunItem[]>([]);
-  useEffect(() => {
-    setRun(null);
-    setItems([]);
-    const listener = (next: Run, changed: RunItem[]) => {
-      setRun(next);
-      if (!changed.length) return;
-      setItems((before) => {
-        const byKey = new Map(before.map((item) => [item.key, item]));
-        for (const item of changed) byKey.set(item.key, item);
-        return [...byKey.values()].sort((a, b) => a.seq - b.seq);
-      });
-    };
-    const entry = watched.get(runId) ?? { rev: 0, listeners: new Set() };
-    entry.rev = 0;
-    entry.listeners.add(listener);
-    watched.set(runId, entry);
-    openSocket();
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ watch: runId, since: 0 }));
-    return () => {
-      entry.listeners.delete(listener);
-      if (entry.listeners.size) return;
-      watched.delete(runId);
-      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ unwatch: runId }));
-    };
-  }, [runId]);
-  return { run, items };
-}
-
-/** An agent's own session (in a terminal) that worked with a card. */
+/** An agent's session that worked with a card. */
 export interface CardSession extends CardSessionLink {
   title: string | null;
   updatedAt: string | null;
@@ -145,23 +96,16 @@ export interface CardSession extends CardSessionLink {
   otherCards: number;
 }
 
-export interface CardRuns {
-  runs: Run[];
-  sessions: CardSession[];
-  computer: string | null;
-}
-
-/** The conversations of a card, and whether the computer that runs them is there. */
-export function useCardRuns(boardId: string, cardId: string) {
-  const [data, setData] = useState<CardRuns | null>(null);
+/** The agents' sessions that worked with a card, newest first. */
+export function useCardSessions(boardId: string, cardId: string) {
+  const [sessions, setSessions] = useState<CardSession[] | null>(null);
   const reload = useCallback(() => {
-    api<CardRuns>(cardApi(boardId, cardId, "/runs")).then(setData, (failure: unknown) => reportProblem(failure, "Could not read the conversations"));
+    api<{ sessions: CardSession[] }>(cardApi(boardId, cardId, "/sessions")).then((data) => setSessions(data.sessions), (failure: unknown) => reportProblem(failure, "Could not read the conversations"));
   }, [boardId, cardId]);
   useEffect(reload, [reload]);
-  useServerChanges(reload);
-  // A terminal session that just worked with this card joins the list.
+  // A session that just worked with this card joins the list.
   useSessionGrowth(reload);
-  return data;
+  return sessions;
 }
 
 export function useBoard(boardId: string) {

@@ -16,8 +16,8 @@ import { AccessDenied } from "../src/server/access.ts";
 async function start(verifyAccess?: (token: string | undefined) => Promise<unknown>) {
   const store = new Store(openDb(join(mkdtempSync(join(tmpdir(), "boardchief-socket-")), "board.db")));
   let server!: Server;
-  const { runs, hub } = live(store);
-  const port: number = await new Promise((done) => { server = serve({ fetch: createApp(store, { runs, hub, sessionsRoot: join(tmpdir(), "x"), mediaRoot: join(tmpdir(), "x") }).fetch, port: 0, hostname: "127.0.0.1" }, (info) => done(info.port)) as Server; });
+  const { hub } = live(store);
+  const port: number = await new Promise((done) => { server = serve({ fetch: createApp(store, { hub, sessionsRoot: join(tmpdir(), "x"), mediaRoot: join(tmpdir(), "x") }).fetch, port: 0, hostname: "127.0.0.1" }, (info) => done(info.port)) as Server; });
   hub.attach(server, verifyAccess);
   return { store, server, url: `ws://127.0.0.1:${port}/api/socket` };
 }

@@ -10,7 +10,6 @@ import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { ButtonGroup, ButtonGroupItem } from "@/components/base/buttons/button-group";
 import { Chip } from "@/components/base/badges/chip";
-import { FixInPicker } from "./ReviewPanel.tsx";
 import { Divider } from "@/components/base/divider/divider";
 import { Kbd } from "@/components/base/kbd/kbd";
 import { ProgressTrack } from "@/components/base/progress/progress";
@@ -30,7 +29,7 @@ import { STATUS_LABELS, type Card, type Media, type Status } from "../core/model
 import { boardPath, cardApi, cardPath, send, useBoard } from "./api.ts";
 import { Markdown } from "./Markdown.tsx";
 import { AttachButton, MediaRow, useAttach } from "./Media.tsx";
-import { draftSaysSomething, emptyDraft, responseBody, type FixIn, latestAgentMedia, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
+import { draftSaysSomething, emptyDraft, responseBody, latestAgentMedia, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
 import { sortCards } from "./sorting.ts";
 import { PageMessage, reportProblem, RouteLink, SectionLabel, STATUS_ICONS, useGoBack, useShortcuts } from "./ui.tsx";
 
@@ -49,10 +48,9 @@ const BACK_SPRING = { type: "spring", stiffness: 520, damping: 40, mass: 0.8 } a
 const REVEAL_PX = 320;
 
 /** Where the owner is in one card's review. */
-/** `to`: where a card sent back is fixed; null sends it back only, undefined is not chosen yet. */
-interface Progress { step: number; draft: ReviewDraft; text: string; to?: FixIn | null }
+interface Progress { step: number; draft: ReviewDraft; text: string }
 
-interface Pending { card: Card; verdict: Verdict; moveTo: Status | null; draft: ReviewDraft; to: FixIn | null; timer: number }
+interface Pending { card: Card; verdict: Verdict; moveTo: Status | null; draft: ReviewDraft; timer: number }
 
 const fresh = (): Progress => ({ step: 0, draft: emptyDraft(), text: "" });
 
@@ -120,7 +118,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   const commit = useCallback(async (entry: Pending) => {
     window.clearTimeout(entry.timer);
     try {
-      await send(cardApi(boardId, entry.card.id, "/review/respond"), "POST", responseBody(entry.verdict, entry.draft, entry.moveTo, entry.to ?? undefined));
+      await send(cardApi(boardId, entry.card.id, "/review/respond"), "POST", responseBody(entry.verdict, entry.draft, entry.moveTo));
     } catch (failure) {
       reportProblem(failure, `${entry.card.title}: not sent`);
     }
@@ -140,7 +138,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
       if (!entry) return;
       window.clearTimeout(entry.timer);
       pendingRef.current = null;
-      void fetch(`/api${cardApi(boardId, entry.card.id, "/review/respond")}`, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(responseBody(entry.verdict, entry.draft, entry.moveTo, entry.to ?? undefined)) });
+      void fetch(`/api${cardApi(boardId, entry.card.id, "/review/respond")}`, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(responseBody(entry.verdict, entry.draft, entry.moveTo)) });
     };
     window.addEventListener("pagehide", flush);
     return () => window.removeEventListener("pagehide", flush);
@@ -151,7 +149,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     for (const entry of cards ?? []) {
       const answers = open[entry.id]?.draft;
       if (!done[entry.id] && answers && (Object.keys(answers.answers).length || Object.keys(answers.checks).length || answers.comment.trim())) {
-        void commit({ card: entry, verdict: "save", moveTo: null, draft: answers, to: null, timer: 0 });
+        void commit({ card: entry, verdict: "save", moveTo: null, draft: answers, timer: 0 });
       }
     }
   }, [commit]);
@@ -208,7 +206,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   function decide(verdict: Verdict, draft: ReviewDraft, moveTo: Status | null = null) {
     if (!card) return;
     if (pending) void commit(pending);
-    const entry: Pending = { card, verdict, moveTo, draft, to: verdict === "send-back" ? here.to ?? null : null, timer: 0 };
+    const entry: Pending = { card, verdict, moveTo, draft, timer: 0 };
     entry.timer = window.setTimeout(() => {
       if (pendingRef.current === entry) toast.dismiss(UNDO_TOAST);
       setPending((current) => (current === entry ? null : current));
@@ -319,7 +317,6 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
         {entryStep.kind === "verdict" ? (
           <>
             {hasProblem(at) ? <p className="text-caption-1-regular text-text-error-primary">A step has a problem: Done waits until it is fixed.</p> : null}
-            {live ? <FixInPicker boardId={boardId} cardId={entry.id} value={at.to} onChange={(to) => update({ to })} /> : null}
             <Divider className="mt-2" />
             <div className="flex flex-wrap items-center gap-2 text-body-2-regular text-text-tertiary">
               <Button variant="secondary" size="small" onClick={() => decide("save", at.draft)}>Later</Button>

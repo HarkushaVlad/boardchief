@@ -1,19 +1,14 @@
-// A conversation with an agent, drawn as a chat: the owner's messages, the agent's answers, and its
-// work between them folded into one line of steps ("6 steps · Edited sync.ts") that opens to the
-// list. Each step reads as a sentence ("Read sync.ts", "Ran the tests"), never as the call's JSON;
-// only a command and its output, a diff or a thought open further.
-//
-// The same thread draws a conversation started from the board (live, from the computer's stream)
-// and a session from a terminal (from the archive).
-import { memo, useEffect, useState, type ReactNode } from "react";
-import { motion, useReducedMotion } from "motion/react";
+// An agent's conversation from the archive, drawn as a chat: the owner's messages, the agent's
+// answers, and its work between them folded into one line of steps ("6 steps · Edited sync.ts") that
+// opens to the list. Each step reads as a sentence ("Read sync.ts", "Ran the tests"), never as the
+// call's JSON; only a command and its output, a diff or a thought open further. One message can be
+// marked (the place a decision was recorded): it shows its label and opens if it is a step.
+import { memo, useEffect, useState, type Ref } from "react";
 import {
   RiArrowDownSLine,
   RiBrainLine,
   RiCheckLine,
   RiChat3Line,
-  RiCloseLine,
-  RiDeleteBinLine,
   RiEditLine,
   RiFileCopyLine,
   RiFileTextLine,
@@ -30,10 +25,9 @@ import {
   type RemixiconComponentType,
 } from "@remixicon/react";
 import { Button as AriaButton, Disclosure, DisclosurePanel, Heading } from "react-aria-components";
-import type { Attachment, RunItem, ToolItem } from "../core/run.ts";
-import { mediaUrl } from "./review.ts";
+import type { SessionMessage } from "../core/conversation.ts";
 import { Markdown } from "./Markdown.tsx";
-import { AgentThinking } from "@/components/application/agent-thinking/agent-thinking";
+import { Chip } from "@/components/base/badges/chip";
 import { cx } from "@/utils/cx";
 
 // ---------- what a step says ----------
@@ -45,7 +39,6 @@ export interface Step {
   /** What opens under it: a command, its output, a diff, a thought. Never a call's raw JSON. */
   command?: string | undefined;
   output?: string | undefined;
-  status: ToolItem["status"];
 }
 
 const base = (path: string) => path.replace(/\/+$/u, "").split("/").at(-1) ?? path;
@@ -98,158 +91,122 @@ const BOARD_TOOLS: Record<string, (input: Record<string, unknown>) => string> = 
 export function describeCall(name: string, input: string | null, result: string | null): Step {
   const args = parse(input) ?? {};
   const short = name.replace(/^mcp__.+?__/u, "");
-  const done = { status: "completed" as const };
   // The tool's own name follows the server's: mcp__boardchief__boardchief_get_card.
   const board = /(?:^|__)boardchief_([a-z]+(?:_[a-z]+)*)$/u.exec(name)?.[1];
-  if (board) return { icon: RiLayoutColumnLine, label: BOARD_TOOLS[board]?.(args) ?? `Used ${board.replace(/_/gu, " ")}`, ...done };
+  if (board) return { icon: RiLayoutColumnLine, label: BOARD_TOOLS[board]?.(args) ?? `Used ${board.replace(/_/gu, " ")}` };
   switch (short) {
     case "Bash":
     case "exec_command":
     case "shell":
     case "local_shell": {
       const command = str(args.command) || str(args.cmd) || (Array.isArray(args.command) ? (args.command as string[]).join(" ") : "");
-      return { icon: RiTerminalBoxLine, label: str(args.description) || clipLine(command) || "Ran a command", command, output: result ?? undefined, ...done };
+      return { icon: RiTerminalBoxLine, label: str(args.description) || clipLine(command) || "Ran a command", command, output: result ?? undefined };
     }
     case "Read":
-      return { icon: RiFileTextLine, label: `Read ${base(str(args.file_path) || str(args.path))}`, ...done };
+      return { icon: RiFileTextLine, label: `Read ${base(str(args.file_path) || str(args.path))}` };
     case "Write":
-      return { icon: RiEditLine, label: `Wrote ${base(str(args.file_path))}`, ...done };
+      return { icon: RiEditLine, label: `Wrote ${base(str(args.file_path))}` };
     case "Edit":
     case "MultiEdit":
     case "NotebookEdit":
-      return { icon: RiEditLine, label: `Edited ${base(str(args.file_path) || str(args.notebook_path))}`, ...done };
+      return { icon: RiEditLine, label: `Edited ${base(str(args.file_path) || str(args.notebook_path))}` };
     case "apply_patch":
-      return { icon: RiEditLine, label: "Edited files", command: str(args.input) || input || undefined, ...done };
+      return { icon: RiEditLine, label: "Edited files", command: str(args.input) || input || undefined };
     case "Grep":
-      return { icon: RiSearchLine, label: `Searched for “${clipLine(str(args.pattern), 50)}”`, ...done };
+      return { icon: RiSearchLine, label: `Searched for “${clipLine(str(args.pattern), 50)}”` };
     case "Glob":
-      return { icon: RiSearchLine, label: `Found files ${clipLine(str(args.pattern), 50)}`, ...done };
+      return { icon: RiSearchLine, label: `Found files ${clipLine(str(args.pattern), 50)}` };
     case "WebSearch":
     case "web_search":
-      return { icon: RiGlobalLine, label: `Searched the web for “${clipLine(str(args.query), 60)}”`, ...done };
+      return { icon: RiGlobalLine, label: `Searched the web for “${clipLine(str(args.query), 60)}”` };
     case "WebFetch":
-      return { icon: RiGlobalLine, label: `Opened ${host(str(args.url))}`, ...done };
+      return { icon: RiGlobalLine, label: `Opened ${host(str(args.url))}` };
     case "TodoWrite":
     case "update_plan":
-      return { icon: RiListCheck2, label: "Updated the plan", ...done };
+      return { icon: RiListCheck2, label: "Updated the plan" };
     case "Task":
     case "Agent":
-      return { icon: RiRobot2Line, label: str(args.description) ? `Asked a helper: ${clipLine(str(args.description), 60)}` : "Asked a helper agent", ...done };
+      return { icon: RiRobot2Line, label: str(args.description) ? `Asked a helper: ${clipLine(str(args.description), 60)}` : "Asked a helper agent" };
     case "Skill":
-      return { icon: RiSparklingLine, label: `Used the ${str(args.skill) || "a"} skill`, ...done };
+      return { icon: RiSparklingLine, label: `Used the ${str(args.skill) || "a"} skill` };
     case "ToolSearch":
-      return { icon: RiToolsLine, label: "Loaded tools", ...done };
+      return { icon: RiToolsLine, label: "Loaded tools" };
     case "AskUserQuestion":
-      return { icon: RiChat3Line, label: "Asked you a question", ...done };
+      return { icon: RiChat3Line, label: "Asked you a question" };
     case "ExitPlanMode":
-      return { icon: RiFlagLine, label: "Proposed a plan", ...done };
+      return { icon: RiFlagLine, label: "Proposed a plan" };
   }
-  if (/^mcp__Claude_Browser__|^mcp__claude-in-chrome__/u.test(name)) return { icon: RiGlobalLine, label: `Used the browser (${short.replace(/_/gu, " ")})`, ...done };
-  return { icon: RiToolsLine, label: `Used ${short.replace(/_/gu, " ")}`, ...done };
-}
-
-const KIND_ICONS: Record<string, RemixiconComponentType> = {
-  read: RiFileTextLine,
-  edit: RiEditLine,
-  delete: RiDeleteBinLine,
-  move: RiFileTextLine,
-  search: RiSearchLine,
-  execute: RiTerminalBoxLine,
-  think: RiBrainLine,
-  fetch: RiGlobalLine,
-};
-
-/** A live call, as the agent's adapter titled it; a call titled by its bare name reads like the archive's. */
-function stepOf(tool: ToolItem): Step {
-  // From the archive ("call"), or a live call its adapter titled by bare name.
-  const named = tool.toolKind === "call" || /^mcp__|^[A-Z][A-Za-z]+$/u.test(tool.title);
-  if (named) return { ...describeCall(tool.title, tool.input, tool.output), status: tool.status };
-  // An MCP tool as Claude Code's adapter titles it: "server: tool_name".
-  const mcp = /^([\w.-]+): ([a-z][\w]*)$/u.exec(tool.title);
-  if (mcp) return { ...describeCall(`mcp__${mcp[1]}__${mcp[2]}`, tool.input, tool.output), status: tool.status };
-  const label = tool.title.replace(/`/gu, "");
-  const icon = KIND_ICONS[tool.toolKind] ?? RiToolsLine;
-  if (tool.toolKind === "execute") return { icon, label, command: tool.input && tool.input !== label ? tool.input : undefined, output: tool.output ?? undefined, status: tool.status };
-  if (tool.toolKind === "edit") return { icon, label, output: tool.output ?? undefined, status: tool.status };
-  return { icon, label, status: tool.status };
+  if (/^mcp__Claude_Browser__|^mcp__claude-in-chrome__/u.test(name)) return { icon: RiGlobalLine, label: `Used the browser (${short.replace(/_/gu, " ")})` };
+  return { icon: RiToolsLine, label: `Used ${short.replace(/_/gu, " ")}` };
 }
 
 // ---------- the thread ----------
 
 type Block =
-  | { type: "item"; item: RunItem }
-  | { type: "steps"; key: string; items: RunItem[] };
+  | { type: "message"; message: SessionMessage }
+  | { type: "steps"; key: number; messages: SessionMessage[] };
 
 /** The agent's work between two messages is one block of steps. */
-function blocks(items: RunItem[]): Block[] {
+function blocks(messages: SessionMessage[]): Block[] {
   const out: Block[] = [];
-  for (const item of items) {
-    if (item.kind === "plan") continue;
-    if (item.kind === "tool" || item.kind === "thinking") {
+  for (const message of messages) {
+    if (message.role === "tool" || message.role === "thinking") {
       const last = out.at(-1);
-      if (last?.type === "steps") last.items.push(item);
-      else out.push({ type: "steps", key: `steps:${item.key}`, items: [item] });
+      if (last?.type === "steps") last.messages.push(message);
+      else out.push({ type: "steps", key: message.i, messages: [message] });
       continue;
     }
-    out.push({ type: "item", item });
+    out.push({ type: "message", message });
   }
   return out;
 }
 
-export function Thread({ boardId, items, live, renderPermission }: {
-  boardId: string;
-  items: RunItem[];
-  /** The agent is at work: the last block is still growing. */
-  live: boolean;
-  renderPermission?: ((item: RunItem) => ReactNode) | undefined;
-}) {
-  const all = blocks(items);
+/** A message marked in the thread: which one, what its label says, and a ref to bring it into view. */
+export interface Mark {
+  message: number;
+  label: string;
+  ref?: Ref<HTMLLIElement> | undefined;
+}
+
+export function Thread({ messages, mark }: { messages: SessionMessage[]; mark?: Mark | undefined }) {
   return (
     <ol className="flex flex-col gap-5">
-      {all.map((block, index) => {
-        const last = index === all.length - 1;
-        if (block.type === "steps") return <li key={block.key}><Steps items={block.items} running={live && last} /></li>;
-        const { item } = block;
-        if (item.kind === "user") return <li key={item.key}><UserMessage boardId={boardId} text={item.text ?? ""} attachments={item.attachments ?? []} /></li>;
-        if (item.kind === "assistant") return <li key={item.key}><AgentMessage text={item.text ?? ""} streaming={live && last} /></li>;
-        if (item.kind === "permission") return <li key={item.key}>{renderPermission?.(item) ?? null}</li>;
-        // The summary the agent carries over after compacting is long: folded, under the compaction line.
-        if (item.text?.startsWith(SUMMARY)) return <li key={item.key}><CarriedOver text={item.text.slice(SUMMARY.length).trim()} /></li>;
-        if (PICTURE_NOTE.test(item.text ?? "")) return null;
-        return <li key={item.key} className="text-center text-caption-1-regular text-text-tertiary">{item.text}</li>;
+      {blocks(messages).map((block) => {
+        if (block.type === "steps") {
+          const marked = mark && block.messages.some((message) => message.i === mark.message) ? mark : undefined;
+          return <li key={`steps:${block.key}`} ref={marked?.ref}><Steps messages={block.messages} mark={marked} /></li>;
+        }
+        const { message } = block;
+        const marked = mark?.message === message.i ? mark : undefined;
+        return <li key={message.i} ref={marked?.ref} className="grid gap-1.5">{marked ? <MarkChip label={marked.label} /> : null}<MessageView message={message} /></li>;
       })}
     </ol>
   );
 }
 
+function MarkChip({ label }: { label: string }) {
+  return <Chip variant="caption" color="blue" className="justify-self-start">{label}</Chip>;
+}
+
+function MessageView({ message }: { message: SessionMessage }) {
+  if (message.role === "user") return <UserMessage text={message.text} />;
+  if (message.role === "assistant") return <AgentMessage text={message.text} />;
+  // The summary the agent carries over after compacting is long: folded, under the compaction line.
+  if (message.text.startsWith(SUMMARY)) return <CarriedOver text={message.text.slice(SUMMARY.length).trim()} />;
+  if (PICTURE_NOTE.test(message.text)) return null;
+  return <p className="text-center text-caption-1-regular text-text-tertiary">{message.text}</p>;
+}
+
 /** A picture in a message is a marker in the transcript ("[image]", "[Image #1]"); it shows as a chip. */
 const PICTURE = /^\[(?:image|Image #\d+)\]$/u;
 
-function UserMessage({ boardId, text, attachments }: { boardId: string; text: string; attachments: Attachment[] }) {
+function UserMessage({ text }: { text: string }) {
   const lines = text.split("\n");
   const pictures = lines.filter((line) => PICTURE.test(line.trim())).length;
   const words = lines.filter((line) => !PICTURE.test(line.trim())).join("\n").trim();
-  if (!words && !pictures && !attachments.length) return null;
+  if (!words && !pictures) return null;
   return (
     <div className="ms-auto flex w-fit max-w-[85%] flex-col items-end gap-1.5">
-      {attachments.length ? (
-        <ul className="flex flex-wrap justify-end gap-1.5" aria-label="Attached">
-          {attachments.map((entry, index) => (
-            <li key={index}>
-              {entry.kind === "picture" ? (
-                <a href={mediaUrl(boardId, entry.media)} target="_blank" rel="noreferrer" className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring">
-                  <img src={mediaUrl(boardId, entry.media, true)} alt={entry.media.caption ?? entry.media.name} className="max-h-40 max-w-60 rounded-xl object-cover" />
-                </a>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-background-secondary-default px-2.5 py-1 text-caption-1-medium text-text-secondary">
-                  <RiFileTextLine aria-hidden className="size-3.5 text-foreground-icon-tertiary" />
-                  {entry.name}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : null}
       {pictures ? (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-background-secondary-default px-2.5 py-1 text-caption-1-medium text-text-secondary">
           <RiImageLine aria-hidden className="size-3.5 text-foreground-icon-tertiary" />
@@ -264,20 +221,14 @@ function UserMessage({ boardId, text, attachments }: { boardId: string; text: st
 /** Where Claude Code saved a pasted picture: for the agent, not for the reader. */
 const PICTURE_NOTE = /^\[Image: source: /u;
 
-/** An answer: Markdown, a caret while it streams, and copy on hover. */
-const AgentMessage = memo(function AgentMessage({ text, streaming }: { text: string; streaming: boolean }) {
-  const reduce = useReducedMotion();
+/** An answer: Markdown, and copy on hover. */
+const AgentMessage = memo(function AgentMessage({ text }: { text: string }) {
   if (!text) return null;
   return (
-    <motion.div
-      initial={reduce ? false : { opacity: 0, y: 4, filter: "blur(4px)" }}
-      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-      transition={{ duration: 0.32, ease: [0.22, 0.61, 0.36, 1] }}
-      className="group/message flex flex-col gap-1"
-    >
-      <div className={cx("text-body-regular text-text-primary", streaming && "bc-caret")}><Markdown>{text}</Markdown></div>
-      {streaming ? null : <CopyButton text={text} />}
-    </motion.div>
+    <div className="group/message flex flex-col gap-1">
+      <div className="text-body-regular text-text-primary"><Markdown>{text}</Markdown></div>
+      <CopyButton text={text} />
+    </div>
   );
 });
 
@@ -303,8 +254,9 @@ function CopyButton({ text }: { text: string }) {
 
 const TRIGGER = "group/trigger flex w-full cursor-pointer items-center gap-2 rounded-lg py-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring";
 const CHEVRON = "size-4 shrink-0 text-foreground-icon-tertiary transition-transform duration-200";
+const PANEL = "h-(--disclosure-panel-height) overflow-clip transition-[height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
 
-/** The agent's work between messages: one line while it runs ("Reading sync.ts"), "6 steps" after. */
+/** How the agent's harness opens the summary it carries over after compacting. */
 const SUMMARY = "Summary carried over after compaction:";
 
 /** What the agent kept from before a compaction: one folded line, the summary on request. */
@@ -317,65 +269,65 @@ function CarriedOver({ text }: { text: string }) {
           <RiArrowDownSLine aria-hidden className={cx(CHEVRON, "group-data-[expanded]/summary:rotate-180")} />
         </AriaButton>
       </Heading>
-      <DisclosurePanel className="h-(--disclosure-panel-height) overflow-clip transition-[height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none">
+      <DisclosurePanel className={PANEL}>
         <Markdown className="mt-2 rounded-xl bg-background-secondary-default px-3 py-2.5 text-body-2-regular text-text-secondary">{text}</Markdown>
       </DisclosurePanel>
     </Disclosure>
   );
 }
 
-function Steps({ items, running }: { items: RunItem[]; running: boolean }) {
-  const steps = items.map((item): Step => item.kind === "thinking"
-    ? { icon: RiBrainLine, label: "Thought it through", output: item.text ?? undefined, status: "completed" }
-    : stepOf(item.tool!));
+function stepOf(message: SessionMessage): Step {
+  if (message.role === "thinking") return { icon: RiBrainLine, label: "Thought it through", output: message.text };
+  const tool = message.tool!;
+  return describeCall(tool.name, tool.input, tool.result);
+}
+
+/** The agent's work between messages: "6 steps · Edited sync.ts", the list on request. */
+function Steps({ messages, mark }: { messages: SessionMessage[]; mark?: Mark | undefined }) {
+  const steps = messages.map(stepOf);
   const tools = steps.filter((step) => step.icon !== RiBrainLine);
-  const current = steps.at(-1)!;
-  const failed = steps.filter((step) => step.status === "failed").length;
   const summary = tools.length ? `${tools.length} ${tools.length === 1 ? "step" : "steps"}` : "Thought it through";
   return (
-    <Disclosure className="group/steps">
+    <Disclosure className="group/steps" defaultExpanded={Boolean(mark)}>
       <Heading level={4} className="flex">
         <AriaButton slot="trigger" className={TRIGGER}>
-          {running ? (
-            <AgentThinking variant="wave" tone="subtle" label={current.icon === RiBrainLine ? "Thinking" : current.label} />
-          ) : (
-            <span className="flex min-w-0 items-center gap-2 text-body-2-regular text-text-tertiary group-hover/trigger:text-text-secondary">
-              <span className="shrink-0">{summary}</span>
-              {tools.length ? <span className="truncate">· {tools.at(-1)!.label}</span> : null}
-              {failed ? <span className="shrink-0 text-text-error-primary">· {failed} failed</span> : null}
-            </span>
-          )}
+          <span className="flex min-w-0 items-center gap-2 text-body-2-regular text-text-tertiary group-hover/trigger:text-text-secondary">
+            <span className="shrink-0">{summary}</span>
+            {tools.length ? <span className="truncate">· {tools.at(-1)!.label}</span> : null}
+          </span>
           <RiArrowDownSLine aria-hidden className={cx(CHEVRON, "group-data-[expanded]/steps:rotate-180")} />
         </AriaButton>
       </Heading>
-      <DisclosurePanel className="h-(--disclosure-panel-height) overflow-clip transition-[height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none">
+      <DisclosurePanel className={PANEL}>
         <ol className="ms-2 mt-1 flex flex-col border-s border-separator-border ps-3">
-          {steps.map((step, index) => <li key={items[index]!.key}><StepRow step={step} /></li>)}
+          {steps.map((step, index) => {
+            const marked = mark?.message === messages[index]!.i;
+            return <li key={messages[index]!.i} className={cx(marked && "grid gap-1 py-1")}>{marked ? <MarkChip label={mark.label} /> : null}<StepRow step={step} open={marked} /></li>;
+          })}
         </ol>
       </DisclosurePanel>
     </Disclosure>
   );
 }
 
-function StepRow({ step }: { step: Step }) {
+function StepRow({ step, open }: { step: Step; open: boolean }) {
   const Icon = step.icon;
   const line = (
     <span className="flex min-w-0 flex-1 items-center gap-2">
       <Icon aria-hidden className="size-4 shrink-0 text-foreground-icon-tertiary" />
-      <span className={cx("truncate text-body-2-regular", step.status === "failed" ? "text-text-error-primary" : "text-text-secondary")}>{step.label}</span>
-      {step.status === "failed" ? <RiCloseLine aria-label="Failed" className="size-4 shrink-0 text-text-error-primary" /> : null}
+      <span className="truncate text-body-2-regular text-text-secondary">{step.label}</span>
     </span>
   );
   if (!step.command && !step.output) return <div className="flex py-1">{line}</div>;
   return (
-    <Disclosure className="group/step">
+    <Disclosure className="group/step" defaultExpanded={open}>
       <Heading level={5} className="flex">
         <AriaButton slot="trigger" className={TRIGGER}>
           {line}
           <RiArrowDownSLine aria-hidden className={cx(CHEVRON, "group-data-[expanded]/step:rotate-180")} />
         </AriaButton>
       </Heading>
-      <DisclosurePanel className="h-(--disclosure-panel-height) overflow-clip transition-[height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none">
+      <DisclosurePanel className={PANEL}>
         <div className="mb-2 grid gap-2 rounded-xl bg-background-secondary-default p-3" dir="ltr">
           {step.command ? <pre className="font-mono text-caption-1-regular whitespace-pre-wrap break-words text-text-primary">{step.command}</pre> : null}
           {step.output ? <pre className="max-h-72 overflow-y-auto font-mono text-caption-1-regular whitespace-pre-wrap break-words text-text-secondary">{step.output}</pre> : null}

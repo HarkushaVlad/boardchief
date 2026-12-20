@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { Board } from "../core/model.ts";
-import { BASE, BoardError, call, enc, findProject, projectDirs, rememberProject } from "./connection.ts";
+import { BASE, BoardError, call, enc, findProject, projectDirs } from "./connection.ts";
 import { INSTRUCTIONS } from "./instructions.ts";
 
 const { values } = parseArgs({ options: { project: { type: "string" }, board: { type: "string" }, title: { type: "string" } } });
@@ -32,9 +32,6 @@ if (known?.board !== board.id) {
   mkdirSync(join(dir, ".boardchief"), { recursive: true });
   writeFileSync(join(dir, ".boardchief", "project.json"), `${JSON.stringify({ board: board.id }, null, 2)}\n`);
 }
-
-// The computer runs the board's conversations in this folder (connector/main.ts).
-rememberProject(board.id, dir);
 
 console.log([
   `${created ? "Created" : "Connected"} the board “${board.title}” (${board.id}) for ${dir}: ${BASE}/b/${enc(board.id)}`,

@@ -101,5 +101,4 @@ console.log(`
 The agents reach the board at ${BASE}${existsSync(SETTINGS) ? ` (from ${SETTINGS})` : `. For another one, put BOARDCHIEF_URL (and the Access token, if it sits behind Cloudflare Access) in ${SETTINGS}`}.
 Next:
   1. Restart Claude Code and Codex to load them.
-  2. In a project folder, run /boardchief: it connects the project to a board (a new one, or the one named like the folder).
-  3. To start agents from the board (New conversation on a card): node ${join(repo, "connector/install.ts")}`);
+  2. In a project folder, run /boardchief: it connects the project to a board (a new one, or the one named like the folder).`);

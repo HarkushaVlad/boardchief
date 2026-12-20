@@ -63,7 +63,7 @@ const MIGRATIONS: string[] = [
   // Groups are gone: a group card stays as a plain card, its cards stand alone.
   `ALTER TABLE cards DROP COLUMN group_id;
    ALTER TABLE cards DROP COLUMN is_group;`,
-  // Conversations started from the board, run by the owner's computer (core/run.ts).
+  // Conversations started from the board, run by the owner's computer (dropped below).
   `CREATE TABLE runs (
     id TEXT PRIMARY KEY,
     board_id TEXT NOT NULL,
@@ -95,6 +95,9 @@ const MIGRATIONS: string[] = [
   CREATE INDEX run_items_by_rev ON run_items (run_id, rev);`,
   // A run that took over a session begun in a terminal: its start is in the conversation archive.
   `ALTER TABLE runs ADD COLUMN continues INTEGER NOT NULL DEFAULT 0;`,
+  // The board no longer starts conversations: agents run in their own apps, the board keeps their archive.
+  `DROP TABLE run_items;
+   DROP TABLE runs;`,
 ];
 
 export type Db = DatabaseSync;

@@ -159,12 +159,10 @@ export async function readSessionWindow(
   root: string,
   agent: SessionAgent,
   sessionId: string,
-  options: { from?: number | undefined; to?: number | undefined; around?: number | undefined; last?: number | undefined; before?: string | undefined },
+  options: { from?: number | undefined; to?: number | undefined; around?: number | undefined; last?: number | undefined },
 ) {
   const meta = await readSessionMeta(root, agent, sessionId);
-  const all = await readSessionMessages(root, agent, sessionId);
-  // `before`: only what was said before then (a session the board took over has its start here).
-  const messages = options.before ? all.filter((message) => !message.at || message.at < options.before!) : all;
+  const messages = await readSessionMessages(root, agent, sessionId);
   const total = messages.length;
   let from = options.from ?? (options.last !== undefined ? total - options.last : 0);
   let to = options.to ?? total;

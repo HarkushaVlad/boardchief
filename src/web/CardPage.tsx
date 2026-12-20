@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { STATUS_LABELS, STATUSES, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
-import { boardPath, cardApi, cardPath as cardPathOf, send, useBoard, useCard, useCardRuns } from "./api.ts";
+import { boardPath, cardApi, cardPath as cardPathOf, send, useBoard, useCard, useCardSessions } from "./api.ts";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { Chip } from "@/components/base/badges/chip";
@@ -11,13 +11,12 @@ import { RiAddLine, RiArrowDownSLine, RiArrowGoBackLine, RiArrowLeftLine, RiArro
 import { AlertDialog, ModalTrigger } from "@/components/base/modal/modal";
 import { Select, SelectItem } from "@/components/base/select/select";
 import type { DecisionLink } from "../core/conversation.ts";
-import { AgentIcon, agentName, ConversationDrawer } from "./Conversation.tsx";
+import { AgentIcon, agentName, Conversations, SessionDrawer } from "./Conversation.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { ComboBox, ComboBoxItem } from "@/components/base/combobox/combobox";
 import { Tag, TagGroup } from "@/components/base/tag-group/tag-group";
 import { cx } from "@/utils/cx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
-import { Conversations } from "./Runs.tsx";
 import { cardSwipeviewPath, responseBody } from "./review.ts";
 import { PageMessage, Panel, reportProblem, RouteLink, STATUS_ICONS, tagColor, useGoBack } from "./ui.tsx";
 
@@ -27,8 +26,7 @@ function formatDay(iso: string) {
 
 export function CardPage({ boardId, cardId }: { boardId: string; cardId: string }) {
   const { card, conversations, error, reload } = useCard(boardId, cardId);
-  // The card's conversations: listed on the card, and where a card sent back from review is fixed.
-  const runs = useCardRuns(boardId, cardId);
+  const sessions = useCardSessions(boardId, cardId);
   const navigate = useNavigate();
   async function act(work: () => Promise<unknown>) {
     try {
@@ -73,8 +71,8 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
       <EditableTitle value={card.title} onSave={(title) => patch({ title })} />
       <TagsRow boardId={boardId} card={card} onSave={patch} />
 
-      <ReviewPanel card={card} deckPath={cardSwipeviewPath(boardId, cardId)} boardId={boardId} conversations={runs} onRespond={(verdict, draft, to) => act(() => send(cardApi(boardId, cardId, "/review/respond"), "POST", responseBody(verdict, draft, null, to)))} />
-      <Conversations boardId={boardId} cardId={cardId} data={runs} />
+      <ReviewPanel card={card} deckPath={cardSwipeviewPath(boardId, cardId)} boardId={boardId} onRespond={(verdict, draft) => act(() => send(cardApi(boardId, cardId, "/review/respond"), "POST", responseBody(verdict, draft)))} />
+      <Conversations sessions={sessions} />
       <Brief card={card} onSave={patch} />
       <Decisions boardId={boardId} card={card} conversations={conversations} onSave={(body) => act(() => send(cardApi(boardId, cardId, "/decisions"), "POST", body))} onWithdraw={(id) => act(() => send(cardApi(boardId, cardId, `/decisions/${id}`), "DELETE"))} />
       <Details value={card.details} onSave={(details) => patch({ details })} />
@@ -269,7 +267,7 @@ function Decisions({ boardId, card, conversations, onSave, onWithdraw }: { board
           {all ? "Show the newest only" : `${hidden} earlier ${hidden === 1 ? "decision" : "decisions"}`}
         </LinkButton>
       ) : null}
-      {open && openLink ? <ConversationDrawer link={openLink} reference={`boardchief:${boardId}/${card.id}#${open}`} isOpen onOpenChange={(value) => { if (!value) setOpen(null); }} /> : null}
+      {open && openLink ? <SessionDrawer agent={openLink.agent} sessionId={openLink.sessionId} around={openLink.message} mark="This decision" reference={`boardchief:${boardId}/${card.id}#${open}`} onClose={() => setOpen(null)} /> : null}
     </Panel>
   );
 }

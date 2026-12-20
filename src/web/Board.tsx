@@ -14,10 +14,7 @@ import {
 } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { Run } from "../core/run.ts";
-import { AgentMark } from "./Runs.tsx";
-import { agentName } from "./Conversation.tsx";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ThemeToggle } from "@/components/application/theme/theme-toggle";
 import { Kbd } from "@/components/base/kbd/kbd";
@@ -160,8 +157,6 @@ export function BoardPage({ boardId }: { boardId: string }) {
   if (!data) return <PageMessage loading>Loading the board…</PageMessage>;
 
   const active = activeId ? byId.get(activeId) : null;
-  const activeRuns = new Map<string, Run[]>();
-  for (const run of data.runs) activeRuns.set(run.cardId, [...(activeRuns.get(run.cardId) ?? []), run]);
   // The board's two main actions. On a wide screen they sit in the header; on a phone, in a bar
   // pinned to the bottom, full size and in reach of the thumb.
   const swipeview = (size: "small" | "medium", className?: string) => waiting ? (
@@ -184,7 +179,6 @@ export function BoardPage({ boardId }: { boardId: string }) {
   );
 
   return (
-    <ActiveRuns.Provider value={activeRuns}>
     <main className="flex h-dvh flex-col max-md:h-auto max-md:min-h-dvh max-md:pb-24">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
         <RouteLink to="/?all" variant="secondary" aria-label="All boards">BoardChief</RouteLink>
@@ -228,7 +222,6 @@ export function BoardPage({ boardId }: { boardId: string }) {
         <DragOverlay>{active ? <CardTile card={active} boardId={boardId} lifted /> : null}</DragOverlay>
       </DndContext>
     </main>
-    </ActiveRuns.Provider>
   );
 }
 
@@ -409,12 +402,8 @@ function SortableTile({ card, boardId }: { card: Card; boardId: string }) {
   );
 }
 
-/** The conversations at work on the board's cards, by card. */
-const ActiveRuns = createContext<Map<string, Run[]>>(new Map());
-
 function CardTile({ card, boardId, lifted = false }: { card: Card; boardId: string; lifted?: boolean }) {
   const yourTurn = card.status === "review" && card.review?.waitingOn === "owner";
-  const runs = useContext(ActiveRuns).get(card.id) ?? [];
   return (
     <Link
       to={cardPath(boardId, card.id)}
@@ -431,13 +420,6 @@ function CardTile({ card, boardId, lifted = false }: { card: Card; boardId: stri
         {card.title}
       </span>
       {card.nextStep ? <span className="line-clamp-2 text-caption-1-regular text-text-secondary">{card.nextStep}</span> : null}
-      {runs.map((run) => (
-        <span key={run.id} className="mt-0.5 flex items-center gap-2 text-caption-1-medium text-text-secondary">
-          <AgentMark agent={run.agent} working={run.state !== "waiting"} size="sm" />
-          <span className="truncate">{agentName(run.agent)}{run.state === "waiting" ? "" : " · working"}</span>
-          {run.state === "waiting" ? <Chip variant="caption" color="orange" className="ms-auto">Needs you</Chip> : null}
-        </span>
-      ))}
       {yourTurn || card.blockedBy || card.tags.length ? (
         <span className="mt-0.5 flex flex-wrap gap-1">
           {yourTurn ? <Chip variant="caption" color="yellow" className="gap-1"><RiUserLine size={12} aria-hidden="true" />Your turn</Chip> : null}

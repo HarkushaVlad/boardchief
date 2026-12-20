@@ -1,23 +1,17 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Select, SelectItem } from "@/components/base/select/select";
-import { Button, buttonStyles } from "@/components/base/buttons/button";
-import { Dropdown, DropdownDivider, DropdownGroup, DropdownItem, DropdownPopover, DropdownTrigger } from "@/components/base/dropdown/dropdown";
+import { useState } from "react";
+import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { ButtonGroup, ButtonGroupItem } from "@/components/base/buttons/button-group";
 import { Radio, RadioGroup } from "@/components/base/radio/radio";
 import { Chip } from "@/components/base/badges/chip";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { cx } from "@/utils/cx";
-import { RiArrowDownSLine, RiCheckLine, RiCloseLine, RiReplyLine, RiRobot2Line, RiStackLine, RiUserLine } from "@remixicon/react";
-import { AgentIcon, agentName } from "./Conversation.tsx";
-import { OFFLINE } from "./Runs.tsx";
-import { useCardRuns, type CardRuns } from "./api.ts";
-import type { SessionAgent } from "../core/conversation.ts";
+import { RiCheckLine, RiCloseLine, RiReplyLine, RiRobot2Line, RiStackLine, RiUserLine } from "@remixicon/react";
 import { Markdown } from "./Markdown.tsx";
 import { AttachButton, MediaRow, useAttach } from "./Media.tsx";
 import { Panel, RouteButton, SectionLabel } from "./ui.tsx";
 import type { Card, ReviewTurn } from "../core/model.ts";
-import { SWIPEVIEW, draftSaysSomething, emptyDraft, failingChecks, waitsOnOwner, type FixIn, type ReviewDraft } from "./review.ts";
+import { SWIPEVIEW, draftSaysSomething, emptyDraft, failingChecks, waitsOnOwner, type ReviewDraft } from "./review.ts";
 
 const TURN_LABELS: Record<ReviewTurn["kind"], string | null> = { note: null, answered: "Answered", approved: "Marked done", "changes-requested": "Sent back", moved: "Moved" };
 
@@ -34,13 +28,11 @@ function recentTurns(thread: ReviewTurn[]): ReviewTurn[] {
   return ownerIndex === thread.length - 1 ? [last] : [thread[ownerIndex]!, last];
 }
 
-export function ReviewPanel({ boardId, card, deckPath, conversations, onRespond }: {
+export function ReviewPanel({ boardId, card, deckPath, onRespond }: {
   boardId: string;
   card: Card;
   deckPath: string;
-  /** The card's conversations: where a card sent back can be fixed. */
-  conversations: CardRuns | null;
-  onRespond: (verdict: "done" | "send-back" | "answer" | "save", draft: ReviewDraft, to?: FixIn) => Promise<void>;
+  onRespond: (verdict: "done" | "send-back" | "answer" | "save", draft: ReviewDraft) => Promise<void>;
 }) {
   const review = card.review;
   const [draft, setDraft] = useState<ReviewDraft>(emptyDraft);
@@ -57,10 +49,10 @@ export function ReviewPanel({ boardId, card, deckPath, conversations, onRespond 
   const say = draftSaysSomething(draft);
 
   const failing = failingChecks(card, draft);
-  async function send(verdict: "done" | "send-back" | "answer" | "save", to?: FixIn) {
+  async function send(verdict: "done" | "send-back" | "answer" | "save") {
     setBusy(true);
     try {
-      await onRespond(verdict, draft, to);
+      await onRespond(verdict, draft);
       setDraft(emptyDraft());
     } finally {
       setBusy(false);
@@ -161,7 +153,7 @@ export function ReviewPanel({ boardId, card, deckPath, conversations, onRespond 
           <div className="flex flex-wrap items-center gap-1.5">
             {/* Done means every step works: with a problem the card goes back to the agent first. */}
             <Button size="small" leadingIcon={RiCheckLine} disabled={busy || failing.length > 0} onClick={() => void send("done")}>Mark done</Button>
-            <SendBack disabled={busy || !say} conversations={conversations} onSend={(to) => void send("send-back", to)} />
+            <Button variant="secondary" size="small" leadingIcon={RiReplyLine} disabled={busy || !say} onClick={() => void send("send-back")}>Send back to the agent</Button>
             <LinkButton variant="secondary" size="small" className="px-2" disabled={busy || (!Object.keys(draft.answers).length && !Object.keys(draft.checks).length)} onClick={() => void send("save")}>Save answers</LinkButton>
           </div>
           {failing.length ? (
@@ -174,86 +166,6 @@ export function ReviewPanel({ boardId, card, deckPath, conversations, onRespond 
         </div>
       ) : null}
     </Panel>
-  );
-}
-
-/** The conversation that last worked on the card: a conversation here, or a session in a terminal. */
-function lastConversation(data: CardRuns): { to: FixIn; title: string; agent: SessionAgent } | null {
-  const run = data.runs.reduce<CardRuns["runs"][number] | null>((last, entry) => (!last || entry.updatedAt > last.updatedAt ? entry : last), null);
-  const session = data.sessions.reduce<CardRuns["sessions"][number] | null>((last, entry) => (!last || (entry.updatedAt ?? "") > (last.updatedAt ?? "") ? entry : last), null);
-  if (session && (!run || (session.updatedAt ?? "") > run.updatedAt)) {
-    return { to: { agent: session.agent, sessionId: session.sessionId }, title: session.title ?? `${agentName(session.agent)} session`, agent: session.agent };
-  }
-  return run ? { to: { run: run.id }, title: run.title ?? `${agentName(run.agent)} conversation`, agent: run.agent } : null;
-}
-
-/**
- * Sends the card back, and says where the agent fixes it: in the conversation that worked on it,
- * in a new one, or nowhere yet (an agent reads it with the card later).
- */
-function SendBack({ disabled, conversations, onSend }: { disabled: boolean; conversations: CardRuns | null; onSend: (to?: FixIn) => void }) {
-  const [open, setOpen] = useState(false);
-  const online = Boolean(conversations?.computer);
-  const last = conversations ? lastConversation(conversations) : null;
-  const pick = (to?: FixIn) => { setOpen(false); onSend(to); };
-  const row = (icon: ReactNode, label: string, note: string, to?: FixIn) => (
-    <DropdownItem onSelect={() => pick(to)} className="items-start">
-      {icon}
-      <span className="grid min-w-0 gap-0.5 text-start">
-        <span className="text-body-medium text-text-primary">{label}</span>
-        <span className="truncate text-caption-1-regular text-text-secondary">{note}</span>
-      </span>
-    </DropdownItem>
-  );
-  const mark = (agent: SessionAgent) => <AgentIcon agent={agent} size={18} className="mt-0.5 shrink-0 text-foreground-icon-secondary" />;
-  return (
-    <Dropdown isOpen={open} onOpenChange={setOpen}>
-      <DropdownTrigger isDisabled={disabled} className={cx(buttonStyles.base, buttonStyles.size.small, buttonStyles.variant.secondary)}>
-        <RiReplyLine className={buttonStyles.icon.small} aria-hidden />
-        <span className={buttonStyles.label.small}>Send back to the agent</span>
-        <RiArrowDownSLine className={buttonStyles.icon.small} aria-hidden />
-      </DropdownTrigger>
-      {/* Sending back starts the fix at once: in the conversation that worked on the card, or a new one. */}
-      <DropdownPopover aria-label="Where the agent fixes it" placement="bottom start" className="w-80">
-        {online ? (
-          <DropdownGroup>
-            {last ? row(mark(last.agent), "In its conversation", last.title, last.to) : null}
-            {row(mark("claude-code"), "In a new Claude Code conversation", "Starts from the card and what you found", { agent: "claude-code" })}
-            {row(mark("codex"), "In a new Codex conversation", "Starts from the card and what you found", { agent: "codex" })}
-          </DropdownGroup>
-        ) : (
-          <>
-            <p className="px-2 py-1 text-caption-1-regular text-text-secondary">{OFFLINE}</p>
-            <DropdownDivider />
-            {row(<RiReplyLine className="mt-0.5 size-[18px] shrink-0 text-foreground-icon-secondary" aria-hidden />, "Send back for later", "An agent fixes it when it next opens the card")}
-          </>
-        )}
-      </DropdownPopover>
-    </Dropdown>
-  );
-}
-
-/**
- * Where a card sent back from Swipeview is fixed, chosen before the swipe: its conversation when
- * the computer is on, else nowhere yet.
- */
-export function FixInPicker({ boardId, cardId, value, onChange }: { boardId: string; cardId: string; value: FixIn | null | undefined; onChange: (to: FixIn | null) => void }) {
-  const data = useCardRuns(boardId, cardId);
-  const online = Boolean(data?.computer);
-  const last = data ? lastConversation(data) : null;
-  const options: Array<{ id: string; label: string; to: FixIn | null }> = [
-    ...(online && last ? [{ id: "its", label: `In its conversation: ${last.title}`, to: last.to }] : []),
-    ...(online ? [{ id: "claude-code", label: "In a new Claude Code conversation", to: { agent: "claude-code" } as FixIn }, { id: "codex", label: "In a new Codex conversation", to: { agent: "codex" } as FixIn }] : []),
-    ...(online ? [] : [{ id: "none", label: "Later: the computer is offline", to: null }]),
-  ];
-  const chosen = options.find((option) => JSON.stringify(option.to) === JSON.stringify(value ?? null)) ?? null;
-  // Until the owner picks, the first option holds: the conversation that worked on the card.
-  useEffect(() => { if (data && value === undefined) onChange(options[0]!.to); }, [data, value]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!data) return null;
-  return (
-    <Select aria-label="If sent back, fix it" label="If sent back, fix it" size="sm" value={chosen?.id ?? "none"} onChange={(key) => onChange(options.find((option) => option.id === key)?.to ?? null)}>
-      {options.map((option) => <SelectItem key={option.id} id={option.id} textValue={option.label}>{option.label}</SelectItem>)}
-    </Select>
   );
 }
 

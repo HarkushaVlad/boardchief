@@ -17,25 +17,6 @@ if (existsSync(SETTINGS)) process.loadEnvFile(SETTINGS);
 
 export const BASE = (process.env.BOARDCHIEF_URL ?? "http://127.0.0.1:4317").replace(/\/+$/u, "");
 
-/** Where this computer keeps the folder of each board's project, for running agents there. */
-export const PROJECTS = join(homedir(), ".config", "boardchief", "projects.json");
-
-/** The board → project folder map; connect.ts adds to it. */
-export function readProjects(): Record<string, string> {
-  if (!existsSync(PROJECTS)) return {};
-  return JSON.parse(readFileSync(PROJECTS, "utf8")) as Record<string, string>;
-}
-
-export function rememberProject(board: string, dir: string) {
-  const projects = readProjects();
-  if (projects[board] === dir) return;
-  mkdirSync(dirname(PROJECTS), { recursive: true });
-  writeFileSync(PROJECTS, `${JSON.stringify({ ...projects, [board]: dir }, null, 2)}\n`);
-}
-
-
-
-
 export class BoardError extends Error {}
 
 /** The Cloudflare Access service token's headers, when the board sits behind Access. */

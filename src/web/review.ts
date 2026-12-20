@@ -88,6 +88,27 @@ export function draftSaysSomething(draft: ReviewDraft): boolean {
   return Boolean(draft.comment.trim()) || draft.media.length > 0 || Object.values(draft.answers).some((answer) => answer?.trim()) || Object.values(draft.checks).some((value) => typeof value === "string");
 }
 
+/**
+ * An answer the owner has started and not sent, kept in this browser so it survives leaving the
+ * card: the choices, the text, the pictures. It belongs to the agent's latest round: a new round
+ * starts clean. kind tells the card page's draft from Swipeview's.
+ */
+const roundOf = (card: Card) => card.review?.thread.findLast((turn) => turn.by === "agent")?.at ?? "";
+const keptKey = (kind: string, card: Card) => `review-draft:${kind}:${card.boardId}:${card.id}`;
+
+export function keptDraft<T>(kind: string, card: Card): T | null {
+  const saved = localStorage.getItem(keptKey(kind, card));
+  if (!saved) return null;
+  const { round, value } = JSON.parse(saved) as { round: string; value: T };
+  return round === roundOf(card) ? value : null;
+}
+
+/** Keeps the draft, or forgets it (null). */
+export function keepDraft(kind: string, card: Card, value: unknown): void {
+  if (value === null) localStorage.removeItem(keptKey(kind, card));
+  else localStorage.setItem(keptKey(kind, card), JSON.stringify({ round: roundOf(card), value }));
+}
+
 export function latestAgentNote(card: Card): string | null {
   const thread = card.review?.thread ?? [];
   for (let index = thread.length - 1; index >= 0; index -= 1) {

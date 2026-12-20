@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { ButtonGroup, ButtonGroupItem } from "@/components/base/buttons/button-group";
@@ -11,7 +11,7 @@ import { Markdown } from "./Markdown.tsx";
 import { AttachButton, MediaRow, useAttach } from "./Media.tsx";
 import { Panel, RouteButton, SectionLabel } from "./ui.tsx";
 import type { Card, ReviewTurn } from "../core/model.ts";
-import { SWIPEVIEW, draftSaysSomething, emptyDraft, failingChecks, waitsOnOwner, type ReviewDraft } from "./review.ts";
+import { SWIPEVIEW, draftSaysSomething, emptyDraft, failingChecks, keepDraft, keptDraft, waitsOnOwner, type ReviewDraft } from "./review.ts";
 
 const TURN_LABELS: Record<ReviewTurn["kind"], string | null> = { note: null, answered: "Answered", approved: "Marked done", "changes-requested": "Sent back", moved: "Moved" };
 
@@ -35,7 +35,9 @@ export function ReviewPanel({ boardId, card, deckPath, onRespond }: {
   onRespond: (verdict: "done" | "send-back" | "answer" | "save", draft: ReviewDraft) => Promise<void>;
 }) {
   const review = card.review;
-  const [draft, setDraft] = useState<ReviewDraft>(emptyDraft);
+  const [draft, setDraft] = useState<ReviewDraft>(() => keptDraft<ReviewDraft>("card", card) ?? emptyDraft());
+  // What is written and not sent yet survives leaving the card.
+  useEffect(() => { keepDraft("card", card, draftSaysSomething(draft) || Object.keys(draft.answers).length || Object.keys(draft.checks).length ? draft : null); }, [card, draft]);
   const [showEarlier, setShowEarlier] = useState(false);
   const [busy, setBusy] = useState(false);
   // Every hook runs before the panel may render nothing: a card can gain or lose its review while open.

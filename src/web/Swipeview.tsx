@@ -30,7 +30,7 @@ import { useNavigationType, useSearchParams } from "react-router";
 import { api, boardPath, cardApi, cardPath, send, useBoard } from "./api.ts";
 import { Markdown } from "./Markdown.tsx";
 import { AttachButton, MediaRow, useAttach } from "./Media.tsx";
-import { allSwipeviewPath, draftSaysSomething, emptyDraft, responseBody, latestAgentMedia, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
+import { allSwipeviewPath, draftSaysSomething, emptyDraft, keepDraft, keptDraft, responseBody, latestAgentMedia, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
 import { sortCards } from "./sorting.ts";
 import { PageMessage, reportProblem, RouteButton, RouteLink, SectionLabel, STATUS_ICONS, useGoBack, useShortcuts } from "./ui.tsx";
 
@@ -60,6 +60,9 @@ const fresh = (): Progress => ({ step: 0, draft: emptyDraft(), text: "" });
  * (each is saved as it is given), opened at the first step still to do.
  */
 function restored(card: Card): Progress {
+  // Started here before and left: where it was, with the text and pictures not sent yet.
+  const kept = keptDraft<Progress>("swipeview", card);
+  if (kept) return kept;
   const review = card.review;
   if (!review) return fresh();
   const draft = emptyDraft();
@@ -157,6 +160,13 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
   // Leaving the page sends what waits, and keeps answers given on cards not decided yet.
   const pendingRef = useRef<Pending | null>(null);
   pendingRef.current = pending;
+  // What is answered and not sent yet survives leaving the deck.
+  useEffect(() => {
+    for (const entry of queue ?? []) {
+      const kept = progress[entry.id];
+      if (kept && !decided[entry.id]) keepDraft("swipeview", entry, kept);
+    }
+  }, [progress, decided, queue]);
   const leftRef = useRef({ progress, decided, queue });
   leftRef.current = { progress, decided, queue };
   // A reload or a closed tab ends the page without unmounting it: the decision still in its
@@ -244,6 +254,8 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     setPending(entry);
     toast(toastText(entry), { id: UNDO_TOAST, description: card.title, duration: UNDO_MS, actions: [{ label: "Undo", variant: "secondary", onClick: () => undoRef.current() }] });
     setDecided({ ...decided, [card.id]: verdict });
+    keepDraft("swipeview", card, null);
+    keepDraft("card", card, null);
     // The card below takes its place; at the bottom of the stack, the one above.
     setEntering("card");
     setActiveId(visible.length > 1 ? visible[(position + 1) % visible.length]!.id : null);

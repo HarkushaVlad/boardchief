@@ -1,17 +1,10 @@
 # BoardChief
 
-A planning board for working with AI agents (Claude Code, Codex). Agents keep the cards current
-and record why things were decided; you see the whole project at a glance and answer them on the
-cards, from a computer or a phone.
+A planning board for you and your AI agents (Claude Code, Codex):
 
-Columns: **Backlog** → **Todo** → **In Progress** → **Review** → **Done**. An agent finishes a card
-by handing it over (`boardchief_ask_owner`): what is new, steps to check, questions to decide. You
-answer on the card, in **Swipeview** (one card at a time, across every board) or right in the
-agent's chat. Only you mark a card done.
-
-Each decision links to the conversation it was made in: the board keeps a read-only copy of the
-agents' conversations (secrets masked) and opens one at that message, with the command that resumes
-it in a terminal.
+- agents keep the cards current and record each decision, linked to the place in the chat where it was made;
+- **Swipeview** reviews finished cards one at a time, across every board, on a phone too;
+- only you mark a card done.
 
 ## Install
 

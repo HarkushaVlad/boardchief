@@ -228,6 +228,8 @@ export interface ModalHeaderProps {
   className?: string;
   /** Extra content under the description, e.g. tabs or a step indicator. */
   children?: ReactNode;
+  /** Quiet actions on the title's row, before the close button. */
+  actions?: ReactNode;
 }
 
 export function ModalHeader({
@@ -239,6 +241,7 @@ export function ModalHeader({
   closeLabel = "Close",
   className,
   children,
+  actions,
 }: ModalHeaderProps) {
   const context = useContext(ModalContext);
   const close = useModalClose();
@@ -272,6 +275,7 @@ export function ModalHeader({
         ) : null}
         {children}
       </div>
+      {actions ? <div className="flex h-7 shrink-0 items-center gap-3">{actions}</div> : null}
       {showCloseButton ? (
         <CloseButton size="sm" aria-label={closeLabel} onClick={close} className="mt-0.5 -me-1 shrink-0" />
       ) : null}

@@ -8,8 +8,8 @@ import type { SessionAgent, SessionMessage, SessionMeta } from "../core/conversa
 import { api, useSessionGrowth, type CardSession } from "./api.ts";
 import { Thread } from "./Thread.tsx";
 import { Panel, reportProblem } from "./ui.tsx";
-import { Button, buttonStyles } from "@/components/base/buttons/button";
-import { cx } from "@/utils/cx";
+import { Button } from "@/components/base/buttons/button";
+import { LinkButton } from "@/components/base/buttons/link-button";
 import { Chip } from "@/components/base/badges/chip";
 import { Drawer, DrawerBody, DrawerHeader } from "@/components/base/drawer/drawer";
 import { Spinner } from "@/components/base/spinner/spinner";
@@ -148,19 +148,16 @@ export function SessionDrawer({ agent, sessionId, around, mark, by = "agent", re
       <DrawerHeader
         title={<span className="inline-flex min-w-0 items-center gap-2"><AgentIcon agent={agent} size={16} className="shrink-0 text-foreground-icon-secondary" /><span className="truncate">{meta?.title ?? `${agentName(agent)} session`}</span></span>}
         description={meta?.startedAt ? at(meta.startedAt) : undefined}
+        actions={(
+          <>
+            <CopyButton label="Resume command" text={resumeCommand(agent, sessionId, meta?.cwd)} />
+            {agent === "codex" ? <LinkButton variant="secondary" size="small" leadingIcon={RiExternalLinkLine} href={`codex://threads/${encodeURIComponent(sessionId)}`}>Open in Codex</LinkButton> : null}
+            {reference ? <CopyButton label="Decision link" text={reference} /> : null}
+          </>
+        )}
       >
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {facts.map((fact) => <Chip key={fact} variant="caption" color="soft">{fact}</Chip>)}
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <CopyButton label="Copy terminal command" text={resumeCommand(agent, sessionId, meta?.cwd)} />
-          {agent === "codex" ? (
-            <a href={`codex://threads/${encodeURIComponent(sessionId)}`} className={cx(buttonStyles.base, buttonStyles.size.small, buttonStyles.variant.secondary)}>
-              <RiExternalLinkLine className={buttonStyles.icon.small} aria-hidden />
-              <span className={buttonStyles.label.small}>Open in Codex</span>
-            </a>
-          ) : null}
-          {reference ? <CopyButton label="Copy decision link" text={reference} /> : null}
         </div>
       </DrawerHeader>
       <DrawerBody className="pt-4">
@@ -197,7 +194,7 @@ function CopyButton({ label, text }: { label: string; text: string }) {
     return () => clearTimeout(timer);
   }, [copied]);
   return (
-    <Button
+    <LinkButton
       variant="secondary"
       size="small"
       title={text}
@@ -205,7 +202,7 @@ function CopyButton({ label, text }: { label: string; text: string }) {
       onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true), (failure: unknown) => reportProblem(failure, "Could not copy"))}
     >
       {copied ? "Copied" : label}
-    </Button>
+    </LinkButton>
   );
 }
 

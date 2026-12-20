@@ -61,9 +61,13 @@ BOARDCHIEF_ACCESS_SECRET=...
 Tools: `boardchief_list_boards`, `boardchief_get_board`, `boardchief_get_card`,
 `boardchief_create_card`, `boardchief_update_card`, `boardchief_move_card`,
 `boardchief_record_decision`, `boardchief_read_decision`, `boardchief_ask_owner`,
-`boardchief_history`. How agents should use them is in the server's instructions, at the top of
-`src/agent/instructions.ts`. Agents cannot mark a card done: they ask the owner, who answers on
-the card or in Swipeview.
+`boardchief_owner_replied`, `boardchief_history`. How agents should use them is in the server's
+instructions, at the top of `src/agent/instructions.ts`. An agent hands a card over once, when it is
+finished, and says the same in its reply. The owner answers where they are: on the card, in
+Swipeview, or in the conversation, where the agent records the answer on the card
+(`boardchief_owner_replied`, marked as from the chat). Only the owner decides a card is done; a
+"done" said in the conversation counts. An answer given on the card reaches a Claude Code session
+still going on at its next prompt (the UserPromptSubmit hook).
 
 When the work can be seen, `boardchief_ask_owner` takes screenshots and short videos as proof
 (to the note or to a step) and the variants of a choice (to the question): the MCP server

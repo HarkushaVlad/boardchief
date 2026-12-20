@@ -20,17 +20,6 @@ const event = (() => {
   return (raw ? JSON.parse(raw) : {}) as { hook_event_name?: string; cwd?: string; session_id?: string };
 })();
 
-const cwd = event.cwd ?? process.cwd();
-const project = findProject(cwd);
-if (project) {
-  syncInBackground(project.dir);
-  if (event.hook_event_name === "SessionStart") process.stdout.write(`${await orientation(project.board)}\n`);
-  if (event.hook_event_name === "UserPromptSubmit") {
-    const news = await ownerNews(project.board).catch(() => null);
-    if (news) process.stdout.write(`${news}\n`);
-  }
-}
-
 /** The board's cards, or a failure after 3 s: a hook must not hold the agent up. */
 function boardCards(board: string) {
   return Promise.race([
@@ -92,4 +81,16 @@ async function orientation(board: string): Promise<string> {
   const failed = lastFailure(cwd);
   if (failed) lines.push(failed);
   return lines.join("\n");
+}
+
+// Last: everything above must be defined before the top-level awaits run.
+const cwd = event.cwd ?? process.cwd();
+const project = findProject(cwd);
+if (project) {
+  syncInBackground(project.dir);
+  if (event.hook_event_name === "SessionStart") process.stdout.write(`${await orientation(project.board)}\n`);
+  if (event.hook_event_name === "UserPromptSubmit") {
+    const news = await ownerNews(project.board).catch(() => null);
+    if (news) process.stdout.write(`${news}\n`);
+  }
 }

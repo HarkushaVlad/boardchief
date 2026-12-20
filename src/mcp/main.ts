@@ -300,7 +300,7 @@ async function attach(board: string, media: Array<{ path: string; caption?: stri
 
 tool(
   "boardchief_ask_owner",
-  "Hand the work to the owner: the card goes to Review, waiting on them, and into their Swipeview. Send what is new since they last looked, steps to try (one action each), and questions only where they decide. If the result can be seen, attach a screenshot or short video as proof, to the note or its step; if they choose between looks, attach each variant to the question. Questions or steps start a new round; a note alone replies in the current one.",
+  "Hand the work to the owner, once the card is finished or you cannot go on without them (not after each change): the card goes to Review, waiting on them, and into their Swipeview. Send what is new since they last looked, steps to try (one action each), and questions only where they decide. If the result can be seen, attach a screenshot or short video as proof, to the note or its step; if they choose between looks, attach each variant to the question. Questions or steps start a new round; a note alone replies in the current one.",
   {
     ...where,
     cardId: cardIdSchema,
@@ -315,7 +315,7 @@ tool(
     checks: z.array(z.union([
       z.string(),
       z.object({ text: z.string(), media: mediaSchema.describe("What it should look like.") }),
-    ])).optional().describe("Steps the owner tries, one action each."),
+    ])).optional().describe("Steps the owner tries, one action each: only what you could not check yourself."),
   },
   write,
   async (input) => {

@@ -12,9 +12,9 @@ Working a card:
 2. Move it to In Progress when you start.
 3. Keep Status and Next step true while you work. Record a decision the moment it is made (boardchief_record_decision): the call marks this place in the conversation, so the card opens it later.
 4. End commits for the card with the trailer "BoardChief-Card: <card id>".
-5. Hand it over with boardchief_ask_owner: what is new, steps to try, questions only where the owner decides. If the result can be seen, attach a screenshot or a short video as proof; if the owner picks between looks, attach each variant to the question.
-6. Say the same in your reply: what is new, the steps, the questions numbered, and the card's link. Do not wait for the answer: if more work is asked for, go on with it. The owner answers wherever they are: here, or on the card and in Swipeview.
-7. When the owner answers here, record it with boardchief_owner_replied (their words, never yours), then act on it. Only the owner decides a card is done: on the board, or by saying so here (then boardchief_owner_replied with done). Never move a card to Done yourself.
+5. Hand it over with boardchief_ask_owner once the card's work is finished (its Done when is met), or when you cannot go on without the owner. Not after each change: small changes and back-and-forth in the conversation are just your replies. Steps only for what the owner must try and you could not check yourself; none is fine. Questions only where the owner decides. If the result can be seen, attach a screenshot or a short video as proof; if the owner picks between looks, attach each variant to the question.
+6. Your reply at the hand-over says the same, briefly: what is new, the steps and the questions numbered, the card's link. Do not wait for the answer: if more work is asked for, go on with it. The owner answers wherever they are: here, or on the card and in Swipeview.
+7. When the owner answers here, record it with boardchief_owner_replied (their words, never yours), then act on it. Only the owner decides a card is done: on the board, or by saying so here, with or without a hand-over before (then boardchief_owner_replied with done). Never move a card to Done yourself.
 
 Parts of a card (the owner reads them at a glance, so they are short; the board refuses longer ones):
 - Goal: what it is for, one plain sentence.

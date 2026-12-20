@@ -147,3 +147,10 @@ test("an answer the owner gave in a chat is recorded as theirs, marked as from t
   assert.equal(done.review?.thread.at(-1)?.by, "owner");
   assert.equal(done.review?.thread.at(-1)?.inChat, true);
 });
+
+test("the owner can say a card is done in a chat with no hand-over before", () => {
+  const store = fresh();
+  store.createCard("iskra", { title: "Quick", status: "in-progress" });
+  const done = store.respondToReview("iskra", "quick", { verdict: "done", inChat: true });
+  assert.equal(done.status, "done");
+});

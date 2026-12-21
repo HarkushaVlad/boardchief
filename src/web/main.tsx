@@ -2,9 +2,10 @@ import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Navigate, RouterProvider, useNavigate, useParams } from "react-router";
 import type { Board } from "../core/model.ts";
-import { api, boardPath, send } from "./api.ts";
+import { api, boardPath, DEMO, send, startDemo } from "./api.ts";
 import { applyTheme, THEME_STORAGE_KEY, ThemeToggle } from "@/components/application/theme/theme-toggle";
 import { Button } from "@/components/base/buttons/button";
+import { LinkButton } from "@/components/base/buttons/link-button";
 import { Input } from "@/components/base/input/input";
 import { Toaster } from "@/components/base/toast/toast";
 import { DirectionProvider } from "@/components/foundations/direction/direction";
@@ -32,9 +33,10 @@ function BoardsPage() {
   return (
     <main className="mx-auto grid w-full max-w-xl gap-6 px-5 py-12">
       <header className="flex items-center justify-between gap-3">
-        <h1 className="text-title-2-semibold text-text-primary">Boards</h1>
+        <h1 className="text-title-2-semibold text-text-primary">{DEMO ? "Demo boards" : "Boards"}</h1>
         <ThemeToggle appearance="segmented" size="small" />
       </header>
+      {DEMO ? <p className="text-body-regular text-text-secondary">Made-up boards to try BoardChief. Click anything: a reload brings them back as they were.</p> : null}
       {/* What waits on the owner, from every board: one Swipeview that goes from board to board. */}
       {first ? <RouteButton leadingIcon={RiStackLine} className="justify-center" to={allSwipeviewPath(first.id, [])}>{`Review all · ${waiting} waiting on you`}</RouteButton> : null}
       {!boards.length ? <p className="text-body-regular text-text-secondary">No boards yet. Create one here, or run /boardchief in a project folder with Claude Code or Codex.</p> : null}
@@ -63,6 +65,8 @@ function BoardsPage() {
         <Input className="flex-1" value={title} placeholder="New board" aria-label="New board title" onChange={setTitle} />
         <Button type="submit" leadingIcon={RiAddLine} disabled={!title.trim()}>Create</Button>
       </form>
+      {/* A whole page load, outside this router: the demo starts its own copy of the boards. */}
+      {!DEMO ? <LinkButton variant="secondary" size="small" className="justify-self-start" href="/demo">Demo boards to show someone</LinkButton> : null}
     </main>
   );
 }
@@ -92,13 +96,22 @@ const router = createBrowserRouter([
   { path: "/b/:board/c/:card", element: <CardRoute /> },
   { path: "/b/:board/c/:card/swipeview", element: <SwipeviewRoute /> },
   { path: "*", element: <PageMessage back={{ to: "/?all", label: "All boards" }}>Nothing here.</PageMessage> },
-]);
+], DEMO ? { basename: "/demo" } : {});
 
 // Dark until the owner picks a theme: BoardUI's toggle reads only what is stored, and falls back to light.
 if (!localStorage.getItem(THEME_STORAGE_KEY)) applyTheme("dark");
 else applyTheme(localStorage.getItem(THEME_STORAGE_KEY) === "dark" ? "dark" : "light", { persist: false });
 
-createRoot(document.getElementById("root")!).render(
+const root = createRoot(document.getElementById("root")!);
+if (DEMO) {
+  try {
+    await startDemo();
+  } catch (failure) {
+    root.render(<PageMessage>{failure instanceof Error ? failure.message : String(failure)}</PageMessage>);
+    throw failure;
+  }
+}
+root.render(
   <StrictMode>
     <DirectionProvider locale="en-US">
       <RouterProvider router={router} />

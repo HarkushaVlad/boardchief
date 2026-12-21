@@ -6,6 +6,8 @@ A planning board for you and your AI agents (Claude Code, Codex):
 - **Unsorted** takes ideas, bugs, fixes, pictures and files in one go; an agent later sorts them into cards;
 - **Swipeview** is a Tinder-like way to review their changes: swipe through finished cards, on a phone too.
 
+To show it to someone, open `/demo`: made-up boards that come back as they were on every reload.
+
 ## Install
 
 Ask your agent:

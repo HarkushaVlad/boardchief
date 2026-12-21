@@ -27,7 +27,7 @@ import {
 } from "@remixicon/react";
 import { STATUS_LABELS, type Card, type Media, type Status } from "../core/model.ts";
 import { useNavigationType, useSearchParams } from "react-router";
-import { api, boardPath, cardApi, cardPath, send, useBoard } from "./api.ts";
+import { api, apiUrl, boardPath, cardApi, cardPath, send, useBoard } from "./api.ts";
 import { Markdown } from "./Markdown.tsx";
 import { AttachButton, MediaRow, useAttach } from "./Media.tsx";
 import { allSwipeviewPath, draftSaysSomething, emptyDraft, keepDraft, keptDraft, responseBody, latestAgentMedia, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
@@ -177,7 +177,7 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
       if (!entry) return;
       window.clearTimeout(entry.timer);
       pendingRef.current = null;
-      void fetch(`/api${cardApi(boardId, entry.card.id, "/review/respond")}`, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(responseBody(entry.verdict, entry.draft, entry.moveTo)) });
+      void fetch(apiUrl(cardApi(boardId, entry.card.id, "/review/respond")), { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(responseBody(entry.verdict, entry.draft, entry.moveTo)) });
     };
     window.addEventListener("pagehide", flush);
     return () => window.removeEventListener("pagehide", flush);

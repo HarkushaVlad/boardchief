@@ -12,6 +12,7 @@ export const allSwipeviewPath = (boardId: string, done: string[]) => `${swipevie
 
 export const cardSwipeviewPath = (boardId: string, cardId: string) => `/b/${encodeURIComponent(boardId)}/c/${encodeURIComponent(cardId)}/swipeview`;
 import type { Card, Media, ReviewCheck, ReviewQuestion } from "../core/model.ts";
+import { apiUrl } from "./api.ts";
 
 export type ReviewStep =
   | { kind: "question"; question: ReviewQuestion }
@@ -81,7 +82,7 @@ export function latestAgentMedia(card: Card): Media[] {
 }
 
 /** A file's address; small asks for its preview copy, where the picture has one. */
-export const mediaUrl = (boardId: string, media: Media, small = false) => `/api/boards/${encodeURIComponent(boardId)}/media/${encodeURIComponent(media.id)}${small && media.thumb ? "?thumb" : ""}`;
+export const mediaUrl = (boardId: string, media: Media, small = false) => `${apiUrl("")}/boards/${encodeURIComponent(boardId)}/media/${encodeURIComponent(media.id)}${small && media.thumb ? "?thumb" : ""}`;
 
 /** Whether sending back says anything: the agent must get a comment, an answer or a failed step. */
 export function draftSaysSomething(draft: ReviewDraft): boolean {

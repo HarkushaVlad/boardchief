@@ -23,7 +23,7 @@ import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/
 import { cx } from "@/utils/cx";
 import { PageMessage, reportProblem, RouteLink, STATUS_ICONS, tagColor, useShortcuts } from "./ui.tsx";
 import { STATUS_LABELS, STATUSES, type Card, type Status } from "../core/model.ts";
-import { cardApi, cardPath, send, useBoard, type BoardData } from "./api.ts";
+import { cardApi, cardPath, DEMO, send, useBoard, type BoardData } from "./api.ts";
 import { UnsortedButton } from "./Unsorted.tsx";
 import { Chip } from "@/components/base/badges/chip";
 import { Counter } from "@/components/base/badges/counter";
@@ -182,7 +182,7 @@ export function BoardPage({ boardId }: { boardId: string }) {
   return (
     <main className="flex h-dvh flex-col max-md:h-auto max-md:min-h-dvh max-md:pb-24">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-        <RouteLink to="/?all" variant="secondary" aria-label="All boards">BoardChief</RouteLink>
+        <RouteLink to="/?all" variant="secondary" aria-label="All boards">{DEMO ? "BoardChief demo" : "BoardChief"}</RouteLink>
         <h1 className="min-w-0 truncate text-title-3-semibold text-text-primary">{data.board.title}</h1>
         <div className="ms-auto flex items-center gap-2 max-md:hidden">
           <UnsortedButton boardId={boardId} count={data.unsorted} size="small" />

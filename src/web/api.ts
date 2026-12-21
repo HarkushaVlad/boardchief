@@ -6,11 +6,32 @@ import { reportProblem } from "./ui.tsx";
 
 export class ApiError extends Error {}
 
+/**
+ * The demo (/demo): made-up boards, a fresh copy on the server for every page load, so anything
+ * clicked is gone on reload. The page then talks to that copy's API, and hears no live updates.
+ */
+export const DEMO = window.location.pathname === "/demo" || window.location.pathname.startsWith("/demo/");
+let base = "/api";
+
+/** Asks the server for this page's copy of the demo boards. */
+export async function startDemo(): Promise<void> {
+  // Drafts left from an earlier visit belong to boards that are gone now.
+  for (const key of Object.keys(localStorage)) if (/^(unsorted-draft|review-draft):.*\b(zerno|homelab)\b/u.test(key)) localStorage.removeItem(key);
+  const response = await fetch("/api/demo", { method: "POST" });
+  if (!response.ok) throw new ApiError(`The demo did not start: the server answered ${response.status}.`);
+  base = `/api/demo/${((await response.json()) as { id: string }).id}`;
+}
+
+/** The server's address for an API path, in the demo too. */
+export const apiUrl = (path: string) => `${base}${path}`;
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`/api${path}`, {
+  const response = await fetch(apiUrl(path), {
     ...init,
     headers: { "Content-Type": "application/json", ...init.headers },
   });
+  // The demo hears no socket: a change it makes reads the page again itself.
+  if (DEMO && init.method && init.method !== "GET") queueMicrotask(() => { for (const listener of listeners) listener(); });
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => ({})) as { error?: string };
   if (!response.ok) throw new ApiError(body.error ?? `The server answered ${response.status}.`);
@@ -55,7 +76,7 @@ export function useServerChanges(onChange: () => void) {
 }
 
 function openSocket(retry = 0) {
-  if (socket) return;
+  if (socket || DEMO) return;
   const url = new URL("/api/socket", window.location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   socket = new WebSocket(url);

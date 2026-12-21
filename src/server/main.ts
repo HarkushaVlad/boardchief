@@ -8,6 +8,7 @@ import { openDb } from "../core/db.ts";
 import { Store } from "../core/store.ts";
 import { accessConfigFromEnv, createAccessVerifier } from "./access.ts";
 import { createApp } from "./app.ts";
+import { demoApi } from "./demo.ts";
 import { linkArchivedCards } from "../core/sessions.ts";
 import { Hub } from "./socket.ts";
 
@@ -34,6 +35,8 @@ const mediaRoot = join(dirname(resolve(values.data)), "media");
 await linkArchivedCards(sessionsRoot);
 const hub = new Hub(store);
 const app = createApp(store, { sessionsRoot, mediaRoot, hub, ...(verifyAccess ? { verifyAccess } : {}) });
+// Made-up boards to show the board to someone, a fresh copy on every visit (behind Access too).
+app.route("/api/demo", demoApi());
 
 const dist = resolve(import.meta.dirname, "../../dist");
 if (!values.dev) {

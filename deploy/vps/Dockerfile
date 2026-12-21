@@ -1,6 +1,8 @@
 # The board's server: the API, the built page and the MCP server for agents.
 FROM node:26-slim
 WORKDIR /app
+# A font for the text in pictures the server draws (the demo's screen mock-ups).
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .

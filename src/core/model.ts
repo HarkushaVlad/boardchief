@@ -48,7 +48,7 @@ export interface UnsortedNote {
   sortedInto: string[];
 }
 
-/** A picture or video an agent attached to a review, served at /api/boards/<board>/media/<id>. */
+/** A picture, video or document attached to a review or an Unsorted note, served at /api/boards/<board>/media/<id>. */
 export interface Media {
   id: string;
   name: string;

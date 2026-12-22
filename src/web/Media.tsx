@@ -85,7 +85,7 @@ const ACCEPT = "image/*,video/*,.pdf,.txt,.md,.markdown,.csv,.json,.zip,.docx,.x
 const ATTACHABLE = (file: File) => file.size > 0;
 
 /**
- * The owner attaching pictures or videos: upload, then hand the stored files to onAdd. Gives the
+ * The owner attaching files: upload, then hand the stored files to onAdd. Gives the
  * handlers for pasting into a field and dropping onto it.
  */
 export function useAttach(boardId: string, onAdd: (media: Media[]) => void) {

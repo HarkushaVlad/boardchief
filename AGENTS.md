@@ -16,11 +16,11 @@ before calling it finished.
 
 # BoardUI design rules
 
-This project uses BoardUI (React + Tailwind CSS v4, source-owned components under `components/`). These rules always apply when writing UI code. The boardui skill is on demand; these rules are not optional context.
+This project uses BoardUI (React + Tailwind CSS v4, source-owned components under `src/web/components/`). These rules always apply when writing UI code. The boardui skill is on demand; these rules are not optional context.
 
 ## Components first
 
-- Before hand-building any UI element, check for an installed BoardUI component under `components/base/` and `components/application/`, and prefer it.
+- Before hand-building any UI element, check for an installed BoardUI component under `src/web/components/base/` and `src/web/components/application/`, and prefer it.
 - No hand-built lookalikes and no decorative wrappers (bordered boxes, tinted pills, custom scrollbars) where a component fits: toggles are Switch, single choices RadioGroup / RadioCard, segmented actions ButtonGroup, collapsibles Accordion, separators Divider, waits Spinner. Custom markup stays only where no component exists (the board's card tiles, the swipe card).
 - Missing a component? Install it (`npx boardui@latest add <name> --dir src/web`) instead of writing a lookalike.
 - Import through the `@/` alias, e.g. `import { Button } from "@/components/base/buttons/button"`.
@@ -38,7 +38,7 @@ This project uses BoardUI (React + Tailwind CSS v4, source-owned components unde
 ## Typography: composite utilities only
 
 - Use BoardUI's composite type utilities: `text-title-1-medium`, `text-title-2-medium`, `text-title-3-semibold`, `text-headline-medium`, `text-body-medium`, `text-body-regular`, `text-body-2-*`, `text-caption-1-semibold`, and friends. Each sets size, weight, line-height, and letter-spacing together.
-- Never rebuild type by stacking `text-sm font-medium leading-5`; if a style seems missing, look in `styles/typography.css` before inventing one.
+- Never rebuild type by stacking `text-sm font-medium leading-5`; if a style seems missing, look in `src/web/styles/typography.css` before inventing one.
 
 ## Spacing and shape
 

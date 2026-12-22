@@ -41,7 +41,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const send = <T,>(path: string, method: string, body?: unknown) =>
   api<T>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 
-/** Sends a picture or video to a board; the server keeps pictures small (WebP, 2560px). */
+/** Sends a picture, video or document to a board; the server keeps pictures small (WebP, 2560px). */
 export async function uploadMedia(boardId: string, file: File): Promise<Media> {
   const { media } = await api<{ media: Media }>(`/boards/${encodeURIComponent(boardId)}/media`, {
     method: "POST",

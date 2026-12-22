@@ -54,12 +54,12 @@ next forward; up brings the one before; the deck goes round, so it never ends. B
 step before. Opened from a card's page, Swipeview holds only that card. A decision can be undone
 for five seconds before it is sent. The card page shows the same review as one form.
 
-**Unsorted**: a board's pile of loose notes: the owner writes down ideas, bugs, fixes and pictures in one
+**Unsorted**: a board's pile of loose notes: the owner writes down ideas, bugs and fixes, with files, in one
 go, without deciding what card each one is. When the owner asks, an agent sorts them: one card
 per piece of work, notes about one thing merged, a note that belongs to an existing card added to
 it. Sorted notes leave Unsorted, naming the cards they went into.
 
-**Media**: screenshots and videos on a review. The agent attaches proof of the work, or the
+**Media**: pictures, videos and documents on a review or in Unsorted. The agent attaches proof of the work, or the
 variants a question chooses between; the owner attaches what they see to an answer (Attach, or
 paste or drop onto a field), and the agent gets those files on its computer with the card.
 

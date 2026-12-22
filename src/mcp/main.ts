@@ -288,7 +288,7 @@ tool(
 );
 
 const mediaSchema = z.array(z.object({
-  path: z.string().describe("Absolute path of a picture or video on this computer: png, jpg, webp, gif, avif, mp4, webm; 8 MB at most."),
+  path: z.string().describe("Absolute path of a file on this computer, 8 MB at most: a picture (png, jpg, webp, gif, avif), a video (mp4, webm) or a document (pdf, txt, md, csv, json, zip, docx, xlsx, pptx)."),
   caption: z.string().optional().describe("What it shows, in a few words."),
 })).optional();
 

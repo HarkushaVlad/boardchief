@@ -65,7 +65,7 @@ export async function upload(board: string, path: string): Promise<{ id: string;
 }
 
 /**
- * Brings a picture or video from a board to this computer, so the agent can look at it; returns
+ * Brings an attached file from a board to this computer, so the agent can look at it; returns
  * its path. Kept by id, so a second look reads the copy already here.
  */
 export async function download(board: string, media: { id: string; type: string }): Promise<string> {

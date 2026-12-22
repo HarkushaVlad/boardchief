@@ -9,7 +9,8 @@ disable-model-invocation: true
 BoardChief plans a project's work as cards on a board. It is off until the user asks for it here.
 
 1. If the `boardchief_*` tools are not available, connect the project: run
-   `node <this skill's folder>/../../src/agent/connect.ts` from the project folder. Pass
+   `node "$(realpath <this skill's folder>)/../../src/agent/connect.ts"` from the project folder
+   (the skill's folder is a link into the BoardChief checkout, hence `realpath`). Pass
    `--board <id>` or `--title <title>` only if the user named the board. It finds or creates the
    board, writes `.boardchief/project.json`, and prints the board's link and the rules to work by:
    follow them from then on. If the tools still do not appear, tell the user to restart the agent.

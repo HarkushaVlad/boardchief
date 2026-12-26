@@ -8,6 +8,7 @@ import type { Media } from "../core/model.ts";
 import { appendSessionBatch, excerptText, isSessionAgent, readCardLinks, readDecisionLinks, readSessionMessages, readSessionMeta, readSessionWindow, sessionOffsets, type DecisionLink } from "../core/sessions.ts";
 import { InvalidError, NotFoundError, Store } from "../core/store.ts";
 import { AccessDenied } from "./access.ts";
+import { mcpEndpoint } from "./mcp.ts";
 import type { Hub } from "./socket.ts";
 
 type Body = Record<string, unknown>;
@@ -342,5 +343,8 @@ export function createApp(store: Store, options: AppOptions) {
   });
 
   app.route("/api", api);
+
+  // The same tools agents have on their computer, for Claude anywhere else: a claude.ai connector.
+  app.all("/mcp", mcpEndpoint({ request: (path, init) => app.request(path, init), https: Boolean(verifyAccess) }));
   return app;
 }

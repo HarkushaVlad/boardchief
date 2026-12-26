@@ -11,6 +11,7 @@ services:
     environment:
       BOARDCHIEF_ACCESS_TEAM: ${BOARDCHIEF_ACCESS_TEAM}
       BOARDCHIEF_ACCESS_AUD: ${BOARDCHIEF_ACCESS_AUD}
+      BOARDCHIEF_CARD_LANGUAGE: ${BOARDCHIEF_CARD_LANGUAGE:-}
     volumes:
       - ./data:/data
     networks: [proxy]

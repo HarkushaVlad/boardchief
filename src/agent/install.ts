@@ -59,7 +59,7 @@ if (claude) {
 const claudeHome = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
 const settingsPath = join(claudeHome, "settings.json");
 mkdirSync(claudeHome, { recursive: true });
-const settings = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, "utf8")) as { hooks?: Record<string, Array<{ matcher?: string; hooks: Array<{ type: string; command: string; timeout?: number; async?: boolean }> }>> } : {};
+const settings = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, "utf8")) as { hooks?: Record<string, Array<{ matcher?: string; hooks: Array<{ type: string; command: string; timeout?: number; async?: boolean }> }>>; deniedMcpServers?: Array<Record<string, unknown>> } : {};
 settings.hooks ??= {};
 const command = `node ${JSON.stringify(hook)}`;
 // UserPromptSubmit and PostToolUse upload as the session goes, so the board shows it live. The hooks
@@ -69,6 +69,12 @@ const background = new Set(["PostToolUse", "Stop"]);
 for (const name of ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SessionEnd"]) {
   const kept = (settings.hooks[name] ?? []).filter((group) => !group.hooks.some((entry) => entry.command.includes("src/agent/hook.ts")));
   settings.hooks[name] = [...kept, { hooks: [{ type: "command", command, ...(background.has(name) ? { async: true } : { timeout: 10 }) }] }];
+}
+// The board's claude.ai connector (src/server/mcp.ts) is for Claude in the cloud. Here the local server
+// does the same and more (files, conversations), so the connector is left out: no tool twice.
+if (BASE.startsWith("https://")) {
+  const serverUrl = `${BASE}/*`;
+  settings.deniedMcpServers = [...(settings.deniedMcpServers ?? []).filter((entry) => entry.serverUrl !== serverUrl), { serverUrl }];
 }
 writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
 done.push(`${settingsPath}: hooks SessionStart, UserPromptSubmit, PostToolUse, Stop, SessionEnd`);

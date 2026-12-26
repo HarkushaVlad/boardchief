@@ -94,6 +94,14 @@ export async function optimize(bytes: Uint8Array): Promise<{ full: Buffer; thumb
   return { full: full.data, thumb, width: full.info.width, height: full.info.height };
 }
 
+/** The longest side a model looks at; more only makes the answer heavier. */
+const AGENT_PX = 1568;
+
+/** A kept picture as an agent's tool answer carries it: a WebP of a few hundred kilobytes at most. */
+export async function forAgent(bytes: Uint8Array): Promise<Buffer> {
+  return sharp(bytes).resize({ width: AGENT_PX, height: AGENT_PX, fit: "inside", withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
+}
+
 export async function readMedia(root: string, boardId: string, id: string): Promise<Media> {
   if (!ID.test(id)) throw new NotFoundError(`No file ${id}.`);
   try {

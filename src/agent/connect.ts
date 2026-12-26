@@ -9,7 +9,7 @@ import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { Board } from "../core/model.ts";
 import { BASE, BoardError, call, enc, findProject, projectDirs } from "./connection.ts";
-import { INSTRUCTIONS } from "./instructions.ts";
+import { instructions } from "./instructions.ts";
 
 const { values } = parseArgs({ options: { project: { type: "string" }, board: { type: "string" }, title: { type: "string" } } });
 const cwd = resolve(values.project ?? process.cwd());
@@ -37,7 +37,7 @@ console.log([
   `${created ? "Created" : "Connected"} the board “${board.title}” (${board.id}) for ${dir}: ${BASE}/b/${enc(board.id)}`,
   "The boardchief_* tools are available in this folder now; if they are not listed, the agent must be restarted.",
   "",
-  INSTRUCTIONS,
+  instructions(),
 ].join("\n"));
 
 function slug(text: string) {

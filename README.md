@@ -54,6 +54,22 @@ reach it over HTTPS.
    BOARDCHIEF_CARD_LANGUAGE=English   # optional: the language agents write cards in
    ```
 
+### Claude away from your computer
+
+Cloud sessions, Claude Projects and claude.ai reach the same board through its own MCP address,
+`https://board.example.com/mcp`, added to your claude.ai account as a connector:
+
+1. In Cloudflare Access, open the board's application, Advanced settings: turn on **Managed OAuth**
+   and allow the redirect URI `https://claude.ai/api/mcp/auth_callback`. Who may sign in stays as it was.
+2. Optional: set `BOARDCHIEF_CARD_LANGUAGE` in the server's `.env` and deploy again.
+3. On claude.ai, Customize → Connectors, add a custom connector with that address and sign in.
+
+There Claude finds the board by the project's committed `.boardchief/project.json`. Two things need your
+computer: attaching files to a review and keeping the conversation a decision was made in. On your
+computer the installer keeps the connector out of Claude Code, so no tool shows up twice; in the
+desktop app, turn the connector off for local sessions. A board that runs only on your computer has
+no such address.
+
 Move cards between boards:
 `node src/admin/transfer-cards.ts --data <db> --from <board> --to <board> <card id>...`
 
@@ -72,7 +88,8 @@ npm test && npm run check && npm run build
 
 - `src/core`: the model, SQLite, every read and write, the conversation archive.
 - `src/server`: the HTTP API (Hono), the WebSocket that keeps open pages live, the Access check.
-- `src/mcp`: the MCP server for agents; how they use it: `src/agent/instructions.ts`.
+- `src/mcp`: the tools for agents and the MCP server on their computer (the board's own `/mcp`:
+  `src/server/mcp.ts`); how agents use them: `src/agent/instructions.ts`.
 - `src/agent`: what runs on the agent's computer: the installer, the hooks, the conversation upload.
 - `src/web`: the page (React, BoardUI, Motion, dnd-kit).
 - `docs/CONTEXT.md`: the words the product uses.

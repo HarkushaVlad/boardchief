@@ -7,7 +7,10 @@ const LIMIT = 4096;
 
 test("the agents' instructions fit what Claude Code reads, with the card language near the start", async () => {
   process.env.BOARDCHIEF_CARD_LANGUAGE = "Ukrainian";
-  const { INSTRUCTIONS } = await import("../src/agent/instructions.ts");
-  assert.ok(INSTRUCTIONS.length <= LIMIT, `${INSTRUCTIONS.length} characters: the last ${INSTRUCTIONS.length - LIMIT} would be cut`);
-  assert.ok(INSTRUCTIONS.indexOf("Write cards in Ukrainian") < 400);
+  const { instructions } = await import("../src/agent/instructions.ts");
+  for (const remote of [false, true]) {
+    const text = instructions({ remote });
+    assert.ok(text.length <= LIMIT, `remote ${remote}: ${text.length} characters, the last ${text.length - LIMIT} would be cut`);
+    assert.ok(text.indexOf("Write cards in Ukrainian") < 500);
+  }
 });

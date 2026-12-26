@@ -39,7 +39,7 @@ function BoardsPage() {
       {DEMO ? <p className="text-body-regular text-text-secondary">Made-up boards to try BoardChief. Click anything: a reload brings them back as they were.</p> : null}
       {/* What waits on the owner, from every board: one Swipeview that goes from board to board. */}
       {first ? <RouteButton leadingIcon={RiStackLine} className="justify-center" to={allSwipeviewPath(first.id, [])}>{`Review all · ${waiting} waiting on you`}</RouteButton> : null}
-      {!boards.length ? <p className="text-body-regular text-text-secondary">No boards yet. Create one here, or run /boardchief in a project folder with Claude Code or Codex.</p> : null}
+      {!boards.length ? <p className="text-body-regular text-text-secondary">No boards yet. Create one here, or ask your agent to set up BoardChief for a project.</p> : null}
       <ul className="grid gap-2">
         {boards.map((board) => (
           <li key={board.id}>

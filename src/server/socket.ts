@@ -23,6 +23,7 @@ export class Hub {
     server.on("upgrade", (request: IncomingMessage, socket: Duplex, head) => {
       const path = new URL(request.url ?? "/", "http://board").pathname;
       if (path !== "/api/socket") return refuse(socket, 404, "Not Found");
+      if (!sameOrigin(request.headers.origin, request.headers.host ?? "")) return refuse(socket, 403, "Forbidden");
       const token = request.headers["cf-access-jwt-assertion"];
       (verifyAccess ? verifyAccess(typeof token === "string" ? token : undefined) : Promise.resolve()).then(
         () => this.pages.handleUpgrade(request, socket, head, (ws) => this.pages.emit("connection", ws)),
@@ -55,6 +56,11 @@ export class Hub {
     const text = JSON.stringify({ type: "session", agent, sessionId });
     for (const client of this.pages.clients) if (client.readyState === client.OPEN) client.send(text);
   }
+}
+
+/** Whether a request comes from the board's own page, or from no page at all (an agent, a script). */
+export function sameOrigin(origin: string | undefined, host: string): boolean {
+  return !origin || (URL.canParse(origin) && new URL(origin).host === host);
 }
 
 function refuse(socket: Duplex, status: number, text: string) {

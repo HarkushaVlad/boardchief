@@ -1,0 +1,12 @@
+{
+  "name": "boardchief",
+  "description": "BoardChief, a planning board for you and your AI agents",
+  "owner": { "name": "HarkushaVlad" },
+  "plugins": [
+    {
+      "name": "boardchief",
+      "source": "./plugin",
+      "description": "Keeps conversations with the board's decisions, attaches files, and tells the agent what you answered"
+    }
+  ]
+}

@@ -22,11 +22,14 @@ const { values } = parseArgs({
 });
 
 const store = new Store(openDb(values.data));
-// Anywhere but this machine, the board sits behind Cloudflare Access and checks its token itself,
-// so a request that reaches the server past Cloudflare is refused.
+// The board has no login of its own. On this machine it needs none; anywhere else one must stand in
+// front of it, and whoever puts the board there says so. Behind Cloudflare Access the server also checks
+// Access's token, so a request that reaches it past Cloudflare is refused.
 const access = accessConfigFromEnv();
 const local = ["127.0.0.1", "::1", "localhost"].includes(values.host);
-if (!local && !access) throw new Error(`Serving on ${values.host} needs Cloudflare Access: set BOARDCHIEF_ACCESS_TEAM and BOARDCHIEF_ACCESS_AUD.`);
+if (!local && !access && process.env.BOARDCHIEF_BEHIND_LOGIN !== "1") {
+  throw new Error(`BoardChief has no login: on ${values.host} anyone who reaches it can read and change every board. Put a login in front of it (a reverse proxy with one), then set BOARDCHIEF_BEHIND_LOGIN=1.`);
+}
 // Agents' conversations are archived beside the database.
 const sessionsRoot = join(dirname(resolve(values.data)), "sessions");
 const verifyAccess = access ? createAccessVerifier(access) : undefined;
@@ -34,7 +37,7 @@ const mediaRoot = join(dirname(resolve(values.data)), "media");
 // An archive from before sessions were linked to cards gets its links once.
 await linkArchivedCards(sessionsRoot);
 const hub = new Hub(store);
-const app = createApp(store, { sessionsRoot, mediaRoot, hub, ...(verifyAccess ? { verifyAccess } : {}) });
+const app = createApp(store, { local, sessionsRoot, mediaRoot, hub, ...(verifyAccess ? { verifyAccess } : {}) });
 // Made-up boards to show the board to someone, a fresh copy on every visit (behind Access too).
 app.route("/api/demo", demoApi());
 

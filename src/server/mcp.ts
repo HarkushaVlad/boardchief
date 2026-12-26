@@ -1,41 +1,34 @@
-// The board's MCP endpoint, at the board's own address: the boardchief_* tools for Claude wherever it runs without the
-// owner's computer (cloud sessions, threads in Claude Projects, claude.ai), added to claude.ai as a
-// connector. It sits behind Cloudflare Access like every other address; Access signs Claude in
-// (Managed OAuth) and the request arrives with the same token a browser's does.
+// The board's MCP endpoint, at the board's own address: the boardchief_* tools for every agent. Where a
+// login stands in front of the board, an agent passes it as a person does, by the login's own means;
+// the board only sees requests that came through.
 //
 // Stateless: each request gets its own server, so a restart loses nothing.
 import type { Context } from "hono";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { z } from "zod";
-import { instructions } from "../agent/instructions.ts";
+import { instructions } from "./instructions.ts";
 import { forAgent } from "../core/media.ts";
 import type { Media } from "../core/model.ts";
-import { registerTools, ToolError, type ShownFile } from "../mcp/tools.ts";
-
-const where = {
-  board: z.string().optional().describe("Board id: the one in .boardchief/project.json at the top of the project's repository. Not needed with a boardchief:<board>/<card> reference."),
-};
+import { registerTools, ToolError, type ShownFile } from "./tools.ts";
 
 /** Text files are given whole up to this many characters. */
 const TEXT_LIMIT = 40_000;
 const TEXT = new Set(["text/plain", "text/markdown", "text/csv", "application/json"]);
 
-interface Options {
-  /** The board's own API, called without leaving the process. */
-  request(path: string, init: RequestInit): Response | Promise<Response>;
-  /** Behind Access the board is on https, though the proxy hands it plain http. */
-  https: boolean;
+/** Which agent asks, by its user agent: the board shows it beside a decision. */
+function agentOf(userAgent: string): string | undefined {
+  return /claude/iu.test(userAgent) ? "claude-code" : /codex/iu.test(userAgent) ? "codex" : undefined;
 }
 
-export function mcpEndpoint({ request, https }: Options) {
+/** request: the board's own API, called without leaving the process. */
+export function mcpEndpoint(request: (path: string, init: RequestInit) => Response | Promise<Response>) {
   const answer = async (c: Context): Promise<Response> => {
     // No stream from the server and no session to close: only requests.
     if (c.req.method !== "POST") return c.json({ error: "Send MCP requests with POST." }, 405, { allow: "POST" });
 
     const url = new URL(c.req.url);
     const token = c.req.header("cf-access-jwt-assertion");
-    const headers = { "content-type": "application/json", ...(token ? { "cf-access-jwt-assertion": token } : {}) };
+    const headers = { host: url.host, "content-type": "application/json", ...(token ? { "cf-access-jwt-assertion": token } : {}) };
 
     /** A renamed board's old id leads to the new one. */
     async function reach(path: string, init: RequestInit): Promise<Response> {
@@ -66,19 +59,15 @@ export function mcpEndpoint({ request, https }: Options) {
         const text = (await file(board, media)).toString("utf8");
         return { line: `the text ${media.id} below`, content: { type: "text", text: `${media.id} · ${media.name}\n${text.slice(0, TEXT_LIMIT)}${text.length > TEXT_LIMIT ? `\n(cut: ${text.length - TEXT_LIMIT} more characters)` : ""}` } };
       }
-      return { line: `a ${media.type} file, which cannot be read from here: ask the owner what matters in it` };
+      return { line: `a ${media.type} file, which does not come with the answer: fetch ${media.id} with the get command, if the session names one, or ask the owner what matters in it` };
     }
 
-    const server = new McpServer({ name: "boardchief", version: "0.4.0" }, { instructions: instructions({ remote: true }) });
+    const server = new McpServer({ name: "boardchief", version: "1.0.0" }, { instructions: instructions() });
     registerTools(server, {
-      base: `${https ? "https:" : url.protocol}//${url.host}`,
+      // A proxy in front hands the request over as plain http and says how it came.
+      base: `${c.req.header("x-forwarded-proto") ?? url.protocol.slice(0, -1)}://${url.host}`,
       call,
-      where,
-      pickBoard: ({ board }) => {
-        if (!board) throw new ToolError("Say which board: the id in .boardchief/project.json at the top of the project's repository, or one from boardchief_list_boards.");
-        return board;
-      },
-      agent: () => "claude-code",
+      agent: agentOf(c.req.header("user-agent") ?? ""),
       show,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });

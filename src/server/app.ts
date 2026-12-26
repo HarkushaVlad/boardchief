@@ -9,9 +9,11 @@ import { appendSessionBatch, excerptText, isSessionAgent, readCardLinks, readDec
 import { InvalidError, NotFoundError, Store } from "../core/store.ts";
 import { AccessDenied } from "./access.ts";
 import { mcpEndpoint } from "./mcp.ts";
-import type { Hub } from "./socket.ts";
+import { sameOrigin, type Hub } from "./socket.ts";
 
 type Body = Record<string, unknown>;
+
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/u;
 
 function actorOf(body: Body): Actor {
   return body.actor === "agent" ? "agent" : "owner";
@@ -31,7 +33,9 @@ function defined<T extends Record<string, unknown>>(value: T): { [K in keyof T]:
 }
 
 export interface AppOptions {
-  /** Checks Cloudflare Access's token on every request; absent when the board is only on this machine. */
+  /** Only this machine may ask: the server has no login, so no web page may reach it by another name. */
+  local?: boolean;
+  /** Checks Cloudflare Access's token on every request, where Access is the login in front. */
   verifyAccess?: (token: string | undefined) => Promise<unknown>;
   /** Where the agents' conversations are archived. */
   sessionsRoot: string;
@@ -47,7 +51,7 @@ export function createApp(store: Store, options: AppOptions) {
   // For the container's health check; says nothing about the board.
   app.get("/healthz", (c) => c.text("ok"));
 
-  const { verifyAccess, sessionsRoot, mediaRoot, hub } = options;
+  const { local, verifyAccess, sessionsRoot, mediaRoot, hub } = options;
   if (verifyAccess) {
     app.use("*", async (c, next) => {
       try {
@@ -58,6 +62,15 @@ export function createApp(store: Store, options: AppOptions) {
       await next();
     });
   }
+
+  // The board has no login of its own, so a page from elsewhere must not use the owner's browser to
+  // change it: requests say where they come from, and a local board answers to local names only.
+  app.use("*", async (c, next) => {
+    const host = new URL(c.req.url).host;
+    if (local && !LOCAL_HOST.test(host)) return c.json({ error: "This board answers on this computer only." }, 403);
+    if (c.req.path.startsWith("/api/") && !sameOrigin(c.req.header("origin"), host)) return c.json({ error: "Another site may not use the board." }, 403);
+    await next();
+  });
 
   // A renamed board's old address, page or API, leads to its new one. Not a permanent redirect:
   // browsers keep those, and a board can get its old id back.
@@ -345,7 +358,7 @@ export function createApp(store: Store, options: AppOptions) {
   app.route("/api", api);
 
   // Agents use the address people open: MCP requests are POSTs to it, or ask it for an event stream.
-  const mcp = mcpEndpoint({ request: (path, init) => app.request(path, init), https: Boolean(verifyAccess) });
+  const mcp = mcpEndpoint((path, init) => app.request(path, init));
   app.on(["POST", "DELETE"], "/", mcp);
   app.get("/", (c, next) => (c.req.header("accept")?.includes("text/event-stream") ? mcp(c) : next()));
   return app;

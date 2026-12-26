@@ -61,7 +61,7 @@ it. Sorted notes leave Unsorted, naming the cards they went into.
 
 **Media**: pictures, videos and documents on a review or in Unsorted. The agent attaches proof of the work, or the
 variants a question chooses between; the owner attaches what they see to an answer (Attach, or
-paste or drop onto a field), and the agent gets those files on its computer with the card.
+paste or drop onto a field), and the agent gets those files with the card.
 
 **Tags**: free words on a card; "owner" and "agent" say who can act. "Your turn" and "Blocked"
 are states, not tags: the board shows them from the review and from Blocked by.

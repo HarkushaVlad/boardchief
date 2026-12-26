@@ -10,65 +10,94 @@ To show it to someone, open `/demo`: made-up boards that come back as they were 
 
 ## Install
 
-Ask your agent:
-
-```text
-Install BoardChief from HarkushaVlad/boardchief on this computer. Follow the Install section of its README, check that the MCP tools work after a restart, then ask whether I want to set up BoardChief for a project and whether the board should run locally or on my server.
-```
-
-By hand, with Node 26 or newer:
+With Node 26 or newer:
 
 ```bash
 git clone git@github.com:HarkushaVlad/boardchief.git && cd boardchief
 npm install && npm run build
-npm start                      # the board: http://127.0.0.1:4317, data in data/boardchief.db
-node src/agent/install.ts      # connect this computer's Claude Code and Codex
+npm start
 ```
 
-The installer registers the MCP server with Claude Code and Codex and adds Claude Code's hooks and
-the `/boardchief` skill. Restart the agents, then type `/boardchief` in a project: it finds or
-creates the project's board and names it in `.boardchief/project.json`. Until then BoardChief stays
-silent in that folder. Run the installer again after moving the checkout.
+The board is at `http://127.0.0.1:4317`, for you in the browser and for your agents alike. Your data
+stays in `data/boardchief.db`. Keep it running while you work, and connect the agents you use:
+
+```bash
+claude mcp add --scope user --transport http boardchief http://127.0.0.1:4317
+codex mcp add boardchief --url http://127.0.0.1:4317
+```
+
+Then ask the agent in a project: “set up BoardChief for this project”. It creates the board and names it
+in `.boardchief/project.json`; commit that file. Projects without it are left alone.
+
+### The plugin
+
+The board works without it. What only your computer can do is in a small plugin for Claude Code and
+Codex: it keeps the conversations, so a decision opens the place it was made in; lets the agent attach
+screenshots and files; and tells a running session what you answered on the board. The machine needs Node.
+
+```bash
+claude plugin marketplace add HarkushaVlad/boardchief
+claude plugin install boardchief@boardchief
+codex plugin marketplace add HarkushaVlad/boardchief
+codex plugin add boardchief@boardchief      # then trust its hooks with /hooks in Codex
+```
+
+### Or ask your agent
+
+```text
+Install BoardChief from HarkushaVlad/boardchief on this computer: follow the Install section of its README, connect yourself to it, and ask me whether I want the plugin.
+```
 
 Server options: `--port`, `--host`, `--data <file.db>` (or `BOARDCHIEF_PORT`, `BOARDCHIEF_HOST`,
-`BOARDCHIEF_DATA`).
+`BOARDCHIEF_DATA`); `BOARDCHIEF_CARD_LANGUAGE` sets the language agents write cards in.
 
-## On a server
+## Somewhere else than your computer
 
-To open the board from a phone, run it on a VPS behind Cloudflare Access; agents on your computer
-reach it over HTTPS.
+On a server the board opens from your phone and from any computer. **BoardChief has no login**: whoever
+reaches it can read and change everything. Putting a login in front of it is up to you, with whatever you
+like: a reverse proxy with authentication, a VPN, an access service. The server refuses to start on a
+public address until you say there is one (`BOARDCHIEF_BEHIND_LOGIN=1`).
+
+Everything stays the same but the address. An agent has to pass the login too:
+
+| Agent | What the login must accept |
+|---|---|
+| Claude Code, Codex on your computer | a header, or OAuth |
+| Claude in the cloud, in Projects, on claude.ai (as a custom connector) | OAuth |
+
+For logins that take a header, write it to `~/.config/boardchief/agent.env`. The plugin reads it from there:
+
+```bash
+BOARDCHIEF_URL=https://board.example.com
+BOARDCHIEF_HEADER_1=X-Api-Key: ...
+```
+
+and `node <checkout>/plugin/headers.ts` prints it as JSON, for `headersHelper` in Claude Code's MCP
+settings and `http_headers_helper` in Codex's.
+
+### Example: a VPS behind Cloudflare Access
 
 1. On the server, copy [`deploy/vps/env.example`](deploy/vps/env.example) to
-   `~/projects/boardchief/.env` and fill it in.
+   `~/projects/boardchief/.env` and fill it in. With Access's team and AUD tag the server also checks
+   Access's signature on every request.
 2. From your checkout: `deploy/vps/deploy.sh <ssh-host>` (Docker; the container joins the reverse
    proxy's `proxy` network). Point the domain at it, e.g. Caddy:
    `board.example.com { reverse_proxy boardchief:4317 }`.
-3. Put the domain behind Cloudflare Access. The server checks Access's token on every request and
-   does not start on a public address without it.
-4. Create an Access service token and write `~/.config/boardchief/agent.env` on your computer:
+3. In Cloudflare, put the domain behind an Access application. For Claude, turn on **Managed OAuth** in its
+   advanced settings and allow the redirect URI `https://claude.ai/api/mcp/auth_callback`.
+4. On claude.ai, Customize → Connectors, add `https://board.example.com` and sign in. Claude Code picks the
+   connector up on your computer as well.
+5. For Codex and the plugin, create an Access service token and put its two headers in `agent.env`
+   (`BOARDCHIEF_HEADER_1=CF-Access-Client-Id: ...`, `BOARDCHIEF_HEADER_2=CF-Access-Client-Secret: ...`).
+   In `~/.codex/config.toml`:
 
-   ```bash
-   BOARDCHIEF_URL=https://board.example.com
-   BOARDCHIEF_ACCESS_ID=...
-   BOARDCHIEF_ACCESS_SECRET=...
-   BOARDCHIEF_CARD_LANGUAGE=English   # optional: the language agents write cards in
+   ```toml
+   [mcp_servers.boardchief]
+   url = "https://board.example.com"
+   http_headers_helper = "node /path/to/boardchief/plugin/headers.ts"
    ```
 
-### Claude away from your computer
-
-Cloud sessions, Claude Projects and claude.ai reach the same board through its own address,
-`https://board.example.com`, added to your claude.ai account as a connector:
-
-1. In Cloudflare Access, open the board's application, Advanced settings: turn on **Managed OAuth**
-   and allow the redirect URI `https://claude.ai/api/mcp/auth_callback`. Who may sign in stays as it was.
-2. Optional: set `BOARDCHIEF_CARD_LANGUAGE` in the server's `.env` and deploy again.
-3. On claude.ai, Customize → Connectors, add a custom connector with that address and sign in.
-
-There Claude finds the board by the project's committed `.boardchief/project.json`. Two things need your
-computer: attaching files to a review and keeping the conversation a decision was made in. On your
-computer the installer keeps the connector out of Claude Code, so no tool shows up twice; in the
-desktop app, turn the connector off for local sessions. A board that runs only on your computer has
-no such address.
+## Admin
 
 Move cards between boards:
 `node src/admin/transfer-cards.ts --data <db> --from <board> --to <board> <card id>...`
@@ -87,9 +116,9 @@ npm test && npm run check && npm run build
 ```
 
 - `src/core`: the model, SQLite, every read and write, the conversation archive.
-- `src/server`: the HTTP API (Hono), the WebSocket that keeps open pages live, the Access check.
-- `src/mcp`: the tools for agents and the MCP server on their computer (the board’s own endpoint:
-  `src/server/mcp.ts`); how agents use them: `src/agent/instructions.ts`.
-- `src/agent`: what runs on the agent's computer: the installer, the hooks, the conversation upload.
+- `src/server`: the HTTP API (Hono), the agents' tools and their instructions, the WebSocket that keeps
+  open pages live.
+- `plugin`: what runs on the agent's computer: the hooks, the conversation upload, files. It stands on its
+  own: an installed plugin has no other folder of the repo and no npm packages.
 - `src/web`: the page (React, BoardUI, Motion, dnd-kit).
 - `docs/CONTEXT.md`: the words the product uses.

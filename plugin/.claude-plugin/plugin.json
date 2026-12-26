@@ -1,0 +1,5 @@
+{
+  "name": "boardchief",
+  "description": "What only your computer can do for a BoardChief board: keep the conversations its decisions were made in, attach files to reviews, and tell the agent what you answered. The tools come from the board itself.",
+  "author": { "name": "HarkushaVlad" }
+}

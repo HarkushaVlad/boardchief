@@ -1,5 +1,5 @@
 // The archive of agent conversations (Claude Code and Codex), so a card's Decisions can open the place
-// where each one was discussed. The agent's computer uploads its transcripts (src/agent/sync.ts): only
+// where each one was discussed. The agent's computer uploads its transcripts (plugin/sync.ts): only
 // the conversation, slimmed and with secrets masked, appended as the session grows. Here they are
 // stored beside the database, read back as plain messages, and searched for the bookmarks: every
 // boardchief_record_decision call marks where a decision was made, and a commit whose message names

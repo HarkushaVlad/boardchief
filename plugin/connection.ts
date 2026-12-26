@@ -1,12 +1,10 @@
-// How an agent's computer reaches the board: the server's address and Cloudflare Access token, and
-// which board a project belongs to. Shared by the MCP server and the conversation upload.
+// How the plugin reaches the board from this computer, and which board a project belongs to.
 //
-// Settings come from ~/.config/boardchief/agent.env (KEY=value lines), so the Access secret stays out
-// of Claude's and Codex's own config files:
-//   BOARDCHIEF_URL        where the board's server is (default http://127.0.0.1:4317)
-//   BOARDCHIEF_ACCESS_ID  with BOARDCHIEF_ACCESS_SECRET: a Cloudflare Access service token, when the
-//                         board sits behind Cloudflare Access
-//   BOARDCHIEF_CARD_LANGUAGE  the language agents write cards in (e.g. Ukrainian); unset: no rule
+// Settings are KEY=value lines in ~/.config/boardchief/agent.env, so a key to the board stays out of
+// the agents' own config files:
+//   BOARDCHIEF_URL       the board's address (default http://127.0.0.1:4317)
+//   BOARDCHIEF_HEADER_*  "Name: value", a header sent with every request: what the login in front of a
+//                        remote board wants from a program (for Cloudflare Access, a service token's two)
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -19,23 +17,19 @@ export const BASE = (process.env.BOARDCHIEF_URL ?? "http://127.0.0.1:4317").repl
 
 export class BoardError extends Error {}
 
-/** The Cloudflare Access service token's headers, when the board sits behind Access. */
-export function accessHeaders(): Record<string, string> {
-  const { "content-type": _json, ...access } = headers();
-  return access;
-}
-
-function headers(): Record<string, string> {
-  const result: Record<string, string> = { "content-type": "application/json" };
-  const id = process.env.BOARDCHIEF_ACCESS_ID;
-  const secret = process.env.BOARDCHIEF_ACCESS_SECRET;
-  if (id || secret) {
-    if (!id || !secret) throw new BoardError("Set both BOARDCHIEF_ACCESS_ID and BOARDCHIEF_ACCESS_SECRET, or neither.");
-    result["cf-access-client-id"] = id;
-    result["cf-access-client-secret"] = secret;
+/** The headers the login in front of the board wants, from the BOARDCHIEF_HEADER_* lines. */
+export function loginHeaders(): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [key, line] of Object.entries(process.env)) {
+    if (!key.startsWith("BOARDCHIEF_HEADER_") || !line) continue;
+    const at = line.indexOf(":");
+    if (at < 1) throw new BoardError(`${key} is not a header: write it as "Name: value".`);
+    result[line.slice(0, at).trim()] = line.slice(at + 1).trim();
   }
   return result;
 }
+
+const headers = (): Record<string, string> => ({ "content-type": "application/json", ...loginHeaders() });
 
 export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   return request<T>(method, path, body === undefined ? {} : { body: JSON.stringify({ ...body as object, actor: "agent" }) });
@@ -64,24 +58,20 @@ export async function upload(board: string, path: string): Promise<{ id: string;
   return media;
 }
 
-/**
- * Brings an attached file from a board to this computer, so the agent can look at it; returns
- * its path. Kept by id, so a second look reads the copy already here.
- */
-export async function download(board: string, media: { id: string; type: string }): Promise<string> {
-  const ext = Object.entries(TYPES).find(([, type]) => type === media.type)?.[0];
-  if (!ext) throw new BoardError(`${media.id} is a ${media.type}, which the board does not keep.`);
-  const dir = join(tmpdir(), "boardchief-media", board);
-  const path = join(dir, `${media.id}.${ext}`);
-  if (existsSync(path)) return path;
+/** Saves a file attached on a board to this computer, so the agent can look at it; returns its path. */
+export async function download(board: string, id: string): Promise<string> {
   let response: Response;
   try {
-    response = await fetch(`${BASE}/api/boards/${enc(board)}/media/${enc(media.id)}`, { headers: headers() });
+    response = await fetch(`${BASE}/api/boards/${enc(board)}/media/${enc(id)}`, { headers: loginHeaders() });
   } catch (failure) {
     throw new BoardError(`The board's server at ${BASE} does not answer (${failure instanceof Error ? failure.message : String(failure)}).`);
   }
-  if (!response.ok) throw new BoardError(`The board answered ${response.status} for ${media.id}.`);
+  if (!response.ok) throw new BoardError(`The board answered ${response.status} for ${id}.`);
+  const ext = Object.entries(TYPES).find(([, type]) => type === response.headers.get("content-type"))?.[0];
+  if (!ext) throw new BoardError(`${id} is not a file the board keeps (is there a login page in front of it?).`);
+  const dir = join(tmpdir(), "boardchief-media", board);
   mkdirSync(dir, { recursive: true });
+  const path = join(dir, `${id}.${ext}`);
   writeFileSync(path, new Uint8Array(await response.arrayBuffer()));
   return path;
 }
@@ -102,7 +92,7 @@ async function request<T>(method: string, path: string, init: { body?: string | 
   try {
     data = JSON.parse(text);
   } catch {
-    throw new BoardError(`The board's server at ${BASE} answered ${response.status} with something that is not the board's API${response.redirected || /<html/iu.test(text) ? " (a login page? check the Access token)" : ""}.`);
+    throw new BoardError(`The board's server at ${BASE} answered ${response.status} with something that is not the board's API${response.redirected || /<html/iu.test(text) ? " (a login page? check the BOARDCHIEF_HEADER_* lines)" : ""}.`);
   }
   if (!response.ok) throw new BoardError((data as { error?: string }).error ?? `The board answered ${response.status}.`);
   return data as T;
@@ -139,12 +129,5 @@ export function projectDirs(cwd: string): string[] {
   };
   const common = git("--git-common-dir");
   return [...new Set([cwd, git("--show-toplevel"), common ? dirname(common) : null].filter((dir): dir is string => Boolean(dir)))];
-}
-
-/** The board of the project in a directory; an error says how to give the project one. */
-export function boardOf(cwd: string): string {
-  const project = findProject(cwd);
-  if (!project) throw new BoardError(`No board for ${cwd}: pass board, or add .boardchief/project.json with {"board": "<board id>"} to the project.`);
-  return project.board;
 }
 

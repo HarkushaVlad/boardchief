@@ -1,9 +1,6 @@
-// The boardchief_* tools, the same wherever an agent runs. Two hosts register them:
-//   src/mcp/main.ts     on the agent's computer, over stdio: finds the board from the folder, passes
-//                       files by path (Claude Code and Codex)
-//   src/server/mcp.ts   on the board's server, over HTTP at the board's own address: the claude.ai connector, for Claude
-//                       in the cloud, where neither the folder nor the files are within reach
-import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
+// The boardchief_* tools agents work with a board through: Claude Code, Codex and Claude in the cloud
+// alike, at the board's own address (src/server/mcp.ts).
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ContentBlock } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { STATUS_LABELS, STATUSES, type Board, type BoardEvent, type Card, type CardWithDecisions, type Decision, type Media, type UnsortedNote, type Status } from "../core/model.ts";
@@ -15,40 +12,37 @@ export class ToolError extends Error {}
 const enc = encodeURIComponent;
 const cardPath = (board: string, card: string, rest = "") => `/boards/${enc(board)}/cards/${enc(card)}${rest}`;
 
-type Place = { board?: string | undefined; cwd?: string | undefined };
-
 /** An owner's file as the agent gets it: a line that says where it is, and its content when it comes along. */
 export interface ShownFile { line: string; content?: ContentBlock }
 
-/** What differs between the agent's computer and the board's server. */
+/** One request's way to the board. */
 export interface Host {
   /** The board's address, for links. */
   base: string;
   /** The board's HTTP API, as "agent". */
   call<T>(method: string, path: string, body?: unknown): Promise<T>;
-  /** The inputs that say which board. */
-  where: { board: z.ZodOptional<z.ZodString> };
-  pickBoard(input: Place): string;
   /** Which agent this is. */
-  agent(): string | undefined;
+  agent: string | undefined;
   /** An owner's file, for the agent to look at. */
   show(board: string, media: Media): Promise<ShownFile>;
-  /** Uploads a file by its path; absent where the agent's files are out of reach. */
-  attach?(board: string, path: string): Promise<{ id: string }>;
-  /** A decision was recorded: its conversation can be uploaded. Absent where conversations are not kept. */
-  decided?(): void;
 }
 
-export function registerTools(server: McpServer, host: Host): RegisteredTool[] {
-const { call, where, pickBoard } = host;
-const BASE = host.base;
+const where = {
+  board: z.string().optional().describe("Board id: the one in .boardchief/project.json at the top of the project's repository. Not needed with a boardchief:<board>/<card> reference."),
+};
+
+function pickBoard({ board }: { board?: string | undefined }) {
+  if (!board) throw new ToolError("Say which board: the id in .boardchief/project.json at the top of the project's repository, or one from boardchief_list_boards.");
+  return board;
+}
 
 /** A card id, or a boardchief:<board>/<card>[#decision] reference, as board and card. */
-function cardRef(input: Place & { cardId: string }) {
+function cardRef(input: { board?: string | undefined; cardId: string }) {
   const ref = /^boardchief:([^/\s]+)\/([^#\s]+)/u.exec(input.cardId.trim());
   return ref ? { board: ref[1]!, cardId: ref[2]! } : { board: pickBoard(input), cardId: input.cardId.trim() };
 }
 
+export function registerTools(server: McpServer, { base: BASE, call, agent, show }: Host) {
 // ---------- how things read ----------
 
 const boardUrl = (board: string) => `${BASE}/b/${enc(board)}`;
@@ -110,10 +104,9 @@ function fullCard(board: string, card: CardWithDecisions, links: Record<string, 
 
 // ---------- tools ----------
 
-const tools: RegisteredTool[] = [];
 
 function tool<Shape extends z.ZodRawShape>(name: string, description: string, shape: Shape, annotations: { readOnlyHint?: boolean; destructiveHint?: boolean }, run: (input: z.infer<z.ZodObject<Shape>>) => Promise<string | { text: string; files: ShownFile[] }>) {
-  const registered = server.registerTool(name, { description, inputSchema: shape, annotations }, (async (input: z.infer<z.ZodObject<Shape>>) => {
+  server.registerTool(name, { description, inputSchema: shape, annotations }, (async (input: z.infer<z.ZodObject<Shape>>) => {
     try {
       const result = await run(input);
       if (typeof result === "string") return { content: [{ type: "text" as const, text: result }] };
@@ -122,7 +115,6 @@ function tool<Shape extends z.ZodRawShape>(name: string, description: string, sh
       return { isError: true, content: [{ type: "text" as const, text: failure instanceof Error ? failure.message : String(failure) }] };
     }
   }) as never);
-  tools.push(registered);
 }
 
 const read = { readOnlyHint: true };
@@ -138,12 +130,23 @@ const layout = {
   details: z.string().optional().describe("Only what git and the code do not hold, in Markdown: measurements, links, open questions. No lists of commits or files. Replaces the old details."),
   tags: z.array(z.string()).optional().describe('Replaces the tags. "owner" when the owner must act, "agent" when an agent can.'),
 };
-const strip = <T extends { board?: unknown; cwd?: unknown; cardId?: unknown }>({ board: _board, cwd: _cwd, cardId: _card, ...rest }: T) => rest;
+const strip = <T extends { board?: unknown; cardId?: unknown }>({ board: _board, cardId: _card, ...rest }: T) => rest;
 
 tool("boardchief_list_boards", "List the boards on the server, with their links.", {}, read, async () => {
   const { boards } = await call<{ boards: Board[] }>("GET", "/boards");
   return boards.length ? boards.map((board) => `- ${board.id} · ${board.title} · ${boardUrl(board.id)}`).join("\n") : "No boards yet.";
 });
+
+tool(
+  "boardchief_create_board",
+  "Create a board for a project, when the owner asks to set BoardChief up for it (look in boardchief_list_boards first: it may have one). Then write its id to .boardchief/project.json at the top of the repository, as the answer says, and commit that file with the project.",
+  { title: z.string().describe("The project's name."), id: z.string().optional().describe("Short id for links, a-z, 0-9 and dashes; made from the title by default.") },
+  write,
+  async (input) => {
+    const { board } = await call<{ board: Board }>("POST", "/boards", input);
+    return `Created “${board.title}” · ${boardUrl(board.id)}\nWrite .boardchief/project.json: {"board": "${board.id}"}`;
+  },
+);
 
 tool(
   "boardchief_get_board",
@@ -178,14 +181,14 @@ tool(
 
 tool(
   "boardchief_get_card",
-  `One card in full: its parts, decisions (and which have a conversation), Details, and the review: the owner's answers, checked steps, the thread. Files the owner attached (pictures, videos, documents) ${host.attach ? "are saved on this computer; their paths follow the turn: read them" : "come with the answer where they can be read: pictures and text"}.`,
+  `One card in full: its parts, decisions (and which have a conversation), Details, and the review: the owner's answers, checked steps, the thread. Files the owner attached (pictures, videos, documents) come with the answer where they can be read: pictures and text.`,
   { ...where, cardId: cardIdSchema },
   read,
   async (input) => {
     const { board, cardId } = cardRef(input);
     const { card, conversations } = await call<{ card: CardWithDecisions; conversations: Record<string, DecisionLink> }>("GET", cardPath(board, cardId));
     const owners = (card.review?.thread.slice(-6) ?? []).filter((turn) => turn.by === "owner").flatMap((turn) => turn.media ?? []);
-    const files = Object.fromEntries(await Promise.all(owners.map(async (item) => [item.id, await host.show(board, item)] as const)));
+    const files = Object.fromEntries(await Promise.all(owners.map(async (item) => [item.id, await show(board, item)] as const)));
     return { text: fullCard(board, card, conversations, files), files: Object.values(files) };
   },
 );
@@ -247,7 +250,7 @@ tool(
 
 tool(
   "boardchief_record_decision",
-  `Record a decision the moment it is made (the owner chose, an approach was agreed, a cause found, an option dropped), not at the end: ${host.decided ? "the call marks this place in the conversation, and the card links to it" : "this conversation is not kept on the board, so the text must say why"}. decisionId amends one, e.g. to add its commits.`,
+  `Record a decision the moment it is made (the owner chose, an approach was agreed, a cause found, an option dropped), not at the end: say why in the text; where the conversation is kept, the call marks this place in it and the card links there. decisionId amends one, e.g. to add its commits.`,
   {
     ...where,
     cardId: cardIdSchema,
@@ -261,8 +264,7 @@ tool(
   async (input) => {
     const { board, cardId } = cardRef(input);
     if (!input.decisionId && !input.text?.trim()) throw new ToolError("Say what was decided: text.");
-    const { decision } = await call<{ decision: Decision }>("POST", cardPath(board, cardId, "/decisions"), { ...strip(input), agent: host.agent() });
-    host.decided?.();
+    const { decision } = await call<{ decision: Decision }>("POST", cardPath(board, cardId, "/decisions"), { ...strip(input), agent });
     return `${input.decisionId ? "Amended" : "Recorded"} ${decision.id} · boardchief:${board}/${cardId}#${decision.id}.`;
   },
 );
@@ -291,50 +293,33 @@ tool(
 );
 
 const mediaSchema = z.array(z.object({
-  path: z.string().describe("Absolute path of a file on this computer, 8 MB at most: a picture (png, jpg, webp, gif, avif), a video (mp4, webm) or a document (pdf, txt, md, csv, json, zip, docx, xlsx, pptx)."),
+  id: z.string().describe("The file's id, m-…, from uploading it."),
   caption: z.string().optional().describe("What it shows, in a few words."),
 })).optional();
 
-/** The media input, where files can be attached at all. */
-const mediaInput = (description: string) => (host.attach ? { media: mediaSchema.describe(description) } : {}) as { media: typeof mediaSchema };
-
-/** Uploads the files an agent attached and returns their references for the review. */
-async function attach(board: string, media: Array<{ path: string; caption?: string | undefined }> | undefined) {
-  if (!media?.length) return undefined;
-  const { attach: send } = host;
-  if (!send) throw new ToolError("Files cannot be attached from here.");
-  return Promise.all(media.map(async (entry) => ({ id: (await send(board, entry.path)).id, ...(entry.caption ? { caption: entry.caption } : {}) })));
-}
-
 tool(
   "boardchief_ask_owner",
-  `Hand the work to the owner, once the card is finished or you cannot go on without them (not after each change): the card goes to Review, waiting on them, and into their Swipeview. Send what is new since they last looked, steps to try (one action each), and questions only where they decide.${host.attach ? " If the result can be seen, attach a screenshot or short video as proof, to the note or its step; if they choose between looks, attach each variant to the question." : ""} Questions or steps start a new round; a note alone replies in the current one.`,
+  `Hand the work to the owner, once the card is finished or you cannot go on without them (not after each change): the card goes to Review, waiting on them, and into their Swipeview. Send what is new since they last looked, steps to try (one action each), and questions only where they decide. If the result can be seen and the session says how to upload files, attach a screenshot or short video as proof, to the note or its step; if they choose between looks, attach each variant to the question. Questions or steps start a new round; a note alone replies in the current one.`,
   {
     ...where,
     cardId: cardIdSchema,
     note: z.string().optional().describe("1–3 sentences: what changed and what you are unsure about. Not what the steps, questions or Status already say."),
-    ...mediaInput("Proof of the work, shown with the note."),
+    media: mediaSchema.describe("Proof of the work, shown with the note."),
     questions: z.array(z.object({
       prompt: z.string().describe("The question, answerable without reading code."),
       kind: z.enum(["choice", "yes-no", "text"]),
       options: z.array(z.string()).optional().describe("For choice: 2–8 options; the owner may answer in their own words instead. With variants attached, name each option after its caption."),
-      ...mediaInput("The variants to choose between, or what the question is about."),
+      media: mediaSchema.describe("The variants to choose between, or what the question is about."),
     })).optional().describe("What the owner decides."),
     checks: z.array(z.union([
       z.string(),
-      z.object({ text: z.string(), ...mediaInput("What it should look like.") }),
+      z.object({ text: z.string(), media: mediaSchema.describe("What it should look like.") }),
     ])).optional().describe("Steps the owner tries, one action each: only what you could not check yourself."),
   },
   write,
   async (input) => {
     const { board, cardId } = cardRef(input);
-    const body = {
-      ...(input.note !== undefined ? { note: input.note } : {}),
-      ...(input.media ? { media: await attach(board, input.media) } : {}),
-      ...(input.questions ? { questions: await Promise.all(input.questions.map(async ({ media, ...question }) => ({ ...question, ...(media ? { media: await attach(board, media) } : {}) }))) } : {}),
-      ...(input.checks ? { checks: await Promise.all(input.checks.map(async (check) => (typeof check === "string" ? check : { text: check.text, ...(check.media ? { media: await attach(board, check.media) } : {}) }))) } : {}),
-    };
-    const { card } = await call<{ card: Card }>("POST", cardPath(board, cardId, "/review/ask"), body);
+    const { card } = await call<{ card: Card }>("POST", cardPath(board, cardId, "/review/ask"), strip(input));
     return `${reference(board, card)} is in Review, waiting on the owner: ${cardUrl(board, card.id)} (Swipeview: ${cardUrl(board, card.id)}/swipeview)`;
   },
 );
@@ -378,7 +363,7 @@ tool(
 
 tool(
   "boardchief_unsorted",
-  `The board's Unsorted: notes the owner jotted down for an agent to sort into cards, oldest first. Files attached to a note (pictures, videos, documents) ${host.attach ? "are saved on this computer; their paths follow the note: read them" : "come with the answer where they can be read: pictures and text"}.`,
+  `The board's Unsorted: notes the owner jotted down for an agent to sort into cards, oldest first. Files attached to a note (pictures, videos, documents) come with the answer where they can be read: pictures and text.`,
   { ...where },
   read,
   async (input) => {
@@ -390,7 +375,7 @@ tool(
     for (const note of notes) {
       lines.push(`\n## ${note.id} · ${note.createdAt.slice(0, 16).replace("T", " ")}`, note.text || "(no text)");
       for (const item of note.media) {
-        const file = await host.show(board, item);
+        const file = await show(board, item);
         files.push(file);
         lines.push(`attached: ${item.name} → ${file.line}`);
       }
@@ -417,5 +402,4 @@ tool(
   },
 );
 
-return tools;
 }

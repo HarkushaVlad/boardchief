@@ -1,5 +1,6 @@
 This repo is BoardChief itself, and plans its own work on the BoardChief board `boardchief`.
-Agents use the `boardchief_*` tools; their instructions come with the tools.
+Agents use the `boardchief_*` tools; their instructions come with the tools. `plugin/` runs on its own on
+other computers: Node built-ins only, and nothing imported from outside it but types.
 
 - Read a card (`boardchief_get_card`) before working on it, and move it to In Progress when you start.
 - Keep the card true while you work: Status, Next step, and a decision recorded the moment it is made.

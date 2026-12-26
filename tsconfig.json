@@ -24,6 +24,7 @@
   },
   "include": [
     "src",
+    "plugin",
     "tests",
     "vite.config.ts"
   ],

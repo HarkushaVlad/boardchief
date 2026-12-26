@@ -31,7 +31,7 @@ before(async () => {
 after(() => server.close());
 
 // Asynchronous: the board's server runs in this process and must keep answering.
-const sync = async () => JSON.parse((await promisify(execFile)(process.execPath, [join(import.meta.dirname, "../src/agent/sync.ts"), "--project", project], {
+const sync = async () => JSON.parse((await promisify(execFile)(process.execPath, [join(import.meta.dirname, "../plugin/sync.ts"), "--project", project], {
   env: { ...process.env, HOME: home, XDG_STATE_HOME: join(dir, "state"), BOARDCHIEF_URL: `http://127.0.0.1:${port}`, CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" },
   encoding: "utf8",
 })).stdout) as { ok: boolean; uploaded: number; error?: string };

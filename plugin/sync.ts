@@ -1,9 +1,9 @@
 // Upload a project's agent conversations (Claude Code and Codex) to the board's server, so a card's
-// Decisions can open the place each one was discussed. Runs on the agent's computer: from Claude Code's
-// hooks (src/agent/hook.ts) and from the MCP server while a session lives. Only what the board does
+// Decisions can open the place each one was discussed. Runs on the agent's computer, from the plugin's
+// hooks (plugin/hook.ts). Only what the board does
 // not have yet is sent, slimmed and with secrets masked (capture.ts); one run at a time per project.
 //
-//   node src/agent/sync.ts [--project <dir>] [--detach]
+//   node plugin/sync.ts [--project <dir>] [--detach]
 import { spawn } from "node:child_process";
 import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";

@@ -1,4 +1,4 @@
-// The board's own MCP endpoint, as the claude.ai connector uses it: over HTTP, with no folder and no files.
+// The board's MCP endpoint as agents use it: at the board's own address, here behind a login.
 import assert from "node:assert/strict";
 import { mkdtempSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +28,7 @@ before(async () => {
   const port: number = await new Promise((done) => { server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, (info) => done(info.port)); });
   base = `http://127.0.0.1:${port}`;
   client = new Client({ name: "test", version: "1" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(base), { requestInit: { headers: signedIn } }) as never);
+  await client.connect(new StreamableHTTPClientTransport(new URL(base), { requestInit: { headers: { ...signedIn, "x-forwarded-proto": "https" } } }) as never);
 });
 
 after(async () => {
@@ -54,12 +54,31 @@ test("the address answers agents only when they ask as agents", async () => {
   assert.equal((await fetch(base, { headers: { ...signedIn, accept: "text/html" } })).status, 404);
 });
 
-test("the tools are the computer's, without what needs its files", async () => {
+test("an agent sets a project up and learns what to write down", async () => {
   assert.match(client.getInstructions()!, /\.boardchief\/project\.json/u);
-  const { tools } = await client.listTools();
-  assert.equal(tools.length, 13);
-  const schemas = JSON.stringify(tools);
-  assert.doesNotMatch(schemas, /this computer|"cwd"|"media"/u);
+  assert.match((await run("boardchief_create_board", { title: "Weather Station" })).text, /\{"board": "weather-station"\}/u);
+  assert.match((await run("boardchief_list_boards", {})).text, /weather-station · Weather Station/u);
+});
+
+test("another site cannot change the board through the owner's browser", async () => {
+  const send = (origin: string) => fetch(`${base}/api/boards`, { method: "POST", headers: { ...signedIn, origin, "content-type": "text/plain" }, body: JSON.stringify({ title: "Planted" }) });
+  assert.equal((await send("https://evil.example")).status, 403);
+  assert.equal((await send("null")).status, 403);
+  assert.equal((await send(base)).status, 201);
+});
+
+test("a local board answers to local names only", async () => {
+  const app = createApp(store, { ...live(store), local: true, sessionsRoot: join(dir, "sessions"), mediaRoot: join(dir, "media") });
+  assert.equal((await app.request("http://rebound.example:4317/api/boards")).status, 403);
+  assert.equal((await app.request("http://127.0.0.1:4317/api/boards")).status, 200);
+});
+
+test("the owner's notes are read and sorted into cards", async () => {
+  const note = store.addUnsorted("iskra", { text: "Темна тема" });
+  assert.match((await run("boardchief_unsorted", { board: "iskra" })).text, new RegExp(`${note.id}[\\s\\S]*Темна тема`, "u"));
+  await run("boardchief_create_card", { board: "iskra", title: "Темна тема" });
+  assert.match((await run("boardchief_mark_sorted", { board: "iskra", notes: [note.id], cards: ["темна-тема"] })).text, /Sorted 1 note into 1 card/u);
+  assert.match((await run("boardchief_unsorted", { board: "iskra" })).text, /empty/u);
 });
 
 test("a card goes from start to review, and links lead to the public address", async () => {
@@ -90,7 +109,7 @@ test("the owner's pictures and text come with the answer, after a rename too", a
   await fetch(`${base}/api/boards/iskra/unsorted`, { method: "POST", headers: { ...signedIn, "content-type": "application/json" }, body: JSON.stringify({ text: "Look", media: [picture, note, pdf] }) });
 
   const listed = await run("boardchief_unsorted", { board: "iskra" });
-  assert.match(listed.text, /a\.pdf → a application\/pdf file, which cannot be read/u);
+  assert.match(listed.text, /a\.pdf → a application\/pdf file, which does not come/u);
   const image = listed.content.find((block) => block.type === "image")!;
   assert.equal((await sharp(Buffer.from(image.data!, "base64")).metadata()).width, 1568);
   assert.ok(listed.content.some((block) => block.text?.endsWith("Привіт")));

@@ -1,6 +1,6 @@
-// Claude Code's hooks for BoardChief (installed by src/agent/install.ts). Claude Code passes the event
-// as JSON on stdin. In a project with a board:
-//   SessionStart        prints a short orientation (Claude Code adds stdout to the session's context)
+// The hooks of the BoardChief plugin (plugin/hooks/hooks.json), for Claude Code and Codex. The agent
+// passes the event as JSON on stdin. In a project with a board:
+//   SessionStart        prints a short orientation (stdout joins the session's context)
 //                       and starts uploading the project's conversations
 //   UserPromptSubmit    also tells the session what the owner answered on the board since it last
 //                       heard (stdout joins the context), so answers given on a card reach a
@@ -11,7 +11,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Card } from "../core/model.ts";
+import type { Card } from "../src/core/model.ts";
 import { BASE, call, enc, findProject } from "./connection.ts";
 import { lastFailure, syncInBackground } from "./sync.ts";
 
@@ -19,6 +19,8 @@ const event = (() => {
   const raw = readFileSync(0, "utf8").trim();
   return (raw ? JSON.parse(raw) : {}) as { hook_event_name?: string; cwd?: string; session_id?: string };
 })();
+
+const FILES = join(import.meta.dirname, "files.ts");
 
 /** The board's cards and Unsorted count, or a failure after 3 s: a hook must not hold the agent up. */
 function readBoard(board: string) {
@@ -79,6 +81,7 @@ async function orientation(board: string): Promise<string> {
   } catch (failure) {
     lines.push(`BoardChief could not read the board: ${failure instanceof Error ? failure.message : String(failure)}`);
   }
+  lines.push(`Files: \`node ${JSON.stringify(FILES)} attach ${board} <path>...\` uploads files from this computer and prints the ids to pass as media; \`node ${JSON.stringify(FILES)} get ${board} <id>\` saves one the owner attached and prints its path.`);
   const failed = lastFailure(cwd);
   if (failed) lines.push(failed);
   return lines.join("\n");

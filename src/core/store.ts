@@ -160,11 +160,45 @@ export class Store {
     if (!title) throw new InvalidError("A board needs a title.");
     const id = input.id ? slugify(input.id) : slugify(title);
     if (this.db.prepare("SELECT 1 FROM boards WHERE id = ?").get(id)) throw new InvalidError(`A board ${id} already exists.`);
+    if (this.currentBoardId(id) !== id) throw new InvalidError(`${id} is the former id of the board ${this.currentBoardId(id)}.`);
     const at = now();
     return transaction(this.db, () => {
       this.db.prepare("INSERT INTO boards (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)").run(id, title, at, at);
       this.event(id, null, actor, "board.create", `Created the board ${title}`);
       return this.board(id);
+    });
+  }
+
+  /** The id a board goes by now, for an id it may have had before a rename. */
+  currentBoardId(id: string): string {
+    const row = this.db.prepare("SELECT board_id FROM former_board_ids WHERE id = ?").get(id) as { board_id: string } | undefined;
+    return row?.board_id ?? id;
+  }
+
+  /**
+   * Gives a board another id. Its cards, decisions, history and Unsorted go with it, and references
+   * to it in any card's text name the new id. Dates stay: nothing about the work changed. The old id
+   * is kept as a former one. `files` moves what is kept outside the database; if it fails, nothing changes.
+   */
+  renameBoard(from: string, to: string, files: () => void = () => {}, actor: Actor = "owner"): Board {
+    this.board(from);
+    if (to !== slugify(to)) throw new InvalidError(`${to} is not a board id: try ${slugify(to)}.`);
+    if (this.db.prepare("SELECT 1 FROM boards WHERE id = ?").get(to)) throw new InvalidError(`A board ${to} already exists.`);
+    const former = this.currentBoardId(to);
+    if (former !== to && former !== from) throw new InvalidError(`${to} is the former id of the board ${former}.`);
+    return transaction(this.db, () => {
+      this.db.exec("PRAGMA defer_foreign_keys = ON");
+      this.db.prepare("UPDATE boards SET id = ? WHERE id = ?").run(to, from);
+      for (const table of ["cards", "decisions", "events", "unsorted", "former_board_ids"]) this.db.prepare(`UPDATE ${table} SET board_id = ? WHERE board_id = ?`).run(to, from);
+      this.db.prepare("DELETE FROM former_board_ids WHERE id = ?").run(to);
+      this.db.prepare("INSERT INTO former_board_ids (id, board_id) VALUES (?, ?)").run(from, to);
+      const references = { cards: ["goal", "done_when", "status_note", "next_step", "details", "review"], decisions: ["text", "rejected"], unsorted: ["text"] };
+      for (const [table, columns] of Object.entries(references)) {
+        for (const column of columns) this.db.prepare(`UPDATE ${table} SET ${column} = replace(${column}, ?, ?) WHERE instr(${column}, ?)`).run(`boardchief:${from}/`, `boardchief:${to}/`, `boardchief:${from}/`);
+      }
+      this.event(to, null, actor, "board.rename", `Renamed the board ${from} to ${to}`);
+      files();
+      return this.board(to);
     });
   }
 

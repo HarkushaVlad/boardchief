@@ -58,6 +58,18 @@ export function createApp(store: Store, options: AppOptions) {
     });
   }
 
+  // A renamed board's old address, page or API, leads to its new one. Not a permanent redirect:
+  // browsers keep those, and a board can get its old id back.
+  app.use("*", async (c, next) => {
+    const { pathname, search } = new URL(c.req.url);
+    const [, start, id, rest] = /^(\/b\/|\/api\/boards\/)([^/]+)(.*)$/u.exec(pathname) ?? [];
+    if (start && id) {
+      const current = store.currentBoardId(decodeURIComponent(id));
+      if (current !== decodeURIComponent(id)) return c.redirect(`${start}${encodeURIComponent(current)}${rest}${search}`, 307);
+    }
+    await next();
+  });
+
   app.onError((error, c) => {
     if (error instanceof NotFoundError) return c.json({ error: error.message }, 404);
     if (error instanceof InvalidError) return c.json({ error: error.message }, 422);
@@ -318,7 +330,8 @@ export function createApp(store: Store, options: AppOptions) {
     const links = await readCardLinks(sessionsRoot);
     const sessions = [];
     for (const link of links[cardId] ?? []) {
-      if (link.board && link.board !== boardId) continue;
+      // A conversation from before a rename names the board's former id.
+      if (link.board && store.currentBoardId(link.board) !== boardId) continue;
       const meta = await readSessionMeta(sessionsRoot, link.agent, link.sessionId);
       if (!meta) continue;
       const others = Object.entries(links).filter(([id, entries]) => id !== cardId && entries.some((entry) => entry.sessionId === link.sessionId)).length;

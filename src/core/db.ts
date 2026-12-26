@@ -111,6 +111,11 @@ const MIGRATIONS: string[] = [
    );`,
   // The owner named it Unsorted: what they write down that is not sorted into cards yet.
   `ALTER TABLE inbox RENAME TO unsorted;`,
+  // Ids a board had before it was renamed: links and conversations that name them still lead to it.
+  `CREATE TABLE former_board_ids (
+     id TEXT PRIMARY KEY,
+     board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE
+   );`,
 ];
 
 export type Db = DatabaseSync;

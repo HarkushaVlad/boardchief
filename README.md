@@ -57,6 +57,11 @@ reach it over HTTPS.
 Move cards between boards:
 `node src/admin/transfer-cards.ts --data <db> --from <board> --to <board> <card id>...`
 
+Give a board another id (in links, references and `.boardchief/project.json`); cards, history and
+files stay, and the old links still open:
+`node src/admin/rename-board.ts --data <db> --from <board> --to <new id>`, then put the new id in
+the project's `.boardchief/project.json`.
+
 ## Development
 
 ```bash

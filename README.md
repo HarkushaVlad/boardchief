@@ -56,8 +56,8 @@ reach it over HTTPS.
 
 ### Claude away from your computer
 
-Cloud sessions, Claude Projects and claude.ai reach the same board through its own MCP address,
-`https://board.example.com/mcp`, added to your claude.ai account as a connector:
+Cloud sessions, Claude Projects and claude.ai reach the same board through its own address,
+`https://board.example.com`, added to your claude.ai account as a connector:
 
 1. In Cloudflare Access, open the board's application, Advanced settings: turn on **Managed OAuth**
    and allow the redirect URI `https://claude.ai/api/mcp/auth_callback`. Who may sign in stays as it was.
@@ -88,7 +88,7 @@ npm test && npm run check && npm run build
 
 - `src/core`: the model, SQLite, every read and write, the conversation archive.
 - `src/server`: the HTTP API (Hono), the WebSocket that keeps open pages live, the Access check.
-- `src/mcp`: the tools for agents and the MCP server on their computer (the board's own `/mcp`:
+- `src/mcp`: the tools for agents and the MCP server on their computer (the board’s own endpoint:
   `src/server/mcp.ts`); how agents use them: `src/agent/instructions.ts`.
 - `src/agent`: what runs on the agent's computer: the installer, the hooks, the conversation upload.
 - `src/web`: the page (React, BoardUI, Motion, dnd-kit).

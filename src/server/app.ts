@@ -344,7 +344,9 @@ export function createApp(store: Store, options: AppOptions) {
 
   app.route("/api", api);
 
-  // The same tools agents have on their computer, for Claude anywhere else: a claude.ai connector.
-  app.all("/mcp", mcpEndpoint({ request: (path, init) => app.request(path, init), https: Boolean(verifyAccess) }));
+  // Agents use the address people open: MCP requests are POSTs to it, or ask it for an event stream.
+  const mcp = mcpEndpoint({ request: (path, init) => app.request(path, init), https: Boolean(verifyAccess) });
+  app.on(["POST", "DELETE"], "/", mcp);
+  app.get("/", (c, next) => (c.req.header("accept")?.includes("text/event-stream") ? mcp(c) : next()));
   return app;
 }

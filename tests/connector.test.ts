@@ -1,4 +1,4 @@
-// The board's own /mcp, as the claude.ai connector uses it: over HTTP, with no folder and no files.
+// The board's own MCP endpoint, as the claude.ai connector uses it: over HTTP, with no folder and no files.
 import assert from "node:assert/strict";
 import { mkdtempSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +28,7 @@ before(async () => {
   const port: number = await new Promise((done) => { server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, (info) => done(info.port)); });
   base = `http://127.0.0.1:${port}`;
   client = new Client({ name: "test", version: "1" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: signedIn } }) as never);
+  await client.connect(new StreamableHTTPClientTransport(new URL(base), { requestInit: { headers: signedIn } }) as never);
 });
 
 after(async () => {
@@ -42,9 +42,16 @@ const run = async (name: string, args: Record<string, unknown>) => {
   return { text: result.content[0]!.text!, content: result.content, isError: Boolean(result.isError) };
 };
 
-test("without Access's token /mcp is refused", async () => {
-  const response = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+test("without Access's token an agent is refused", async () => {
+  const response = await fetch(base, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   assert.equal(response.status, 403);
+});
+
+test("the address answers agents only when they ask as agents", async () => {
+  const stream = await fetch(base, { headers: { ...signedIn, accept: "text/event-stream" } });
+  assert.equal(stream.status, 405);
+  // No page is built in this test: a browser's request goes on past the endpoint and finds none.
+  assert.equal((await fetch(base, { headers: { ...signedIn, accept: "text/html" } })).status, 404);
 });
 
 test("the tools are the computer's, without what needs its files", async () => {

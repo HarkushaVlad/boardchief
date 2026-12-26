@@ -1,7 +1,7 @@
 // The boardchief_* tools, the same wherever an agent runs. Two hosts register them:
 //   src/mcp/main.ts     on the agent's computer, over stdio: finds the board from the folder, passes
 //                       files by path (Claude Code and Codex)
-//   src/server/mcp.ts   on the board's server, over HTTP at /mcp: the claude.ai connector, for Claude
+//   src/server/mcp.ts   on the board's server, over HTTP at the board's own address: the claude.ai connector, for Claude
 //                       in the cloud, where neither the folder nor the files are within reach
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ContentBlock } from "@modelcontextprotocol/sdk/types.js";

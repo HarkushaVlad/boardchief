@@ -1,4 +1,4 @@
-// The board's own MCP endpoint, /mcp: the boardchief_* tools for Claude wherever it runs without the
+// The board's MCP endpoint, at the board's own address: the boardchief_* tools for Claude wherever it runs without the
 // owner's computer (cloud sessions, threads in Claude Projects, claude.ai), added to claude.ai as a
 // connector. It sits behind Cloudflare Access like every other address; Access signs Claude in
 // (Managed OAuth) and the request arrives with the same token a browser's does.
@@ -29,7 +29,7 @@ interface Options {
 }
 
 export function mcpEndpoint({ request, https }: Options) {
-  return async (c: Context): Promise<Response> => {
+  const answer = async (c: Context): Promise<Response> => {
     // No stream from the server and no session to close: only requests.
     if (c.req.method !== "POST") return c.json({ error: "Send MCP requests with POST." }, 405, { allow: "POST" });
 
@@ -84,5 +84,12 @@ export function mcpEndpoint({ request, https }: Options) {
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     await server.connect(transport);
     return transport.handleRequest(c.req.raw);
+  };
+  return async (c: Context): Promise<Response> => {
+    const asked = await c.req.raw.clone().json().catch(() => null) as { method?: string; params?: { name?: string } } | null;
+    const response = await answer(c);
+    // What agents asked and how it went, never what was in it.
+    console.log(`mcp ${c.req.method} ${[asked?.method, asked?.params?.name].filter((part) => typeof part === "string").join(" ") || "-"} ${response.status} ${(c.req.header("user-agent") ?? "").slice(0, 60)}`);
+    return response;
   };
 }

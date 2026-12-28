@@ -2,6 +2,9 @@
 // calls and their results), slimmed (no telemetry, no images, long outputs cut) and with secrets
 // masked. It runs on the agent's computer, before anything leaves it.
 
+/** Raised when more of a transcript is kept: the board then takes each transcript again from its start. */
+export const CAPTURE = 2;
+
 const OUTPUT_LIMIT = 30_000;
 
 /** Token shapes masked before upload. Each keeps what names the secret and hides the value. */
@@ -49,10 +52,28 @@ function slimBlocks(content: Loose): Loose {
   }).filter(Boolean);
 }
 
+/**
+ * A message that came while the agent was working: Claude Code records it as an attachment, not as a
+ * user turn. Archived as the user turn it is; `origin` says when it is not the owner's.
+ */
+function captureQueued(entry: Loose): Loose {
+  const queued = entry.attachment;
+  if (queued?.type !== "queued_command" || entry.isSidechain) return null;
+  return {
+    type: "user",
+    timestamp: entry.timestamp,
+    uuid: entry.uuid,
+    ...(queued.isMeta || (queued.origin && queued.origin.kind !== "human") ? { isMeta: true } : {}),
+    message: { role: "user", content: slimBlocks(queued.prompt) },
+  };
+}
+
 /** A Claude Code transcript entry as archived, or null when it is not part of the conversation. */
 export function captureClaudeEntry(entry: Loose): Loose {
   if (!entry || typeof entry !== "object") return null;
   if (entry.type === "custom-title") return { type: entry.type, customTitle: entry.customTitle };
+  if (entry.type === "ai-title") return { type: entry.type, aiTitle: entry.aiTitle };
+  if (entry.type === "attachment") return captureQueued(entry);
   if (entry.type === "system") return entry.subtype === "compact_boundary" ? { type: "system", subtype: entry.subtype, timestamp: entry.timestamp } : null;
   if (entry.type !== "user" && entry.type !== "assistant") return null;
   if (entry.isSidechain) return null;

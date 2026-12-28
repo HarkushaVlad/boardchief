@@ -21,10 +21,15 @@ export interface SessionMeta {
   tokens?: { input: number; output: number } | null | undefined;
   /** Bytes of the source transcript received so far; the next upload starts here. */
   sourceOffset: number;
+  /** What the uploader keeps of a transcript (plugin/capture.ts CAPTURE) when this one was sent. */
+  capture?: number | undefined;
+  /** How the archive was read when the title and links were made (sessions.ts READING). */
+  reading?: number | undefined;
   entries: number;
 }
 
-export type SessionRole = "user" | "assistant" | "thinking" | "tool" | "note";
+/** peer: another Claude session or a helper agent that wrote into this one. */
+export type SessionRole = "user" | "assistant" | "peer" | "thinking" | "tool" | "note";
 
 /** One message of a conversation as the board shows it. */
 export interface SessionMessage {
@@ -32,6 +37,10 @@ export interface SessionMessage {
   at: string | null;
   role: SessionRole;
   text: string;
+  /** On a peer's message: who wrote it. */
+  from?: string | undefined;
+  /** On a long note: what it is; the text opens under it. */
+  title?: string | undefined;
   /** On the agent's messages: the model and effort it ran with. */
   model?: string | undefined;
   effort?: string | undefined;

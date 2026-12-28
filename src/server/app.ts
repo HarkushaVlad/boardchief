@@ -294,17 +294,22 @@ export function createApp(store: Store, options: AppOptions) {
 
   // ---------- conversations ----------
 
+  const OLD_PLUGIN = "The BoardChief plugin on this computer is out of date: update it, and conversations are uploaded again.";
+
   api.post("/sessions/offsets", async (c) => {
     const body = await c.req.json<Body>();
-    const sessions = Array.isArray(body.sessions) ? body.sessions.filter((entry): entry is { agent: "claude-code" | "codex"; sessionId: string } => isSessionAgent((entry as Body)?.agent) && typeof (entry as Body)?.sessionId === "string") : [];
-    return c.json({ offsets: await sessionOffsets(sessionsRoot, sessions) });
+    if (typeof body.capture !== "number") throw new InvalidError(OLD_PLUGIN);
+    const sessions = Array.isArray(body.sessions) ? body.sessions.filter((entry): entry is { agent: "claude-code" | "codex"; sessionId: string; size: number } => isSessionAgent((entry as Body)?.agent) && typeof (entry as Body)?.sessionId === "string" && typeof (entry as Body)?.size === "number") : [];
+    return c.json({ offsets: await sessionOffsets(sessionsRoot, sessions, body.capture) });
   });
 
   api.post("/sessions/append", async (c) => {
     const body = await c.req.json<Body>();
     if (!isSessionAgent(body.agent) || typeof body.sessionId !== "string") throw new InvalidError("Say which conversation: agent and sessionId.");
     if (typeof body.offset !== "number" || typeof body.nextOffset !== "number" || !Array.isArray(body.lines)) throw new InvalidError("An upload needs offset, nextOffset and lines.");
+    if (typeof body.capture !== "number") throw new InvalidError(OLD_PLUGIN);
     const result = await appendSessionBatch(sessionsRoot, {
+      capture: body.capture,
       agent: body.agent,
       sessionId: body.sessionId,
       offset: body.offset,

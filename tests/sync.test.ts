@@ -17,6 +17,6 @@ test("a Claude Code session in the project's own folder is the project's, even o
   writeFileSync(join(own, "moved.jsonl"), line("moved", "/work/other"));
   writeFileSync(join(own, "here.jsonl"), line("here", project));
   writeFileSync(join(sibling, "old.jsonl"), line("old", "/work/board-old"));
-  const found = findTranscripts(project, { files: {} }, { HOME: home });
+  const found = findTranscripts(project, { capture: 2, files: {} }, { HOME: home });
   assert.deepEqual(found.map((file) => file.sessionId).sort(), ["here", "moved"]);
 });

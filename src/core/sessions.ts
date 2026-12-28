@@ -13,6 +13,7 @@
 //   <root>/links.json                      decision id → session and message
 import { SESSION_AGENTS, type CardSessionLink, type DecisionLink, type SessionAgent, type SessionMessage, type SessionMeta, type SessionRole } from "./conversation.ts";
 export { SESSION_AGENTS, type CardSessionLink, type DecisionLink, type SessionAgent, type SessionMessage, type SessionMeta, type SessionRole };
+import { readSaid, readSummary, threadBrief, type Said } from "./said.ts";
 import { appendFile, mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -20,10 +21,15 @@ import { join } from "node:path";
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{5,80}$/u;
 const DECISION_TOOL = /boardchief_record_decision$/u;
 const BOARDCHIEF_TOOL = /boardchief_[a-z_]+$/u;
+/** The tools a Claude Projects thread talks to its owner with. */
+const POST_TOOL = /^mcp__hearthbot__(?:post_message|reply)$/u;
+const CHECKLIST_TOOL = /^mcp__hearthbot__update_progress_checklist$/u;
 const DECISION_ID = /\b(d-[0-9a-f]{6})\b/u;
 const COMMIT_LINE = /\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\]/u;
 const CARD_TRAILER = /BoardChief-Card:\s*([a-z0-9][a-z0-9-]*)/u;
 const RESULT_LIMIT = 4_000;
+/** Raised when transcripts are read differently: titles and links of the whole archive are made again. */
+const READING = 1;
 
 
 export interface SessionBatch {
@@ -33,6 +39,8 @@ export interface SessionBatch {
   offset: number;
   nextOffset: number;
   lines: string[];
+  /** What the uploader keeps of a transcript: a higher number keeps more (plugin/capture.ts). */
+  capture: number;
   cwd?: string | null | undefined;
 }
 
@@ -75,27 +83,37 @@ export async function readSessionMeta(root: string, agent: SessionAgent, session
   return readJsonFile<SessionMeta>(sessionPaths(root, agent, sessionId).meta);
 }
 
-/** How much of each source transcript the board already has, so uploads send only the rest. */
-export async function sessionOffsets(root: string, sessions: { agent: SessionAgent; sessionId: string }[]) {
+/**
+ * How much of each source transcript the board already has, so uploads send only the rest. A transcript
+ * sent by an uploader that kept less starts again from 0, unless the computer has less of it now than
+ * the board does.
+ */
+export async function sessionOffsets(root: string, sessions: { agent: SessionAgent; sessionId: string; size: number }[], capture: number) {
   const offsets: Record<string, number> = {};
-  for (const { agent, sessionId } of sessions) {
-    offsets[`${agent}/${sessionId}`] = (await readSessionMeta(root, agent, sessionId))?.sourceOffset ?? 0;
+  for (const { agent, sessionId, size } of sessions) {
+    const meta = await readSessionMeta(root, agent, sessionId);
+    const have = meta?.sourceOffset ?? 0;
+    offsets[`${agent}/${sessionId}`] = (meta?.capture ?? 1) < capture && size >= have ? 0 : have;
   }
   return offsets;
 }
 
 /**
  * Append one upload. It must start where the last one ended; otherwise nothing is written and the
- * answer says where to start. Returns the decision links found in the session.
+ * answer says where to start. From 0, an uploader that keeps more replaces what was kept before. Returns the decision links found in the session.
  */
 export async function appendSessionBatch(root: string, batch: SessionBatch): Promise<{ ok: boolean; offset: number; linked: number }> {
   const paths = sessionPaths(root, batch.agent, batch.sessionId);
-  const meta = await readJsonFile<SessionMeta>(paths.meta);
+  const stored = await readJsonFile<SessionMeta>(paths.meta);
+  const again = batch.offset === 0 && stored !== null && (stored.capture ?? 1) < batch.capture;
+  const meta = again ? null : stored;
   const have = meta?.sourceOffset ?? 0;
   if (batch.offset !== have || batch.nextOffset < batch.offset) return { ok: false, offset: have, linked: 0 };
   await mkdir(paths.dir, { recursive: true });
   const lines = batch.lines.filter((line) => line.trim() && !line.includes("\n"));
-  if (lines.length) await appendFile(paths.lines, `${lines.join("\n")}\n`);
+  const added = lines.length ? `${lines.join("\n")}\n` : "";
+  if (again) await writeFile(paths.lines, added);
+  else if (added) await appendFile(paths.lines, added);
   const messages = await readSessionMessages(root, batch.agent, batch.sessionId);
   const entries = await readEntries(paths.lines);
   const details = sessionDetails(batch.agent, entries, messages);
@@ -108,6 +126,8 @@ export async function appendSessionBatch(root: string, batch: SessionBatch): Pro
     updatedAt: [...messages].reverse().find((message) => message.at)?.at ?? meta?.updatedAt ?? null,
     ...details,
     sourceOffset: batch.nextOffset,
+    capture: meta ? meta.capture : batch.capture,
+    reading: READING,
     entries: (meta?.entries ?? 0) + lines.length,
   };
   await writeJsonFile(paths.meta, next);
@@ -184,18 +204,15 @@ export async function readCardLinks(root: string): Promise<Record<string, CardSe
   return (await readJsonFile<LinksFile>(join(root, "links.json")))?.cards ?? {};
 }
 
-/**
- * Finds the cards of every archived session again: for an archive from before cards were linked.
- * Runs once; later uploads keep the links current.
- */
-export async function linkArchivedCards(root: string) {
-  const file = await readJsonFile<LinksFile>(join(root, "links.json"));
-  if (file?.cards) return;
-  for (const meta of await listSessions(root)) await updateLinks(root, meta.agent, meta.sessionId, await readSessionMessages(root, meta.agent, meta.sessionId));
-  const after = (await readJsonFile<LinksFile>(join(root, "links.json"))) ?? { version: 1 as const, decisions: {} };
-  if (after.cards) return;
-  await mkdir(root, { recursive: true });
-  await writeJsonFile(join(root, "links.json"), { ...after, cards: {} });
+/** Makes the titles and links of the archive again where they were made by an earlier reading. */
+export async function rereadArchive(root: string) {
+  for (const meta of await listSessions(root)) {
+    if (meta.reading === READING) continue;
+    const paths = sessionPaths(root, meta.agent, meta.sessionId);
+    const messages = await readSessionMessages(root, meta.agent, meta.sessionId);
+    await updateLinks(root, meta.agent, meta.sessionId, messages);
+    await writeJsonFile(paths.meta, { ...meta, title: sessionTitle(meta.agent, await readEntries(paths.lines), messages) ?? meta.title, reading: READING });
+  }
 }
 
 /** Every archived session's meta, newest first. */
@@ -333,16 +350,33 @@ function sessionDetails(agent: SessionAgent, entries: unknown[], messages: Sessi
   return { models, efforts, agentVersion, gitBranch, tokens };
 }
 
+/**
+ * What the conversation is called: the name its owner gave it, the one Claude Code gave it, in a
+ * Projects thread the heading of its first checklist or the start of the coordinator's brief, or else
+ * its first words.
+ */
 function sessionTitle(agent: SessionAgent, entries: unknown[], messages: SessionMessage[]): string | null {
   if (agent === "claude-code") {
-    for (let index = entries.length - 1; index >= 0; index -= 1) {
-      const entry = entries[index] as { type?: string; customTitle?: string; summary?: string };
-      if (entry.type === "custom-title" && entry.customTitle) return entry.customTitle;
-    }
+    const named = entries as { type?: string; customTitle?: string; aiTitle?: string }[];
+    const given = named.findLast((entry) => entry.type === "custom-title" && entry.customTitle)?.customTitle
+      ?? named.findLast((entry) => entry.type === "ai-title" && entry.aiTitle)?.aiTitle;
+    if (given) return given;
+    const checklist = messages.find((message) => message.tool && CHECKLIST_TOOL.test(message.tool.name));
+    const heading = checklist && toolInputField(checklist.tool!.input, "text")?.trim().split("\n")[0];
+    if (heading) return titleLine(heading);
+    const opening = (entries as { type?: string; message?: { content?: unknown } }[]).find((entry) => entry.type === "user");
+    const brief = opening && threadBrief(contentText(opening.message?.content));
+    if (brief) return titleLine(brief.split(/(?<=[.!?])\s|\n/u)[0]!.replace(/\.$/u, ""));
   }
-  const first = messages.find((message) => message.role === "user");
-  return first ? oneLine(first.text, 90) : null;
+  const first = messages.find((message) => message.role === "user" && ownWords(message.text)) ?? messages.find((message) => message.role === "peer");
+  return first ? titleLine(ownWords(first.text) || first.text) : null;
 }
+
+/** One line, without a Markdown heading's marks. */
+const titleLine = (text: string) => oneLine(text.replace(/^\s*#+\s+/u, ""), 90);
+
+/** A message without what it quotes and the markers of its files. */
+const ownWords = (text: string) => text.split("\n").filter((line) => !/^>|^\[(?:image|Image #\d+|file: .*)\]$/u.test(line.trim())).join("\n").trim();
 
 function oneLine(text: string, max: number) {
   const line = text.replace(/\s+/gu, " ").trim();
@@ -372,12 +406,6 @@ function contentText(content: unknown): string {
   }).filter(Boolean).join("\n");
 }
 
-/** Text a harness adds to a user turn (reminders, command output) reads as a note, not as the person. */
-function harnessText(text: string) {
-  return /^\s*<(system-reminder|command-name|command-message|local-command-stdout|local-command-caveat|environment_context|user_instructions|turn_aborted)\b/u.test(text)
-    || /^# AGENTS\.md instructions/u.test(text);
-}
-
 function decisionFrom(name: string, input: string, result: string | null): string | undefined {
   if (!DECISION_TOOL.test(name) || !result) return undefined;
   // Amending an earlier decision is not where it was made.
@@ -392,6 +420,15 @@ function claudeMessages(entries: unknown[]): SessionMessage[] {
     const full = { ...message, i: messages.length } as SessionMessage;
     messages.push(full);
     return full;
+  };
+  // A Projects message passed on again (with a later answer, or to give context) shows once.
+  const heard = new Set<string>();
+  const hear = (at: string | null, said: Said[]) => {
+    for (const { id, ...message } of said) {
+      if (id && heard.has(id)) continue;
+      if (id) heard.add(id);
+      push({ at, ...message });
+    }
   };
   for (const raw of entries) {
     const entry = raw as {
@@ -408,11 +445,11 @@ function claudeMessages(entries: unknown[]): SessionMessage[] {
     const content = entry.message?.content;
     if (entry.type === "user") {
       if (entry.isCompactSummary) {
-        push({ at, role: "note", text: `Summary carried over after compaction:\n${contentText(content)}` });
+        push({ at, ...readSummary(contentText(content)) });
         continue;
       }
       if (typeof content === "string") {
-        if (content.trim()) push({ at, role: entry.isMeta || harnessText(content) ? "note" : "user", text: content });
+        hear(at, readSaid(content, entry.isMeta));
         continue;
       }
       if (!Array.isArray(content)) continue;
@@ -430,8 +467,7 @@ function claudeMessages(entries: unknown[]): SessionMessage[] {
           text.push("[image]");
         }
       }
-      const joined = text.join("\n").trim();
-      if (joined) push({ at, role: entry.isMeta || harnessText(joined) ? "note" : "user", text: joined });
+      hear(at, readSaid(text.join("\n"), entry.isMeta));
       continue;
     }
     if (!Array.isArray(content)) continue;
@@ -442,7 +478,11 @@ function claudeMessages(entries: unknown[]): SessionMessage[] {
     for (const block of content as { type?: string; text?: string; thinking?: string; id?: string; name?: string; input?: unknown }[]) {
       if (block.type === "text" && block.text?.trim()) push({ at, role: "assistant", text: block.text, ...ran });
       else if (block.type === "thinking" && block.thinking?.trim()) push({ at, role: "thinking", text: block.thinking, ...ran });
-      else if (block.type === "tool_use") {
+      else if (block.type === "tool_use" && POST_TOOL.test(block.name ?? "")) {
+        // What the agent posts to the thread is its message to the owner, not a step.
+        const post = toolInputField(stringify(block.input ?? {}), "text")?.trim();
+        if (post) push({ at, role: "assistant", text: post, ...ran });
+      } else if (block.type === "tool_use") {
         const call = push({ at, role: "tool", text: "", tool: { name: block.name ?? "tool", input: stringify(block.input ?? {}), result: null, callId: block.id ?? null }, ...ran });
         if (block.id) calls.set(block.id, call);
       }
@@ -489,8 +529,8 @@ function codexMessages(entries: unknown[]): SessionMessage[] {
     if (payload.type === "message") {
       const role = payload.role;
       const text = contentText(payload.content).trim();
-      if (!text || (role !== "user" && role !== "assistant")) continue;
-      push({ at, role: role === "user" && harnessText(text) ? "note" : role, text, ...(role === "assistant" ? ran : {}) });
+      if (role === "user") for (const { id: _id, ...said } of readSaid(text)) push({ at, ...said });
+      if (role === "assistant" && text) push({ at, role, text, ...ran });
     } else if (payload.type === "reasoning") {
       const summary = Array.isArray(payload.summary) ? (payload.summary as { text?: string }[]).map((part) => part.text ?? "").join("\n").trim() : "";
       if (summary) push({ at, role: "thinking", text: summary, ...ran });
@@ -526,7 +566,7 @@ export function excerptText(messages: SessionMessage[], anchor: number, options:
       const result = message.tool.result ? ` → ${oneLine(message.tool.result, 300)}` : "";
       lines.push(`[${message.i}] tool ${message.tool.name}(${oneLine(message.tool.input, 300)})${result}${mark}`);
     } else {
-      lines.push(`[${message.i}] ${message.role}: ${message.role === "note" ? oneLine(message.text, 300) : message.text}${mark}`);
+      lines.push(`[${message.i}] ${message.from ?? message.role}: ${message.role === "note" ? oneLine(message.title ?? message.text, 300) : message.text}${mark}`);
     }
   }
   return { from, to, text: lines.join("\n\n") };

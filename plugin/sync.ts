@@ -11,12 +11,13 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
-import { captureLine } from "./capture.ts";
+import { CAPTURE, captureLine } from "./capture.ts";
 import { call, findProject } from "./connection.ts";
 
 type Agent = "claude-code" | "codex";
 interface Known { agent: Agent; sessionId: string | null; cwd: string | null; size: number }
-interface Cache { files: Record<string, Known> }
+/** `capture`: what the uploader kept when these sizes were noted; when it keeps more, all are looked at again. */
+interface Cache { capture: number; files: Record<string, Known> }
 interface Found extends Known { path: string; sessionId: string }
 
 const BATCH_BYTES = 1_500_000;
@@ -149,7 +150,7 @@ async function uploadOne(file: Found, from: number) {
   let batch: string[] = [];
   let batchBytes = 0;
   const send = async () => {
-    const answer = await call<{ ok: boolean; offset: number }>("POST", "/sessions/append", { agent: file.agent, sessionId: file.sessionId, cwd: file.cwd, offset, nextOffset: consumed, lines: batch });
+    const answer = await call<{ ok: boolean; offset: number }>("POST", "/sessions/append", { agent: file.agent, sessionId: file.sessionId, cwd: file.cwd, offset, nextOffset: consumed, lines: batch, capture: CAPTURE });
     if (!answer.ok) throw new Error(`The board expected ${file.sessionId} from byte ${answer.offset}, not ${offset}.`);
     offset = consumed;
     batch = [];
@@ -194,13 +195,14 @@ export async function syncSessions(requestedDir: string): Promise<SyncStatus> {
   }
   writeFileSync(lockPath, String(process.pid));
   const cachePath = join(STATE, `${name}.json`);
-  const cache = readJson<Cache>(cachePath) ?? { files: {} };
+  const known = readJson<Cache>(cachePath);
+  const cache: Cache = known?.capture === CAPTURE ? known : { capture: CAPTURE, files: {} };
   let status: SyncStatus;
   try {
     const files = findTranscripts(project.dir, cache);
     let uploaded = 0;
     if (files.length) {
-      const { offsets } = await call<{ offsets: Record<string, number> }>("POST", "/sessions/offsets", { sessions: files.map(({ agent, sessionId }) => ({ agent, sessionId })) });
+      const { offsets } = await call<{ offsets: Record<string, number> }>("POST", "/sessions/offsets", { sessions: files.map(({ agent, sessionId, size }) => ({ agent, sessionId, size })), capture: CAPTURE });
       for (const file of files) {
         const have = offsets[`${file.agent}/${file.sessionId}`] ?? 0;
         // A transcript that shrank was rewritten; the archive keeps what it had and waits for new lines.

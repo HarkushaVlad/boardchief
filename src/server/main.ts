@@ -9,7 +9,7 @@ import { Store } from "../core/store.ts";
 import { accessConfigFromEnv, createAccessVerifier } from "./access.ts";
 import { createApp } from "./app.ts";
 import { demoApi } from "./demo.ts";
-import { linkArchivedCards } from "../core/sessions.ts";
+import { rereadArchive } from "../core/sessions.ts";
 import { Hub } from "./socket.ts";
 
 const { values } = parseArgs({
@@ -34,8 +34,8 @@ if (!local && !access && process.env.BOARDCHIEF_BEHIND_LOGIN !== "1") {
 const sessionsRoot = join(dirname(resolve(values.data)), "sessions");
 const verifyAccess = access ? createAccessVerifier(access) : undefined;
 const mediaRoot = join(dirname(resolve(values.data)), "media");
-// An archive from before sessions were linked to cards gets its links once.
-await linkArchivedCards(sessionsRoot);
+// Conversations archived when transcripts were read differently get their titles and links again, once.
+await rereadArchive(sessionsRoot);
 const hub = new Hub(store);
 const app = createApp(store, { local, sessionsRoot, mediaRoot, hub, ...(verifyAccess ? { verifyAccess } : {}) });
 // Made-up boards to show the board to someone, a fresh copy on every visit (behind Access too).

@@ -6,6 +6,7 @@
 import { memo, useEffect, useState, type Ref } from "react";
 import {
   RiArrowDownSLine,
+  RiAttachment2,
   RiBrainLine,
   RiCheckLine,
   RiChat3Line,
@@ -81,7 +82,27 @@ const BOARD_TOOLS: Record<string, (input: Record<string, unknown>) => string> = 
   record_decision: () => "Recorded a decision",
   read_decision: () => "Read a decision",
   ask_owner: () => "Handed the card over for review",
+  owner_replied: () => "Recorded your answer on the card",
+  unsorted: () => "Read the unsorted notes",
+  mark_sorted: () => "Marked notes as sorted",
+  create_board: () => "Created a board",
   launch_board: () => "Opened the board",
+};
+
+/** What an agent does in its Claude Projects thread, besides posting: a post is a message. */
+const THREAD_TOOLS: Record<string, (input: Record<string, unknown>) => Omit<Step, "icon">> = {
+  update_progress_checklist: (input) => ({ label: "Updated the checklist", output: str(input.text) }),
+  no_reply_needed: () => ({ label: "Had nothing to add" }),
+  react: (input) => ({ label: `Reacted ${str(input.emoji)}`.trim() }),
+  unreact: () => ({ label: "Took a reaction back" }),
+  edit_message: (input) => ({ label: "Edited its message", output: str(input.text) }),
+  read_thread: () => ({ label: "Read the thread" }),
+  read_project_chat: () => ({ label: "Read the project's chat" }),
+  read_messages_by_id: () => ({ label: "Read messages in the project" }),
+  read_project_file: () => ({ label: "Read a project file" }),
+  list_threads: () => ({ label: "Listed the project's threads" }),
+  rename_thread: () => ({ label: "Renamed the thread" }),
+  set_thread_resolved: (input) => ({ label: input.resolved === false ? "Reopened the thread" : "Marked the thread resolved" }),
 };
 
 /**
@@ -94,7 +115,14 @@ export function describeCall(name: string, input: string | null, result: string 
   // The tool's own name follows the server's: mcp__boardchief__boardchief_get_card.
   const board = /(?:^|__)boardchief_([a-z]+(?:_[a-z]+)*)$/u.exec(name)?.[1];
   if (board) return { icon: RiLayoutColumnLine, label: BOARD_TOOLS[board]?.(args) ?? `Used ${board.replace(/_/gu, " ")}` };
+  if (name.startsWith("mcp__hearthbot__") && THREAD_TOOLS[short]) return { icon: RiChat3Line, ...THREAD_TOOLS[short](args) };
   switch (short) {
+    case "send_message":
+      return { icon: RiChat3Line, label: str(args.session_id) === "@parent" ? "Wrote to the coordinator" : "Wrote to another session", output: str(args.message) };
+    case "SendMessage":
+      return { icon: RiChat3Line, label: `Wrote to ${clipLine(str(args.to), 60) || "another agent"}`, output: str(args.message) || undefined };
+    case "SendUserFile":
+      return { icon: RiAttachment2, label: `Sent you ${Array.isArray(args.files) ? (args.files as unknown[]).map((file) => base(str(file))).join(", ") : "a file"}` };
     case "Bash":
     case "exec_command":
     case "shell":
@@ -178,7 +206,7 @@ export function Thread({ messages, mark }: { messages: SessionMessage[]; mark?: 
         }
         const { message } = block;
         const marked = mark?.message === message.i ? mark : undefined;
-        return <li key={message.i} ref={marked?.ref} className="grid gap-1.5">{marked ? <MarkChip label={marked.label} end={message.role === "user"} /> : null}<MessageView message={message} /></li>;
+        return <li key={message.i} ref={marked?.ref} className="grid grid-cols-1 gap-1.5">{marked ? <MarkChip label={marked.label} end={message.role === "user"} /> : null}<MessageView message={message} /></li>;
       })}
     </ol>
   );
@@ -192,35 +220,61 @@ function MarkChip({ label, end = false }: { label: string; end?: boolean }) {
 function MessageView({ message }: { message: SessionMessage }) {
   if (message.role === "user") return <UserMessage text={message.text} />;
   if (message.role === "assistant") return <AgentMessage text={message.text} />;
-  // The summary the agent carries over after compacting is long: folded, under the compaction line.
-  if (message.text.startsWith(SUMMARY)) return <CarriedOver text={message.text.slice(SUMMARY.length).trim()} />;
-  if (PICTURE_NOTE.test(message.text)) return null;
-  return <p className="text-center text-caption-1-regular text-text-tertiary">{message.text}</p>;
+  if (message.role === "peer") return <Folded icon={RiRobot2Line} label={message.from ?? "Another agent"} preview={clipLine(message.text, 160)}>{message.text}</Folded>;
+  if (message.title) return <Folded label={message.title}>{message.text}</Folded>;
+  return <p className="text-center text-caption-1-regular wrap-anywhere text-text-tertiary">{message.text}</p>;
 }
 
-/** A picture in a message is a marker in the transcript ("[image]", "[Image #1]"); it shows as a chip. */
+/** Files in a message are markers in the transcript ("[image]", "[Image #1]", "[file: plan.pdf]"); they show as chips. */
 const PICTURE = /^\[(?:image|Image #\d+)\]$/u;
+const FILE = /^\[file: (.+)\]$/u;
 
+const FILE_CHIP = "inline-flex max-w-full items-center gap-1.5 rounded-full bg-background-secondary-default px-2.5 py-1 text-caption-1-medium text-text-secondary";
+
+/** The owner's words as typed; lines they quoted ("> ...") read as a quote. */
 function UserMessage({ text }: { text: string }) {
   const lines = text.split("\n");
   const pictures = lines.filter((line) => PICTURE.test(line.trim())).length;
-  const words = lines.filter((line) => !PICTURE.test(line.trim())).join("\n").trim();
-  if (!words && !pictures) return null;
+  const files = lines.flatMap((line) => FILE.exec(line.trim())?.[1] ?? []);
+  const words = lines.filter((line) => !PICTURE.test(line.trim()) && !FILE.test(line.trim())).join("\n").trim();
+  if (!words && !pictures && !files.length) return null;
   return (
     <div className="ms-auto flex w-fit max-w-[85%] flex-col items-end gap-1.5">
       {pictures ? (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-background-secondary-default px-2.5 py-1 text-caption-1-medium text-text-secondary">
-          <RiImageLine aria-hidden className="size-3.5 text-foreground-icon-tertiary" />
+        <span className={FILE_CHIP}>
+          <RiImageLine aria-hidden className="size-3.5 shrink-0 text-foreground-icon-tertiary" />
           {pictures === 1 ? "Picture" : `${pictures} pictures`}
         </span>
       ) : null}
-      {words ? <p className="rounded-2xl bg-background-secondary-default px-3.5 py-2.5 text-body-regular break-words whitespace-pre-wrap text-text-primary">{words}</p> : null}
+      {files.map((file, index) => (
+        <span key={index} className={FILE_CHIP}>
+          <RiAttachment2 aria-hidden className="size-3.5 shrink-0 text-foreground-icon-tertiary" />
+          <span className="truncate">{file}</span>
+        </span>
+      ))}
+      {words ? (
+        <div className="grid gap-2 rounded-2xl bg-background-secondary-default px-3.5 py-2.5 text-body-regular text-text-primary">
+          {quotes(words).map((part, index) => part.quoted
+            ? <blockquote key={index} className="max-h-72 overflow-y-auto border-s-2 border-separator-border ps-3 text-body-2-regular wrap-anywhere whitespace-pre-wrap text-text-secondary">{part.text}</blockquote>
+            : <p key={index} className="wrap-anywhere whitespace-pre-wrap">{part.text}</p>)}
+        </div>
+      ) : null}
     </div>
   );
 }
 
-/** Where Claude Code saved a pasted picture: for the agent, not for the reader. */
-const PICTURE_NOTE = /^\[Image: source: /u;
+/** A message cut into what it quotes and the owner's own words, in order. */
+function quotes(text: string): { quoted: boolean; text: string }[] {
+  const parts: { quoted: boolean; lines: string[] }[] = [];
+  for (const line of text.split("\n")) {
+    const quoted = /^>(?: |$)/u.test(line);
+    const last = parts.at(-1);
+    const words = quoted ? line.slice(2) : line;
+    if (last?.quoted === quoted) last.lines.push(words);
+    else parts.push({ quoted, lines: [words] });
+  }
+  return parts.map(({ quoted, lines }) => ({ quoted, text: lines.join("\n").trim() })).filter((part) => part.text);
+}
 
 /** An answer: Markdown, and copy on hover. */
 const AgentMessage = memo(function AgentMessage({ text }: { text: string }) {
@@ -257,21 +311,22 @@ const TRIGGER = "group/trigger flex w-full cursor-pointer items-center gap-2 rou
 const CHEVRON = "size-4 shrink-0 text-foreground-icon-tertiary transition-transform duration-200";
 const PANEL = "h-(--disclosure-panel-height) overflow-clip transition-[height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
 
-/** How the agent's harness opens the summary it carries over after compacting. */
-const SUMMARY = "Summary carried over after compaction:";
-
-/** What the agent kept from before a compaction: one folded line, the summary on request. */
-function CarriedOver({ text }: { text: string }) {
+/** What was not said to the reader: a message between agents, or a long note. One line, the text on request. */
+function Folded({ icon: Icon, label, preview, children }: { icon?: RemixiconComponentType; label: string; preview?: string; children: string }) {
   return (
-    <Disclosure className="group/summary">
+    <Disclosure className="group/folded">
       <Heading level={4} className="flex">
         <AriaButton slot="trigger" className={TRIGGER}>
-          <span className="text-body-2-regular text-text-tertiary group-hover/trigger:text-text-secondary">Summary of the earlier part</span>
-          <RiArrowDownSLine aria-hidden className={cx(CHEVRON, "group-data-[expanded]/summary:rotate-180")} />
+          <span className="flex min-w-0 items-center gap-2 text-body-2-regular text-text-tertiary group-hover/trigger:text-text-secondary">
+            {Icon ? <Icon aria-hidden className="size-4 shrink-0 text-foreground-icon-tertiary" /> : null}
+            <span className={cx("truncate", preview && "max-w-1/2 shrink-0")}>{label}</span>
+            {preview ? <span className="truncate group-data-[expanded]/folded:invisible">· {preview}</span> : null}
+          </span>
+          <RiArrowDownSLine aria-hidden className={cx(CHEVRON, "group-data-[expanded]/folded:rotate-180")} />
         </AriaButton>
       </Heading>
       <DisclosurePanel className={PANEL}>
-        <Markdown className="mt-2 rounded-xl bg-background-secondary-default px-3 py-2.5 text-body-2-regular text-text-secondary">{text}</Markdown>
+        <Markdown className="mt-2 rounded-xl bg-background-secondary-default px-3 py-2.5 text-body-2-regular text-text-secondary">{children}</Markdown>
       </DisclosurePanel>
     </Disclosure>
   );

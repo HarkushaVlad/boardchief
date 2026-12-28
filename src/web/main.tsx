@@ -1,4 +1,4 @@
-import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Navigate, RouterProvider, useNavigate, useParams } from "react-router";
 import type { Board } from "../core/model.ts";
@@ -15,6 +15,7 @@ import { allSwipeviewPath } from "./review.ts";
 import { PageMessage, reportProblem, RouteButton } from "./ui.tsx";
 import { BoardPage } from "./Board.tsx";
 import { CardPage } from "./CardPage.tsx";
+import { Swipeview } from "./Swipeview.tsx";
 import "@/styles/globals.css";
 import "@/styles/app.css";
 
@@ -76,12 +77,10 @@ function BoardRoute() {
   return <BoardPage key={board} boardId={board!} />;
 }
 
-// Swipeview brings its animation library; the board does not load it.
-const Swipeview = lazy(() => import("./Swipeview.tsx").then((module) => ({ default: module.Swipeview })));
-
+// Every page is in the one bundle: a page opened before a deploy would not find a part loaded later.
 function SwipeviewRoute() {
   const { board, card } = useParams();
-  return <Suspense fallback={<PageMessage loading>Loading the review…</PageMessage>}><Swipeview key={`${board}/${card ?? ""}`} boardId={board!} {...(card ? { cardId: card } : {})} /></Suspense>;
+  return <Swipeview key={`${board}/${card ?? ""}`} boardId={board!} {...(card ? { cardId: card } : {})} />;
 }
 
 function CardRoute() {

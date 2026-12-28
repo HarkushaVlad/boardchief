@@ -103,7 +103,7 @@ own settings: `agy mcp add --header "X-Api-Key: ..." boardchief https://board.ex
 6. For Antigravity CLI, copy the two headers from `agent.env` into its settings:
 
    ```bash
-   header() { sed -n "s/^BOARDCHIEF_HEADER_$1=//p" ~/.config/boardchief/agent.env; }
+   header() { node --env-file="$HOME/.config/boardchief/agent.env" -p "process.env.BOARDCHIEF_HEADER_$1"; }
    agy mcp add --header "$(header 1)" --header "$(header 2)" boardchief https://board.example.com
    ```
 

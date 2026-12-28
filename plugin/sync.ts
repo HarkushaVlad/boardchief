@@ -1,4 +1,4 @@
-// Upload a project's agent conversations (Claude Code and Codex) to the board's server, so a card's
+// Upload a project's agent conversations (Claude Code, Codex and Antigravity) to the board's server, so a card's
 // Decisions can open the place each one was discussed. Runs on the agent's computer, from the plugin's
 // hooks (plugin/hook.ts). Only what the board does
 // not have yet is sent, slimmed and with secrets masked (capture.ts); one run at a time per project.
@@ -10,15 +10,17 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import readline from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { CAPTURE, captureLine } from "./capture.ts";
+import { CAPTURE, captureLine, type Agent } from "./capture.ts";
 import { call, findProject } from "./connection.ts";
 
-type Agent = "claude-code" | "codex";
 interface Known { agent: Agent; sessionId: string | null; cwd: string | null; size: number }
 /** `capture`: what the uploader kept when these sizes were noted; when it keeps more, all are looked at again. */
 interface Cache { capture: number; files: Record<string, Known> }
-interface Found extends Known { path: string; sessionId: string }
+interface Found extends Known { path: string; sessionId: string; name?: string | null }
+/** A transcript that may be the project's; `is`: which session, where the transcript itself does not say. */
+interface Candidate { agent: Agent; path: string; is?: { sessionId: string; cwd: string; name: string | null } }
 
 const BATCH_BYTES = 1_500_000;
 const LOCK_STALE_MS = 15 * 60_000;
@@ -100,6 +102,27 @@ function listFiles(dir: string, depth: number, match: (name: string) => boolean)
   });
 }
 
+/**
+ * The project's Antigravity CLI conversations. Their transcripts name neither the folder nor the title:
+ * both are in the program's own list. A helper agent's conversation is left out: its parent tells of it.
+ */
+function antigravityTranscripts(home: string, projectDir: string): Candidate[] {
+  const root = join(home, ".gemini", "antigravity-cli");
+  const list = join(root, "conversation_summaries.db");
+  if (!existsSync(list)) return [];
+  const db = new DatabaseSync(list, { readOnly: true, timeout: 2_000 });
+  try {
+    const rows = db.prepare("SELECT conversation_id AS id, title, workspace_uris AS folders FROM conversation_summaries WHERE parent_conversation_id = ''").all() as { id: string; title: string; folders: string }[];
+    return rows.flatMap(({ id, title, folders }) => {
+      const uris = folders ? JSON.parse(folders) as string[] : [];
+      const cwd = uris.filter((uri) => uri.startsWith("file://")).map((uri) => fileURLToPath(uri)).find((dir) => inProject(dir, projectDir));
+      return cwd ? [{ agent: "antigravity" as const, path: join(root, "brain", id, ".system_generated", "logs", "transcript_full.jsonl"), is: { sessionId: id, cwd, name: title || null } }] : [];
+    });
+  } finally {
+    db.close();
+  }
+}
+
 /** This project's transcripts on this computer that grew since the last run. */
 export function findTranscripts(projectDir: string, cache: Cache, env = process.env): Found[] {
   const home = env.HOME || homedir();
@@ -116,12 +139,13 @@ export function findTranscripts(projectDir: string, cache: Cache, env = process.
   // session's transcript there when the session moves to the project. Longer names (worktrees, or a
   // sibling folder whose name starts the same) still go by where the session ran.
   const own = join(claudeRoot, slug);
-  const candidates: Array<{ agent: Agent; path: string }> = [
+  const candidates: Candidate[] = [
     ...claudeDirs.flatMap((dir) => listFiles(dir, 0, (name) => name.endsWith(".jsonl")).map((path) => ({ agent: "claude-code" as const, path }))),
     ...listFiles(join(env.CODEX_HOME || join(home, ".codex"), "sessions"), 4, (name) => name.startsWith("rollout-") && name.endsWith(".jsonl")).map((path) => ({ agent: "codex" as const, path })),
+    ...antigravityTranscripts(home, projectDir),
   ];
   const found: Found[] = [];
-  for (const { agent, path } of candidates) {
+  for (const { agent, path, is } of candidates) {
     let size: number;
     try {
       size = statSync(path).size;
@@ -130,14 +154,14 @@ export function findTranscripts(projectDir: string, cache: Cache, env = process.
     }
     let known = cache.files[path];
     if (!known || known.agent !== agent || (!known.sessionId && size !== known.size)) {
-      known = { agent, ...identify(agent, path), size: 0 };
+      known = { agent, ...(is ? { sessionId: is.sessionId, cwd: is.cwd } : identify(agent, path)), size: 0 };
       cache.files[path] = known;
     }
     if (!known.sessionId || (dirname(path) !== own && !inProject(known.cwd, projectDir))) {
       known.size = size;
       continue;
     }
-    if (size !== known.size) found.push({ ...known, sessionId: known.sessionId, path, size });
+    if (size !== known.size) found.push({ ...known, sessionId: known.sessionId, path, size, ...(is ? { name: is.name } : {}) });
   }
   return found;
 }
@@ -150,7 +174,7 @@ async function uploadOne(file: Found, from: number) {
   let batch: string[] = [];
   let batchBytes = 0;
   const send = async () => {
-    const answer = await call<{ ok: boolean; offset: number }>("POST", "/sessions/append", { agent: file.agent, sessionId: file.sessionId, cwd: file.cwd, offset, nextOffset: consumed, lines: batch, capture: CAPTURE });
+    const answer = await call<{ ok: boolean; offset: number }>("POST", "/sessions/append", { agent: file.agent, sessionId: file.sessionId, cwd: file.cwd, name: file.name, offset, nextOffset: consumed, lines: batch, capture: CAPTURE });
     if (!answer.ok) throw new Error(`The board expected ${file.sessionId} from byte ${answer.offset}, not ${offset}.`);
     offset = consumed;
     batch = [];

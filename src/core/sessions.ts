@@ -1,4 +1,4 @@
-// The archive of agent conversations (Claude Code and Codex), so a card's Decisions can open the place
+// The archive of agent conversations (Claude Code, Codex and Antigravity), so a card's Decisions can open the place
 // where each one was discussed. The agent's computer uploads its transcripts (plugin/sync.ts): only
 // the conversation, slimmed and with secrets masked, appended as the session grows. Here they are
 // stored beside the database, read back as plain messages, and searched for the bookmarks: every
@@ -13,7 +13,7 @@
 //   <root>/links.json                      decision id → session and message
 import { SESSION_AGENTS, type CardSessionLink, type DecisionLink, type SessionAgent, type SessionMessage, type SessionMeta, type SessionRole } from "./conversation.ts";
 export { SESSION_AGENTS, type CardSessionLink, type DecisionLink, type SessionAgent, type SessionMessage, type SessionMeta, type SessionRole };
-import { readSaid, readSummary, threadBrief, type Said } from "./said.ts";
+import { readCheckpoint, readSaid, readSummary, readSystemMessage, threadBrief, type Said } from "./said.ts";
 import { appendFile, mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -42,6 +42,7 @@ export interface SessionBatch {
   /** What the uploader keeps of a transcript: a higher number keeps more (plugin/capture.ts). */
   capture: number;
   cwd?: string | null | undefined;
+  name?: string | null | undefined;
 }
 
 
@@ -117,10 +118,12 @@ export async function appendSessionBatch(root: string, batch: SessionBatch): Pro
   const messages = await readSessionMessages(root, batch.agent, batch.sessionId);
   const entries = await readEntries(paths.lines);
   const details = sessionDetails(batch.agent, entries, messages);
+  const name = batch.name ?? meta?.name ?? null;
   const next: SessionMeta = {
     agent: batch.agent,
     sessionId: batch.sessionId,
-    title: sessionTitle(batch.agent, entries, messages) ?? meta?.title ?? null,
+    title: name ?? sessionTitle(batch.agent, entries, messages) ?? meta?.title ?? null,
+    ...(name ? { name } : {}),
     cwd: batch.cwd ?? meta?.cwd ?? null,
     startedAt: messages.find((message) => message.at)?.at ?? meta?.startedAt ?? null,
     updatedAt: [...messages].reverse().find((message) => message.at)?.at ?? meta?.updatedAt ?? null,
@@ -168,7 +171,7 @@ export async function readSessionMessages(root: string, agent: SessionAgent, ses
   const cached = messageCache.get(paths.lines);
   if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs) return cached.messages;
   const entries = await readEntries(paths.lines);
-  const messages = agent === "claude-code" ? claudeMessages(entries) : codexMessages(entries);
+  const messages = READERS[agent](entries);
   messageCache.set(paths.lines, { size: info.size, mtimeMs: info.mtimeMs, messages });
   if (messageCache.size > 6) messageCache.delete(messageCache.keys().next().value!);
   return messages;
@@ -211,7 +214,7 @@ export async function rereadArchive(root: string) {
     const paths = sessionPaths(root, meta.agent, meta.sessionId);
     const messages = await readSessionMessages(root, meta.agent, meta.sessionId);
     await updateLinks(root, meta.agent, meta.sessionId, messages);
-    await writeJsonFile(paths.meta, { ...meta, title: sessionTitle(meta.agent, await readEntries(paths.lines), messages) ?? meta.title, reading: READING });
+    await writeJsonFile(paths.meta, { ...meta, title: meta.name ?? sessionTitle(meta.agent, await readEntries(paths.lines), messages) ?? meta.title, reading: READING });
   }
 }
 
@@ -335,6 +338,12 @@ function sessionDetails(agent: SessionAgent, entries: unknown[], messages: Sessi
         tokens ??= { input: 0, output: 0 };
         tokens.input += (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
         tokens.output += usage.output_tokens ?? 0;
+      }
+    } else if (agent === "antigravity") {
+      if (typeof entry.output_tokens === "number") {
+        tokens ??= { input: 0, output: 0 };
+        tokens.input += (entry.input_tokens ?? 0) + (entry.cache_read_tokens ?? 0);
+        tokens.output += entry.output_tokens;
       }
     } else {
       if (entry.type === "session_meta") {
@@ -546,6 +555,64 @@ function codexMessages(entries: unknown[]): SessionMessage[] {
   }
   return messages;
 }
+
+/**
+ * Antigravity numbers its steps: the results of a step's tool calls are the steps right after it, in the
+ * order of the calls. A quick result can be written down before the step that asked for it.
+ */
+function antigravityMessages(entries: unknown[]): SessionMessage[] {
+  const messages: SessionMessage[] = [];
+  const waiting = new Map<number, SessionMessage>();
+  const early = new Map<number, string>();
+  const push = (message: Omit<SessionMessage, "i">) => {
+    const full = { ...message, i: messages.length } as SessionMessage;
+    messages.push(full);
+    return full;
+  };
+  const answer = (call: SessionMessage, result: string) => {
+    call.tool!.result = clip(result.replace(/^Created At: [^\n]*\n(?:Completed At: [^\n]*(?:\n|$))?/u, ""));
+    call.decisionId = decisionFrom(call.tool!.name, call.tool!.input, call.tool!.result);
+  };
+  for (const raw of entries) {
+    const entry = raw as { step_index?: number; source?: string; type?: string; created_at?: string; model?: string; content?: string; thinking?: string; tool_calls?: { name?: string; args?: Record<string, unknown> }[] };
+    const at = entry.created_at ?? null;
+    const step = entry.step_index ?? -1;
+    const content = entry.content ?? "";
+    if (entry.type === "USER_INPUT") {
+      const words = /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/u.exec(content)?.[1] ?? content;
+      for (const { id: _id, ...said } of readSaid(words, entry.source !== "USER_EXPLICIT")) push({ at, ...said });
+    } else if (entry.type === "GENERIC") {
+      const call = waiting.get(step);
+      if (call) answer(call, content);
+      else early.set(step, content);
+      waiting.delete(step);
+    } else if (entry.type === "PLANNER_RESPONSE") {
+      const ran = entry.model ? { model: entry.model } : {};
+      if (entry.thinking?.trim()) push({ at, role: "thinking", text: entry.thinking.trim(), ...ran });
+      if (content.trim()) push({ at, role: "assistant", text: content, ...ran });
+      for (const [index, { name = "tool", args = {} }] of (entry.tool_calls ?? []).entries()) {
+        // A call to an MCP server comes wrapped in one tool; it reads as the server's own.
+        const mcp = name === "call_mcp_tool";
+        const call = push({ at, role: "tool", text: "", tool: { name: mcp ? `mcp__${String(args.ServerName)}__${String(args.ToolName)}` : name, input: stringify(mcp ? args.Arguments ?? {} : args), result: null, callId: null }, ...ran });
+        const due = step + 1 + index;
+        const result = early.get(due);
+        if (result === undefined) waiting.set(due, call);
+        else answer(call, result);
+        early.delete(due);
+      }
+    } else if (entry.type === "SYSTEM_MESSAGE") {
+      for (const said of readSystemMessage(content)) push({ at, ...said });
+    } else if (entry.type === "CHECKPOINT") {
+      push({ at, role: "note", text: "The conversation was compacted here." });
+      push({ at, ...readCheckpoint(content) });
+    } else if (entry.type === "ERROR_MESSAGE" && content.trim()) {
+      push({ at, role: "note", text: content.trim() });
+    }
+  }
+  return messages;
+}
+
+const READERS: Record<SessionAgent, (entries: unknown[]) => SessionMessage[]> = { "claude-code": claudeMessages, codex: codexMessages, antigravity: antigravityMessages };
 
 /**
  * A decision's conversation as plain text for an agent: the talk from the previous bookmark in the

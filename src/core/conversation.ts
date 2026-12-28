@@ -1,6 +1,6 @@
 // The shapes of archived agent conversations, shared by the server (sessions.ts) and the page.
 
-export const SESSION_AGENTS = ["claude-code", "codex"] as const;
+export const SESSION_AGENTS = ["claude-code", "codex", "antigravity"] as const;
 
 export type SessionAgent = (typeof SESSION_AGENTS)[number];
 
@@ -8,6 +8,8 @@ export interface SessionMeta {
   agent: SessionAgent;
   sessionId: string;
   title: string | null;
+  /** The name the agent's program gave it, where it keeps the name outside the transcript (Antigravity). */
+  name?: string | null | undefined;
   cwd: string | null;
   startedAt: string | null;
   updatedAt: string | null;

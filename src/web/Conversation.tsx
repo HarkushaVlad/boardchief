@@ -1,9 +1,9 @@
-// The agents' conversations as the board keeps them: archived from Claude Code and Codex on the
+// The agents' conversations as the board keeps them: archived from Claude Code, Codex and Antigravity on the
 // owner's computer. A card lists the sessions that worked with it; a decision opens the session it was
 // recorded in, at that place. Both open the same read-only drawer, drawn as a chat (Thread.tsx), that
 // grows while the session goes on. The board starts no conversations: the agents run in their own apps.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RiArrowDownSLine, RiArrowRightSLine, RiArrowUpSLine, RiCheckLine, RiClaudeLine, RiExternalLinkLine, RiFileCopyLine, RiOpenaiLine, RiRobot2Line } from "@remixicon/react";
+import { RiArrowDownSLine, RiArrowRightSLine, RiArrowUpSLine, RiCheckLine, RiClaudeLine, RiExternalLinkLine, RiFileCopyLine, RiGeminiLine, RiOpenaiLine, RiRobot2Line } from "@remixicon/react";
 import type { SessionAgent, SessionMessage, SessionMeta } from "../core/conversation.ts";
 import { api, useSessionGrowth, type CardSession } from "./api.ts";
 import { Thread } from "./Thread.tsx";
@@ -14,11 +14,14 @@ import { Chip } from "@/components/base/badges/chip";
 import { Drawer, DrawerBody, DrawerHeader } from "@/components/base/drawer/drawer";
 import { Spinner } from "@/components/base/spinner/spinner";
 
-const AGENTS: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
+const AGENTS: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity" };
 
-/** Who spoke or recorded it: Claude Code, Codex, or an agent the page does not know. */
+/** Each agent by its maker's mark. */
+const ICONS: Record<string, typeof RiRobot2Line> = { "claude-code": RiClaudeLine, codex: RiOpenaiLine, antigravity: RiGeminiLine };
+
+/** Who spoke or recorded it; a robot for an agent the page does not know. */
 export function AgentIcon({ agent, size = 14, className }: { agent: string; size?: number; className?: string }) {
-  const Icon = agent === "claude-code" ? RiClaudeLine : agent === "codex" ? RiOpenaiLine : RiRobot2Line;
+  const Icon = ICONS[agent] ?? RiRobot2Line;
   return <Icon size={size} aria-hidden="true" className={className} />;
 }
 
@@ -179,9 +182,11 @@ export function SessionDrawer({ agent, sessionId, around, mark, by = "agent", re
 /** A path as one shell word. */
 const shellWord = (text: string) => (/^[\w@%+=:,./-]+$/u.test(text) ? text : `'${text.replace(/'/gu, "'\\''")}'`);
 
+const RESUME: Record<SessionAgent, string> = { "claude-code": "claude --resume", codex: "codex resume", antigravity: "agy --conversation" };
+
 /** The command that continues the session in a terminal, in its own folder. */
 function resumeCommand(agent: SessionAgent, sessionId: string, cwd: string | null | undefined) {
-  const resume = agent === "codex" ? `codex resume ${sessionId}` : `claude --resume ${sessionId}`;
+  const resume = `${RESUME[agent]} ${sessionId}`;
   return cwd ? `cd ${shellWord(cwd)} && ${resume}` : resume;
 }
 

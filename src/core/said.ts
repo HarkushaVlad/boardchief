@@ -149,3 +149,22 @@ export function readSummary(raw: string): Said {
   const text = withoutContext(raw).replace(/^<artifact-content-authored-by-others\/>[^\n]*\n[^\n]*\n/u, "").replace(/^This session is being continued from [^\n]*\n+/u, "").replace(/^Summary:\s*/u, "");
   return { role: "note", title: "Summary of the earlier part", text: text.trim() };
 }
+
+/** What Antigravity itself puts into a conversation: finished background work, helper agents, context from hooks. */
+export function readSystemMessage(raw: string): Said[] {
+  // The line before the wrapper names it too.
+  const text = (/^<SYSTEM_MESSAGE>\n([\s\S]*)<\/SYSTEM_MESSAGE>/mu.exec(raw)?.[1] ?? raw).trim();
+  const messages = [...text.matchAll(/^\[Message\] timestamp=\S+ sender=(\S+) priority=\S+ content=([\s\S]*?)(?=^\[Message\] timestamp=|(?![\s\S]))/gmu)];
+  // What a hook told the agent is not part of the talk.
+  if (/^The following system message was injected by a \w+ hook:/u.test(text)) return [];
+  if (!messages.length) return text ? [note(text, "Instructions for the agent")] : [];
+  return messages.map(([, sender, body]) => /\/task-\d+$/u.test(sender!)
+    ? { role: "note", title: "A background command finished", text: body!.trim() }
+    : { role: "peer", from: HELPER, text: body!.trim() });
+}
+
+/** The summary Antigravity carries over after compacting. */
+export function readCheckpoint(raw: string): Said {
+  const text = raw.replace(/^\{\{ CHECKPOINT \d+ \}\}\s*/u, "").replace(/^\*\*The earlier parts of this conversation have been truncated[^\n]*\n+/u, "");
+  return { role: "note", title: "Summary of the earlier part", text: text.trim() };
+}

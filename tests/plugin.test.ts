@@ -35,12 +35,12 @@ after(() => { server.close(); });
 
 const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir } as NodeJS.ProcessEnv;
 const run = async (script: string, ...args: string[]) => (await promisify(execFile)(process.execPath, [join(plugin, script), ...args], { env })).stdout;
-const hook = (event: string, cwd: string) => new Promise<string>((done, fail) => {
+const hook = (event: string | object, cwd: string) => new Promise<string>((done, fail) => {
   const child = spawn(process.execPath, [join(plugin, "hook.ts")], { env });
   let out = "";
   child.stdout.on("data", (chunk: Buffer) => { out += chunk.toString(); });
   child.on("error", fail).on("close", () => done(out));
-  child.stdin.end(JSON.stringify({ hook_event_name: event, cwd, session_id: "s1" }));
+  child.stdin.end(JSON.stringify(typeof event === "string" ? { hook_event_name: event, cwd, session_id: "s1" } : { cwd, ...event }));
 });
 
 test("a session hears of its board and what the owner answers; elsewhere the plugin is silent", async () => {
@@ -65,4 +65,23 @@ test("a file goes to the board and comes back by its id", async () => {
 
 test("the login's headers print as JSON for an agent's MCP settings", async () => {
   assert.deepEqual(JSON.parse(await run("headers.ts")), { "Cf-Access-Jwt-Assertion": "good" });
+});
+
+test("Antigravity hears the same, as the JSON its hooks answer with", async () => {
+  const told = async (event: object, cwd = project) => {
+    const answer = JSON.parse(await hook({ conversationId: "a1", rootConversationId: "a1", ...event }, cwd)) as { injectSteps?: { systemMessage: { systemMessage: string } }[] };
+    return answer.injectSteps?.[0]?.systemMessage.systemMessage ?? null;
+  };
+  const prompt = { hookEventName: "PreInvocation", invocationNum: 0 };
+  assert.match((await told({ hookEventName: "SessionStart" }))!, /board `iskra`/u);
+  assert.equal(await told({ hookEventName: "SessionStart" }, dir), null);
+  assert.equal(await told({ hookEventName: "SessionStart", conversationId: "helper" }), null);
+
+  const card = store.createCard("iskra", { title: "Night light" }, "agent");
+  store.askOwner("iskra", card.id, { note: "Works." }, "agent");
+  store.respondToReview("iskra", card.id, { verdict: "send-back", comment: "Dimmer." });
+  assert.equal(await told({ ...prompt, invocationNum: 1 }), null, "not in the middle of a turn");
+  assert.match((await told(prompt))!, /Night light/u);
+  assert.equal(await told(prompt), null);
+  assert.deepEqual(JSON.parse(await hook({ hookEventName: "Stop", conversationId: "a1" }, project)), { decision: "" });
 });

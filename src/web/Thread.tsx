@@ -106,7 +106,8 @@ const THREAD_TOOLS: Record<string, (input: Record<string, unknown>) => Omit<Step
 };
 
 /**
- * A tool call by name and input, as one step: the agent's own tools (Claude Code's and Codex's), the
+ * A tool call by name and input, as one step: the agent's own tools (Claude Code's, Codex's
+ * and Antigravity's), the
  * board's, and anything else by its name. Used for the archive, where calls come as name and JSON.
  */
 export function describeCall(name: string, input: string | null, result: string | null): Step {
@@ -118,6 +119,7 @@ export function describeCall(name: string, input: string | null, result: string 
   if (name.startsWith("mcp__hearthbot__") && THREAD_TOOLS[short]) return { icon: RiChat3Line, ...THREAD_TOOLS[short](args) };
   switch (short) {
     case "send_message":
+      if (str(args.Message)) return { icon: RiChat3Line, label: "Wrote to a helper agent", output: str(args.Message) };
       return { icon: RiChat3Line, label: str(args.session_id) === "@parent" ? "Wrote to the coordinator" : "Wrote to another session", output: str(args.message) };
     case "SendMessage":
       return { icon: RiChat3Line, label: `Wrote to ${clipLine(str(args.to), 60) || "another agent"}`, output: str(args.message) || undefined };
@@ -130,6 +132,30 @@ export function describeCall(name: string, input: string | null, result: string 
       const command = str(args.command) || str(args.cmd) || (Array.isArray(args.command) ? (args.command as string[]).join(" ") : "");
       return { icon: RiTerminalBoxLine, label: str(args.description) || clipLine(command) || "Ran a command", command, output: result ?? undefined };
     }
+    case "run_command":
+      return { icon: RiTerminalBoxLine, label: str(args.toolSummary) || clipLine(str(args.CommandLine)) || "Ran a command", command: str(args.CommandLine), output: result ?? undefined };
+    case "read_file":
+    case "view_file":
+      return { icon: RiFileTextLine, label: `Read ${base(str(args.Path) || str(args.AbsolutePath))}` };
+    case "list_dir":
+      return { icon: RiFileTextLine, label: `Listed ${base(str(args.Path) || str(args.DirectoryPath)) || "a folder"}` };
+    case "write_file":
+    case "write_to_file":
+      return { icon: RiEditLine, label: `Wrote ${base(str(args.Path) || str(args.TargetFile))}` };
+    case "edit_file":
+    case "replace_file_content":
+    case "multi_replace_file_content":
+      return { icon: RiEditLine, label: `Edited ${base(str(args.Path) || str(args.TargetFile))}` };
+    case "grep_search":
+      return { icon: RiSearchLine, label: `Searched for “${clipLine(str(args.Query), 50)}”` };
+    case "find_by_name":
+      return { icon: RiSearchLine, label: `Found files ${clipLine(str(args.Pattern), 50)}` };
+    case "search_web":
+      return { icon: RiGlobalLine, label: `Searched the web for “${clipLine(str(args.query), 60)}”` };
+    case "read_url_content":
+      return { icon: RiGlobalLine, label: `Opened ${host(str(args.Url))}` };
+    case "invoke_subagent":
+      return { icon: RiRobot2Line, label: "Asked a helper agent" };
     case "Read":
       return { icon: RiFileTextLine, label: `Read ${base(str(args.file_path) || str(args.path))}` };
     case "Write":

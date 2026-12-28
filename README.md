@@ -1,6 +1,6 @@
 # BoardChief
 
-A planning board for you and your AI agents (Claude Code, Codex):
+A planning board for you and your AI agents (Claude Code, Codex, Antigravity CLI):
 
 - agents keep the cards current and record each decision, linked to the place in the chat where it was made;
 - **Unsorted** takes ideas, bugs, fixes, pictures and files in one go; an agent later sorts them into cards;
@@ -24,6 +24,7 @@ stays in `data/boardchief.db`. Keep it running while you work, and connect the a
 ```bash
 claude mcp add --scope user --transport http boardchief http://127.0.0.1:4317
 codex mcp add boardchief --url http://127.0.0.1:4317
+agy mcp add boardchief http://127.0.0.1:4317
 ```
 
 Then ask the agent in a project: “set up BoardChief for this project”. It creates the board and names it
@@ -31,8 +32,8 @@ in `.boardchief/project.json`; commit that file. Projects without it are left al
 
 ### The plugin
 
-The board works without it. What only your computer can do is in a small plugin for Claude Code and
-Codex: it keeps the conversations, so a decision opens the place it was made in; lets the agent attach
+The board works without it. What only your computer can do is in a small plugin for Claude Code,
+Codex and Antigravity CLI: it keeps the conversations, so a decision opens the place it was made in; lets the agent attach
 screenshots and files; and tells a running session what you answered on the board. The machine needs Node.
 
 ```bash
@@ -40,6 +41,7 @@ claude plugin marketplace add HarkushaVlad/boardchief
 claude plugin install boardchief@boardchief
 codex plugin marketplace add HarkushaVlad/boardchief
 codex plugin add boardchief@boardchief      # then trust its hooks with /hooks in Codex
+agy plugin install <checkout>/plugin
 ```
 
 ### Or ask your agent
@@ -62,7 +64,7 @@ Everything stays the same but the address. An agent has to pass the login too:
 
 | Agent | What the login must accept |
 |---|---|
-| Claude Code, Codex on your computer | a header, or OAuth |
+| Claude Code, Codex, Antigravity CLI on your computer | a header, or OAuth |
 | Claude in the cloud, in Projects, on claude.ai (as a custom connector) | OAuth |
 
 For logins that take a header, write it to `~/.config/boardchief/agent.env`. The plugin reads it from there:
@@ -73,7 +75,8 @@ BOARDCHIEF_HEADER_1=X-Api-Key: ...
 ```
 
 and `node <checkout>/plugin/headers.ts` prints it as JSON, for `headersHelper` in Claude Code's MCP
-settings and `http_headers_helper` in Codex's.
+settings and `http_headers_helper` in Codex's. Antigravity has no such helper and keeps the headers in its
+own settings: `agy mcp add --header "X-Api-Key: ..." boardchief https://board.example.com`.
 
 ### Example: a VPS behind Cloudflare Access
 
@@ -95,6 +98,13 @@ settings and `http_headers_helper` in Codex's.
    [mcp_servers.boardchief]
    url = "https://board.example.com"
    http_headers_helper = "node /path/to/boardchief/plugin/headers.ts"
+   ```
+
+6. For Antigravity CLI, copy the two headers from `agent.env` into its settings:
+
+   ```bash
+   header() { sed -n "s/^BOARDCHIEF_HEADER_$1=//p" ~/.config/boardchief/agent.env; }
+   agy mcp add --header "$(header 1)" --header "$(header 2)" boardchief https://board.example.com
    ```
 
 ## Admin

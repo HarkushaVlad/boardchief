@@ -153,14 +153,29 @@ export function captureCodexEntry(entry: Loose): Loose {
   return { timestamp: entry.timestamp, type: entry.type, payload: slim };
 }
 
+const ANTIGRAVITY_STEPS = new Set(["USER_INPUT", "PLANNER_RESPONSE", "GENERIC", "SYSTEM_MESSAGE", "ERROR_MESSAGE", "CHECKPOINT"]);
+
+/** An Antigravity step as archived, or null when it is not part of the conversation. */
+export function captureAntigravityEntry(entry: Loose): Loose {
+  if (!entry || typeof entry !== "object" || !ANTIGRAVITY_STEPS.has(entry.type)) return null;
+  const kept = ["step_index", "source", "type", "created_at", "model", "input_tokens", "cache_read_tokens", "output_tokens", "thinking", "tool_calls"];
+  return {
+    ...Object.fromEntries(kept.filter((key) => entry[key] !== undefined).map((key) => [key, entry[key]])),
+    ...(entry.content === undefined ? {} : { content: cut(entry.content) }),
+  };
+}
+
+const CAPTURES = { "claude-code": captureClaudeEntry, codex: captureCodexEntry, antigravity: captureAntigravityEntry };
+export type Agent = keyof typeof CAPTURES;
+
 /** One source line → the archived line, masked; null to leave it out. */
-export function captureLine(agent: "claude-code" | "codex", line: string): string | null {
+export function captureLine(agent: Agent, line: string): string | null {
   let entry: Loose;
   try {
     entry = JSON.parse(line);
   } catch {
     return null;
   }
-  const kept = agent === "claude-code" ? captureClaudeEntry(entry) : captureCodexEntry(entry);
+  const kept = CAPTURES[agent](entry);
   return kept ? maskSecrets(JSON.stringify(kept)) : null;
 }

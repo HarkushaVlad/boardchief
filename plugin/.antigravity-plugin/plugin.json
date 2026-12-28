@@ -1,0 +1,10 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "boardchief",
+  "displayName": "BoardChief",
+  "version": "1.0.0",
+  "description": "What only your computer can do for a BoardChief board: keep the conversations its decisions were made in, attach files to reviews, and tell the agent what you answered. The tools come from the board itself.",
+  "author": {
+    "name": "HarkushaVlad"
+  }
+}

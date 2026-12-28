@@ -17,7 +17,7 @@ const TEXT = new Set(["text/plain", "text/markdown", "text/csv", "application/js
 
 /** Which agent asks, by its user agent: the board shows it beside a decision. */
 function agentOf(userAgent: string): string | undefined {
-  return /claude/iu.test(userAgent) ? "claude-code" : /codex/iu.test(userAgent) ? "codex" : undefined;
+  return /claude/iu.test(userAgent) ? "claude-code" : /codex/iu.test(userAgent) ? "codex" : /antigravity/iu.test(userAgent) ? "antigravity" : undefined;
 }
 
 /** request: the board's own API, called without leaving the process. */

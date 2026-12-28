@@ -5,7 +5,7 @@ import { isStatus, type Actor } from "../core/model.ts";
 import { OWNER_VERDICTS, type OwnerVerdict } from "../core/review.ts";
 import { mediaFile, readMedia, saveMedia } from "../core/media.ts";
 import type { Media } from "../core/model.ts";
-import { appendSessionBatch, excerptText, isSessionAgent, readCardLinks, readDecisionLinks, readSessionMessages, readSessionMeta, readSessionWindow, sessionOffsets, type DecisionLink } from "../core/sessions.ts";
+import { appendSessionBatch, excerptText, isSessionAgent, readCardLinks, readDecisionLinks, readSessionMessages, readSessionMeta, readSessionWindow, sessionOffsets, type DecisionLink, type SessionAgent } from "../core/sessions.ts";
 import { InvalidError, NotFoundError, Store } from "../core/store.ts";
 import { AccessDenied } from "./access.ts";
 import { mcpEndpoint } from "./mcp.ts";
@@ -299,7 +299,7 @@ export function createApp(store: Store, options: AppOptions) {
   api.post("/sessions/offsets", async (c) => {
     const body = await c.req.json<Body>();
     if (typeof body.capture !== "number") throw new InvalidError(OLD_PLUGIN);
-    const sessions = Array.isArray(body.sessions) ? body.sessions.filter((entry): entry is { agent: "claude-code" | "codex"; sessionId: string; size: number } => isSessionAgent((entry as Body)?.agent) && typeof (entry as Body)?.sessionId === "string" && typeof (entry as Body)?.size === "number") : [];
+    const sessions = Array.isArray(body.sessions) ? body.sessions.filter((entry): entry is { agent: SessionAgent; sessionId: string; size: number } => isSessionAgent((entry as Body)?.agent) && typeof (entry as Body)?.sessionId === "string" && typeof (entry as Body)?.size === "number") : [];
     return c.json({ offsets: await sessionOffsets(sessionsRoot, sessions, body.capture) });
   });
 
@@ -316,6 +316,7 @@ export function createApp(store: Store, options: AppOptions) {
       nextOffset: body.nextOffset,
       lines: stringList(body.lines) ?? [],
       cwd: nullableString(body.cwd),
+      name: nullableString(body.name),
     });
     hub.sessionChanged(body.agent, body.sessionId);
     return c.json(result);

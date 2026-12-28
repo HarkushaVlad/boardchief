@@ -1,0 +1,25 @@
+{
+  "boardchief": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./hook.ts",
+        "timeout": 10
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hook.ts",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./hook.ts",
+        "timeout": 10
+      }
+    ]
+  }
+}

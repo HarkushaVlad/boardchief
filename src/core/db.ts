@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-const MIGRATIONS: string[] = [
+const MIGRATIONS: Array<string | ((db: Db) => void)> = [
   `
   CREATE TABLE boards (
     id TEXT PRIMARY KEY,
@@ -116,6 +116,41 @@ const MIGRATIONS: string[] = [
      id TEXT PRIMARY KEY,
      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE
    );`,
+  // Card ids came from titles, so links could be long and in any alphabet. New cards get short ids
+  // (c-7f3a2b); the ids that are not plain Latin are replaced, and still lead to their cards.
+  `CREATE TABLE former_card_ids (
+     board_id TEXT NOT NULL,
+     id TEXT NOT NULL,
+     card_id TEXT NOT NULL,
+     PRIMARY KEY (board_id, id),
+     FOREIGN KEY (board_id, card_id) REFERENCES cards(board_id, id) ON DELETE CASCADE ON UPDATE CASCADE
+   );
+   PRAGMA defer_foreign_keys = ON;
+   INSERT INTO former_card_ids (board_id, id, card_id)
+     SELECT board_id, id, 'c-' || lower(hex(randomblob(3))) FROM cards WHERE id GLOB '*[^a-z0-9-]*';
+   UPDATE cards SET id = f.card_id FROM former_card_ids f WHERE f.board_id = cards.board_id AND f.id = cards.id;
+   UPDATE cards SET blocked_by = f.card_id FROM former_card_ids f WHERE f.board_id = cards.board_id AND f.id = cards.blocked_by;
+   UPDATE decisions SET card_id = f.card_id FROM former_card_ids f WHERE f.board_id = decisions.board_id AND f.id = decisions.card_id;
+   UPDATE events SET card_id = f.card_id FROM former_card_ids f WHERE f.board_id = events.board_id AND f.id = events.card_id;
+   UPDATE unsorted SET sorted_into = (
+     SELECT json_group_array(coalesce((SELECT f.card_id FROM former_card_ids f WHERE f.board_id = unsorted.board_id AND f.id = entry.value), entry.value))
+     FROM json_each(unsorted.sorted_into) entry);`,
+  // What was written about those cards names them by the new ids too.
+  (db) => {
+    const former = db.prepare("SELECT board_id, id, card_id FROM former_card_ids ORDER BY length(id) DESC").all() as { board_id: string; id: string; card_id: string }[];
+    const texts = { cards: ["goal", "done_when", "status_note", "next_step", "details", "review"], decisions: ["text", "rejected"], unsorted: ["text"] };
+    for (const { board_id: board, id, card_id: card } of former) {
+      for (const [from, to] of [
+        [`boardchief:${board}/${id}`, `boardchief:${board}/${card}`],
+        [`/b/${board}/c/${id}`, `/b/${board}/c/${card}`],
+        [`/b/${board}/c/${encodeURIComponent(id)}`, `/b/${board}/c/${card}`],
+      ] as const) {
+        for (const [table, columns] of Object.entries(texts)) {
+          for (const column of columns) db.prepare(`UPDATE ${table} SET ${column} = replace(${column}, ?, ?) WHERE instr(${column}, ?)`).run(from, to, from);
+        }
+      }
+    }
+  },
 ];
 
 export type Db = DatabaseSync;
@@ -127,7 +162,9 @@ export function openDb(path: string): Db {
   const version = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
   for (let index = version; index < MIGRATIONS.length; index += 1) {
     transaction(db, () => {
-      db.exec(MIGRATIONS[index]!);
+      const migration = MIGRATIONS[index]!;
+      if (typeof migration === "string") db.exec(migration);
+      else migration(db);
       db.exec(`PRAGMA user_version = ${index + 1}`);
     });
   }

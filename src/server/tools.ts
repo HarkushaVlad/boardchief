@@ -265,7 +265,7 @@ tool(
     const { board, cardId } = cardRef(input);
     if (!input.decisionId && !input.text?.trim()) throw new ToolError("Say what was decided: text.");
     const { decision } = await call<{ decision: Decision }>("POST", cardPath(board, cardId, "/decisions"), { ...strip(input), agent });
-    return `${input.decisionId ? "Amended" : "Recorded"} ${decision.id} · boardchief:${board}/${cardId}#${decision.id}.`;
+    return `${input.decisionId ? "Amended" : "Recorded"} ${decision.id} · boardchief:${board}/${decision.cardId}#${decision.id}.`;
   },
 );
 

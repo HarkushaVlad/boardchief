@@ -5,7 +5,7 @@ import { isStatus, type Actor } from "../core/model.ts";
 import { OWNER_VERDICTS, type OwnerVerdict } from "../core/review.ts";
 import { mediaFile, readMedia, saveMedia } from "../core/media.ts";
 import type { Media } from "../core/model.ts";
-import { appendSessionBatch, excerptText, isSessionAgent, readCardLinks, readDecisionLinks, readSessionMessages, readSessionMeta, readSessionWindow, sessionOffsets, type DecisionLink, type SessionAgent } from "../core/sessions.ts";
+import { appendSessionBatch, excerptText, isSessionAgent, readCardLinks, readDecisionLinks, readSessionMessages, readSessionMeta, readSessionWindow, sessionOffsets, type CardSessionLink, type DecisionLink, type SessionAgent } from "../core/sessions.ts";
 import { InvalidError, NotFoundError, Store } from "../core/store.ts";
 import { AccessDenied } from "./access.ts";
 import { mcpEndpoint } from "./mcp.ts";
@@ -72,14 +72,17 @@ export function createApp(store: Store, options: AppOptions) {
     await next();
   });
 
-  // A renamed board's old address, page or API, leads to its new one. Not a permanent redirect:
+  // The old address of a renamed board or of a card with a former id, page or API, leads to the new one. Not a permanent redirect:
   // browsers keep those, and a board can get its old id back.
   app.use("*", async (c, next) => {
     const { pathname, search } = new URL(c.req.url);
-    const [, start, id, rest] = /^(\/b\/|\/api\/boards\/)([^/]+)(.*)$/u.exec(pathname) ?? [];
-    if (start && id) {
-      const current = store.currentBoardId(decodeURIComponent(id));
-      if (current !== decodeURIComponent(id)) return c.redirect(`${start}${encodeURIComponent(current)}${rest}${search}`, 307);
+    const [, start, board, middle, card, rest] = /^(\/b\/|\/api\/boards\/)([^/]+)(?:(\/c\/|\/cards\/)([^/]+))?(.*)$/u.exec(pathname) ?? [];
+    if (start && board) {
+      const boardNow = store.currentBoardId(decodeURIComponent(board));
+      const cardNow = card && store.currentCardId(boardNow, decodeURIComponent(card));
+      if (boardNow !== decodeURIComponent(board) || (card && cardNow !== decodeURIComponent(card))) {
+        return c.redirect(`${start}${encodeURIComponent(boardNow)}${card ? `${middle}${encodeURIComponent(cardNow!)}` : ""}${rest}${search}`, 307);
+      }
     }
     await next();
   });
@@ -347,15 +350,23 @@ export function createApp(store: Store, options: AppOptions) {
     const boardId = c.req.param("board");
     const cardId = c.req.param("card");
     store.card(boardId, cardId);
-    const links = await readCardLinks(sessionsRoot);
+    // Every session with the cards it worked with. A conversation may name a board or a card by a former id.
+    const worked = new Map<string, Map<string, CardSessionLink>>();
+    for (const [id, links] of Object.entries(await readCardLinks(sessionsRoot))) {
+      for (const link of links) {
+        const board = link.board ? store.currentBoardId(link.board) : boardId;
+        const card = `${board}/${store.currentCardId(board, id)}`;
+        const cards = worked.get(link.sessionId) ?? new Map<string, CardSessionLink>();
+        worked.set(link.sessionId, cards);
+        // Named by both ids: the later message is the session's last about the card.
+        if (link.message >= (cards.get(card)?.message ?? 0)) cards.set(card, link);
+      }
+    }
     const sessions = [];
-    for (const link of links[cardId] ?? []) {
-      // A conversation from before a rename names the board's former id.
-      if (link.board && store.currentBoardId(link.board) !== boardId) continue;
-      const meta = await readSessionMeta(sessionsRoot, link.agent, link.sessionId);
-      if (!meta) continue;
-      const others = Object.entries(links).filter(([id, entries]) => id !== cardId && entries.some((entry) => entry.sessionId === link.sessionId)).length;
-      sessions.push({ ...link, title: meta.title, updatedAt: meta.updatedAt, otherCards: others });
+    for (const cards of worked.values()) {
+      const link = cards.get(`${boardId}/${cardId}`);
+      const meta = link && await readSessionMeta(sessionsRoot, link.agent, link.sessionId);
+      if (meta) sessions.push({ ...link, title: meta.title, updatedAt: meta.updatedAt, otherCards: cards.size - 1 });
     }
     sessions.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
     return c.json({ sessions });

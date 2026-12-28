@@ -81,15 +81,16 @@ export function cleanLines(lines: unknown, field: string): string[] {
   return result;
 }
 
+/** A board's id from its title: Latin letters and digits only, so links stay readable; "" when it has none. */
 export function slugify(title: string): string {
   return title
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[̀-ͯ]/gu, "")
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/[^a-z0-9]+/gu, "-")
     .replace(/^-+|-+$/gu, "")
     .slice(0, 64)
-    .replace(/-+$/u, "") || "card";
+    .replace(/-+$/u, "");
 }
 
 function boardFromRow(row: Row): Board {
@@ -158,7 +159,8 @@ export class Store {
   createBoard(input: { id?: string; title: string }, actor: Actor = "owner"): Board {
     const title = text(input.title, "title", MAX_TITLE);
     if (!title) throw new InvalidError("A board needs a title.");
-    const id = input.id ? slugify(input.id) : slugify(title);
+    const id = slugify(input.id ?? title) || (input.id ? "" : `b-${randomBytes(3).toString("hex")}`);
+    if (!id) throw new InvalidError(`${input.id} is not a board id: use Latin letters, digits and dashes.`);
     if (this.db.prepare("SELECT 1 FROM boards WHERE id = ?").get(id)) throw new InvalidError(`A board ${id} already exists.`);
     if (this.currentBoardId(id) !== id) throw new InvalidError(`${id} is the former id of the board ${this.currentBoardId(id)}.`);
     const at = now();
@@ -182,7 +184,7 @@ export class Store {
    */
   renameBoard(from: string, to: string, files: () => void = () => {}, actor: Actor = "owner"): Board {
     this.board(from);
-    if (to !== slugify(to)) throw new InvalidError(`${to} is not a board id: try ${slugify(to)}.`);
+    if (!to || to !== slugify(to)) throw new InvalidError(`${to} is not a board id: use Latin letters, digits and dashes.`);
     if (this.db.prepare("SELECT 1 FROM boards WHERE id = ?").get(to)) throw new InvalidError(`A board ${to} already exists.`);
     const former = this.currentBoardId(to);
     if (former !== to && former !== from) throw new InvalidError(`${to} is the former id of the board ${former}.`);
@@ -229,12 +231,19 @@ export class Store {
     return rows.map((row) => decisionFromRow(row as Row));
   }
 
-  private uniqueCardId(boardId: string, title: string): string {
-    const base = slugify(title);
-    const taken = this.db.prepare("SELECT 1 FROM cards WHERE board_id = ? AND id = ?");
-    let id = base;
-    for (let suffix = 2; taken.get(boardId, id); suffix += 1) id = `${base}-${suffix}`;
-    return id;
+  /** The id a card goes by now, for one it may have had before (from its title, in any alphabet). */
+  currentCardId(boardId: string, id: string): string {
+    const row = this.db.prepare("SELECT card_id FROM former_card_ids WHERE board_id = ? AND id = ?").get(boardId, id) as { card_id: string } | undefined;
+    return row?.card_id ?? id;
+  }
+
+  /** Short, and unique across boards, so a card keeps its id when it moves to another. */
+  private newCardId(): string {
+    const taken = this.db.prepare("SELECT 1 FROM cards WHERE id = ?");
+    for (;;) {
+      const id = `c-${randomBytes(3).toString("hex")}`;
+      if (!taken.get(id)) return id;
+    }
   }
 
   /** Ranks of a column in order, for placing a card at the top, the bottom or between two. */
@@ -277,7 +286,7 @@ export class Store {
     if (!isStatus(status)) throw new InvalidError(`Unknown status ${String(status)}.`);
     const at = now();
     return transaction(this.db, () => {
-      const id = this.uniqueCardId(boardId, title);
+      const id = this.newCardId();
       this.db.prepare(`INSERT INTO cards
         (board_id, id, title, status, rank, goal, done_when, status_note, next_step, details, tags, created_at, updated_at, completed_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
@@ -321,8 +330,7 @@ export class Store {
     if (patch.details !== undefined) changes.details = text(patch.details, "details", 1_000_000);
     if (patch.tags !== undefined) changes.tags = JSON.stringify(cleanLines(patch.tags, "tags"));
     if (patch.blockedBy !== undefined) {
-      if (patch.blockedBy !== null) this.card(boardId, patch.blockedBy);
-      changes.blocked_by = patch.blockedBy;
+      changes.blocked_by = patch.blockedBy === null ? null : this.card(boardId, this.currentCardId(boardId, patch.blockedBy)).id;
     }
     const fields = Object.keys(changes);
     if (!fields.length) return card;
@@ -345,7 +353,7 @@ export class Store {
     if (to.afterId === id) return card;
     const at = now();
     return transaction(this.db, () => {
-      const place = to.afterId !== undefined ? { afterId: to.afterId } : { position: to.position ?? "top" };
+      const place = to.afterId !== undefined ? { afterId: to.afterId && this.currentCardId(boardId, to.afterId) } : { position: to.position ?? "top" };
       const rank = this.rankFor(boardId, to.status, place, id);
       const completedAt = to.status === "done" ? card.completedAt ?? at : to.status === "archived" ? card.completedAt : null;
       this.db.prepare("UPDATE cards SET status = ?, rank = ?, completed_at = ?, updated_at = ? WHERE board_id = ? AND id = ?")
@@ -475,11 +483,11 @@ export class Store {
   /** An agent sorted notes into cards: they leave Unsorted, naming those cards. */
   markSorted(boardId: string, noteIds: string[], cardIds: string[]): UnsortedNote[] {
     if (!noteIds.length) throw new InvalidError("Name the notes you sorted.");
-    for (const cardId of cardIds) this.card(boardId, cardId);
+    const into = cardIds.map((cardId) => this.card(boardId, this.currentCardId(boardId, cardId)).id);
     const notes = noteIds.map((id) => this.unsortedNote(boardId, id));
     const at = now();
     transaction(this.db, () => {
-      for (const note of notes) this.db.prepare("UPDATE unsorted SET sorted_at = ?, sorted_into = ? WHERE board_id = ? AND id = ?").run(at, JSON.stringify(cardIds), boardId, note.id);
+      for (const note of notes) this.db.prepare("UPDATE unsorted SET sorted_at = ?, sorted_into = ? WHERE board_id = ? AND id = ?").run(at, JSON.stringify(into), boardId, note.id);
       this.event(boardId, null, "agent", "unsorted.sort", `Sorted ${notes.length} ${notes.length === 1 ? "note" : "notes"} into ${cardIds.length} ${cardIds.length === 1 ? "card" : "cards"}`);
     });
     return noteIds.map((id) => this.unsortedNote(boardId, id));

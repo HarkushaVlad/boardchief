@@ -26,10 +26,10 @@ const POST_TOOL = /^mcp__hearthbot__(?:post_message|reply)$/u;
 const CHECKLIST_TOOL = /^mcp__hearthbot__update_progress_checklist$/u;
 const DECISION_ID = /\b(d-[0-9a-f]{6})\b/u;
 const COMMIT_LINE = /\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\]/u;
-const CARD_TRAILER = /BoardChief-Card:\s*([a-z0-9][a-z0-9-]*)/u;
+const CARD_TRAILER = /BoardChief-Card:\s*([\p{L}\p{N}][\p{L}\p{N}-]*)/u;
 const RESULT_LIMIT = 4_000;
 /** Raised when transcripts are read differently: titles and links of the whole archive are made again. */
-const READING = 1;
+const READING = 2;
 
 
 export interface SessionBatch {

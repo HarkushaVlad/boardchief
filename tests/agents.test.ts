@@ -76,8 +76,8 @@ test("a local board answers to local names only", async () => {
 test("the owner's notes are read and sorted into cards", async () => {
   const note = store.addUnsorted("iskra", { text: "Темна тема" });
   assert.match((await run("boardchief_unsorted", { board: "iskra" })).text, new RegExp(`${note.id}[\\s\\S]*Темна тема`, "u"));
-  await run("boardchief_create_card", { board: "iskra", title: "Темна тема" });
-  assert.match((await run("boardchief_mark_sorted", { board: "iskra", notes: [note.id], cards: ["темна-тема"] })).text, /Sorted 1 note into 1 card/u);
+  const made = /iskra\/(c-[0-9a-f]{6})/u.exec((await run("boardchief_create_card", { board: "iskra", title: "Темна тема" })).text)![1]!;
+  assert.match((await run("boardchief_mark_sorted", { board: "iskra", notes: [note.id], cards: [made] })).text, /Sorted 1 note into 1 card/u);
   assert.match((await run("boardchief_unsorted", { board: "iskra" })).text, /empty/u);
 });
 
@@ -87,12 +87,12 @@ test("a card goes from start to review, and links lead to the public address", a
   assert.match(noBoard.text, /boardchief_list_boards/u);
 
   const created = await run("boardchief_create_card", { board: "iskra", title: "Wake word", status: "in-progress" });
-  assert.match(created.text, /https:\/\/127\.0\.0\.1:\d+\/b\/iskra\/c\/wake-word/u);
-  await run("boardchief_record_decision", { cardId: "boardchief:iskra/wake-word", text: "One model for both.", by: "owner" });
-  const refused = await run("boardchief_move_card", { board: "iskra", cardId: "wake-word", status: "done" });
+  const id = /https:\/\/127\.0\.0\.1:\d+\/b\/iskra\/c\/(c-[0-9a-f]{6})/u.exec(created.text)![1]!;
+  await run("boardchief_record_decision", { cardId: `boardchief:iskra/${id}`, text: "One model for both.", by: "owner" });
+  const refused = await run("boardchief_move_card", { board: "iskra", cardId: id, status: "done" });
   assert.equal(refused.isError, true);
-  await run("boardchief_ask_owner", { board: "iskra", cardId: "wake-word", note: "Works.", checks: ["Say her name"] });
-  const card = store.card("iskra", "wake-word");
+  await run("boardchief_ask_owner", { board: "iskra", cardId: id, note: "Works.", checks: ["Say her name"] });
+  const card = store.card("iskra", id);
   assert.equal(card.status, "review");
   assert.equal(card.decisions.length, 1);
   assert.match((await run("boardchief_history", { board: "iskra", limit: 1 })).text, /agent:/u);

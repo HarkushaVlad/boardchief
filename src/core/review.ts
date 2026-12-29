@@ -26,6 +26,7 @@ export interface AskInput {
   media?: Media[];
   questions?: Array<{ prompt: string; kind: ReviewQuestion["kind"]; options?: string[]; media?: Media[] }>;
   checks?: Array<string | { text: string; media?: Media[] }>;
+  agent?: string | null;
 }
 
 export interface RespondInput {
@@ -87,7 +88,7 @@ export function ask(previous: Review | null, input: AskInput, at: string): Revie
     checks: newRound
       ? checks.map((check, index) => ({ id: `c${index + 1}`, text: check.text, done: false, problem: null, ...(check.media?.length ? { media: check.media } : {}) }))
       : before.checks.map((check) => (check.problem ? { ...check, problem: null } : check)),
-    thread: appended(before.thread, { at, by: "agent", kind: "note", text: note ?? askedLine(questions.length, checks.length), ...(input.media?.length ? { media: input.media } : {}) }),
+    thread: appended(before.thread, { at, by: "agent", kind: "note", text: note ?? askedLine(questions.length, checks.length), ...(input.media?.length ? { media: input.media } : {}), ...(input.agent ? { agent: input.agent } : {}) }),
   };
 }
 

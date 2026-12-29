@@ -312,16 +312,16 @@ tool(
       kind: z.enum(["choice", "yes-no", "text"]),
       options: z.array(z.string()).optional().describe("For choice: 2–8 options; the owner may answer in their own words instead. With variants attached, name each option after its caption."),
       media: mediaSchema.describe("The variants to choose between, or what the question is about."),
-    })).optional().describe("What the owner decides."),
+    })).optional().describe("Decisions only (choice, yes-no, or open text when you need a specific value like a name or URL). Never use text questions to ask whether something looks good or works — put those in checks."),
     checks: z.array(z.union([
       z.string(),
       z.object({ text: z.string(), media: mediaSchema.describe("What it should look like.") }),
-    ])).optional().describe("Steps the owner tries, one action each: only what you could not check yourself."),
+    ])).optional().describe("Steps or results the owner verifies, one per item (works / problem with feedback): anything you ask \"does this work or look right?\"."),
   },
   write,
   async (input) => {
     const { board, cardId } = cardRef(input);
-    const { card } = await call<{ card: Card }>("POST", cardPath(board, cardId, "/review/ask"), strip(input));
+    const { card } = await call<{ card: Card }>("POST", cardPath(board, cardId, "/review/ask"), { ...strip(input), agent });
     return `${cardReference(board, card)} is in Review, waiting on the owner: ${cardUrl(board, card.id)} (Swipeview: ${cardUrl(board, card.id)}/swipeview)`;
   },
 );

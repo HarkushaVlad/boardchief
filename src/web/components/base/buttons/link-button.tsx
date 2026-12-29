@@ -109,7 +109,7 @@ export function LinkButton({
   const content = (
     <>
       {Leading ? <Leading className={cx(styles.icon[size], directionalIconClass(Leading))} aria-hidden /> : null}
-      {children !== undefined && children !== null && <span>{children}</span>}
+      {children !== undefined && children !== null && <span className="min-w-0">{children}</span>}
       {Trailing ? <Trailing className={cx(styles.icon[size], directionalIconClass(Trailing))} aria-hidden /> : null}
     </>
   );

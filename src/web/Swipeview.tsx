@@ -28,9 +28,10 @@ import {
 import { STATUS_LABELS, type Card, type Media, type Status } from "../core/model.ts";
 import { useNavigationType, useSearchParams } from "react-router";
 import { api, apiUrl, boardPath, cardApi, cardPath, send, useBoard } from "./api.ts";
+import { AgentIcon, agentName } from "./Conversation.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { AttachButton, MediaRow, useAttach } from "./Media.tsx";
-import { allSwipeviewPath, draftSaysSomething, emptyDraft, keepDraft, keptDraft, responseBody, latestAgentMedia, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
+import { allSwipeviewPath, draftSaysSomething, emptyDraft, keepDraft, keptDraft, responseBody, latestAgent, latestAgentMedia, latestAgentNote, stepsFor, waitsOnOwner, type ReviewDraft, type ReviewStep } from "./review.ts";
 import { sortCards } from "./sorting.ts";
 import { PageMessage, reportProblem, RouteButton, RouteLink, SectionLabel, STATUS_ICONS, useGoBack, useShortcuts } from "./ui.tsx";
 
@@ -347,11 +348,11 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     if (!entryStep) return null;
     return (
       <>
-        <div className="flex min-w-0 items-center gap-2">
-          <RouteLink to={cardPath(boardId, entry.id)} variant="secondary" trailingIcon={RiExternalLinkLine} title={entry.title} className="min-w-0 max-w-full justify-start text-text-primary">
-            <span className="min-w-0 truncate">{entry.title}</span>
+        <div className="flex min-w-0 items-start gap-2">
+          <RouteLink to={cardPath(boardId, entry.id)} variant="secondary" trailingIcon={RiExternalLinkLine} className="min-w-0 justify-start whitespace-normal text-start text-text-primary">
+            {entry.title}
           </RouteLink>
-          <span className="ms-auto shrink-0 text-caption-1-regular text-text-tertiary tabular-nums">{at.step + 1} / {entrySteps.length}</span>
+          <span className="ms-auto shrink-0 pt-0.5 text-caption-1-regular text-text-tertiary tabular-nums">{at.step + 1} / {entrySteps.length}</span>
         </div>
         <ProgressTrack size="sm" percentage={(at.step / Math.max(1, entrySteps.length - 1)) * 100} aria-label="Steps of this card" />
         <AgentNote boardId={boardId} card={entry} />
@@ -445,6 +446,7 @@ function AgentNote({ boardId, card }: { boardId: string; card: Card }) {
   const [open, setOpen] = useState(false);
   const note = latestAgentNote(card);
   const media = latestAgentMedia(card);
+  const agent = latestAgent(card);
   if (!note && !media.length) return null;
   const long = Boolean(note && (note.length > 160 || note.includes("\n")));
   return (
@@ -457,7 +459,7 @@ function AgentNote({ boardId, card }: { boardId: string; card: Card }) {
         setOpen((value) => !value);
       }}
     >
-      <span className="flex items-center gap-1.5 text-caption-1-medium text-text-secondary"><RiRobot2Line size={13} aria-hidden="true" />The agent says</span>
+      <span className="flex items-center gap-1.5 text-caption-1-medium text-text-secondary"><AgentIcon agent={agent ?? ""} size={13} />{agent ? `${agentName(agent)} says` : "The agent says"}</span>
       {note ? <Markdown className={cx("text-body-2-regular", long && !open && "max-h-11 overflow-hidden [mask-image:linear-gradient(to_bottom,black_55%,transparent)]")}>{note}</Markdown> : null}
       {long ? <LinkButton variant="secondary" size="xs" className="justify-self-start" onClick={() => setOpen((value) => !value)}>{open ? "Less" : "More"}</LinkButton> : null}
       <MediaRow boardId={boardId} media={media} compact />
@@ -541,7 +543,7 @@ function labelsOf(step: ReviewStep, progress: Progress): { left: string | null; 
   const text = progress.text.trim();
   if (step.kind === "question") {
     if (step.question.kind === "yes-no") return { left: "No", right: "Yes" };
-    if (step.question.kind === "text") return { left: "Skip", right: "Send" };
+    if (step.question.kind === "text") return { left: text ? null : "Skip", right: "Send" };
     return { left: "Skip", right: "Next" };
   }
   if (step.kind === "check") return { left: text ? "Send problem" : "Problem", right: "Works" };
@@ -647,9 +649,10 @@ function StepBody({ boardId, card, step, progress, refusal, onText, onPick, onMe
     const pick = (value: string) => {
       if (value === OWN) { setOwnOpen(true); onPick(null); } else { setOwnOpen(false); onPick(value); }
     };
+    const agent = latestAgent(card);
     return (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3" onDragOver={attach.onDragOver} onDrop={attach.onDrop}>
-        <Kicker icon={RiQuestionLine}>The agent asks</Kicker>
+        <Kicker icon={RiQuestionLine}>{agent ? `${agentName(agent)} asks` : "The agent asks"}</Kicker>
         <h2 className={prompt}>{question.prompt}</h2>
         <MediaRow boardId={boardId} media={question.media ?? []} labels />
         {question.kind === "choice" ? needed(<>

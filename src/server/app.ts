@@ -248,6 +248,7 @@ export function createApp(store: Store, options: AppOptions) {
       media: await attached(boardId, body.media),
       questions: questions?.map((question) => defined(question)),
       checks: checks?.map((check) => (typeof check === "string" ? check : defined(check))),
+      agent: typeof body.agent === "string" && /^[a-z0-9-]{1,40}$/u.test(body.agent) ? body.agent : undefined,
     }), "agent");
     return c.json({ card });
   });

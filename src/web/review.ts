@@ -119,3 +119,14 @@ export function latestAgentNote(card: Card): string | null {
   }
   return null;
 }
+
+/** Which agent posted the latest agent turn in this review, if recorded. */
+export function latestAgent(card: Card): string | null {
+  const thread = card.review?.thread ?? [];
+  for (let index = thread.length - 1; index >= 0; index -= 1) {
+    const turn = thread[index]!;
+    if (turn.by === "owner") return null;
+    if (turn.agent) return turn.agent;
+  }
+  return null;
+}

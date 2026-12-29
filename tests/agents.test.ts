@@ -28,7 +28,7 @@ before(async () => {
   const port: number = await new Promise((done) => { server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, (info) => done(info.port)); });
   base = `http://127.0.0.1:${port}`;
   client = new Client({ name: "test", version: "1" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(base), { requestInit: { headers: { ...signedIn, "x-forwarded-proto": "https" } } }) as never);
+  await client.connect(new StreamableHTTPClientTransport(new URL(base), { requestInit: { headers: { ...signedIn, "x-forwarded-proto": "https", "user-agent": "claude-code/2.0" } } }) as never);
 });
 
 after(async () => {
@@ -97,6 +97,7 @@ test("a card goes from start to review, and links lead to the public address", a
   await run("boardchief_ask_owner", { board: "iskra", cardId: id, note: "Works.", checks: ["Say her name"] });
   const card = store.card("iskra", id);
   assert.equal(card.status, "review");
+  assert.equal(card.review?.thread.at(-1)?.agent, "claude-code");
   assert.equal(card.decisions.length, 1);
   assert.match((await run("boardchief_history", { board: "iskra", limit: 1 })).text, /agent:/u);
 });

@@ -96,6 +96,8 @@ export interface ReviewTurn {
   media?: Media[];
   /** The owner said it in a conversation with the agent, which recorded it here. */
   inChat?: true;
+  /** The agent that posted this turn (claude-code, codex, …); absent for the owner's and older ones. */
+  agent?: string | null;
 }
 
 /** The conversation between the agent and the owner on a card in Review. */

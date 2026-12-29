@@ -347,8 +347,10 @@ export function Swipeview({ boardId, cardId }: { boardId: string; cardId?: strin
     if (!entryStep) return null;
     return (
       <>
-        <div className="flex items-center gap-2">
-          <RouteLink to={cardPath(boardId, entry.id)} variant="secondary" trailingIcon={RiExternalLinkLine} className="min-w-0 text-text-primary">{entry.title}</RouteLink>
+        <div className="flex min-w-0 items-center gap-2">
+          <RouteLink to={cardPath(boardId, entry.id)} variant="secondary" trailingIcon={RiExternalLinkLine} title={entry.title} className="min-w-0 max-w-full justify-start text-text-primary">
+            <span className="min-w-0 truncate">{entry.title}</span>
+          </RouteLink>
           <span className="ms-auto shrink-0 text-caption-1-regular text-text-tertiary tabular-nums">{at.step + 1} / {entrySteps.length}</span>
         </div>
         <ProgressTrack size="sm" percentage={(at.step / Math.max(1, entrySteps.length - 1)) * 100} aria-label="Steps of this card" />

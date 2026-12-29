@@ -386,7 +386,7 @@ function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWith
             </ComboBox>
             {blocker ? (
               <p className="flex items-center gap-1.5 text-body-2-regular text-text-secondary">
-                Waits for <RouteLink to={cardPathOf(boardId, blocker.id)} variant="secondary" size="xs" className="min-w-0 truncate">{blocker.title}</RouteLink>
+                Waits for <RouteLink to={cardPathOf(boardId, blocker.id)} variant="secondary" size="xs" title={blocker.title} className="min-w-0 justify-start"><span className="min-w-0 truncate">{blocker.title}</span></RouteLink>
                 <LinkButton variant="secondary" size="xs" leadingIcon={RiCloseLine} className="ms-auto" onClick={() => onSave({ blockedBy: null })}>Unblock</LinkButton>
               </p>
             ) : null}

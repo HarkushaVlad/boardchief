@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { STATUS_LABELS, STATUSES, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
+import { cardReference, STATUS_LABELS, STATUSES, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
 import { boardPath, cardApi, cardPath as cardPathOf, send, useBoard, useCard, useCardSessions } from "./api.ts";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { Chip } from "@/components/base/badges/chip";
 import { TextField } from "@/components/base/input/input";
 import { Textarea, TextareaBase } from "@/components/base/textarea/textarea";
-import { RiAddLine, RiArrowDownSLine, RiArrowGoBackLine, RiArrowLeftLine, RiArrowUpSLine, RiChat3Line, RiCheckLine, RiCheckboxBlankCircleLine, RiCloseLine, RiDeleteBinLine, RiErrorWarningLine, RiGitCommitLine, RiPencilLine, RiPriceTag3Line, RiUserLine } from "@remixicon/react";
+import { RiAddLine, RiArrowDownSLine, RiArrowGoBackLine, RiArrowLeftLine, RiArrowUpSLine, RiChat3Line, RiCheckLine, RiCheckboxBlankCircleLine, RiCloseLine, RiDeleteBinLine, RiErrorWarningLine, RiFileCopyLine, RiGitCommitLine, RiPencilLine, RiPriceTag3Line, RiUserLine } from "@remixicon/react";
 import { AlertDialog, ModalTrigger } from "@/components/base/modal/modal";
 import { Select, SelectItem } from "@/components/base/select/select";
 import type { DecisionLink } from "../core/conversation.ts";
@@ -16,6 +16,7 @@ import { Markdown } from "./Markdown.tsx";
 import { Accordion, AccordionItem } from "@/components/base/accordion/accordion";
 import { ComboBox, ComboBoxItem } from "@/components/base/combobox/combobox";
 import { Tag, TagGroup } from "@/components/base/tag-group/tag-group";
+import { toast } from "@/components/base/toast/toast";
 import { cx } from "@/utils/cx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 import { cardSwipeviewPath, responseBody } from "./review.ts";
@@ -44,12 +45,22 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
   if (!card) return <PageMessage loading>Loading the card…</PageMessage>;
 
   const patch = (body: Record<string, unknown>) => act(() => send(cardApi(boardId, cardId), "PATCH", body));
+  const reference = cardReference(card.boardId, card);
+
+  async function copyCard() {
+    try {
+      await navigator.clipboard.writeText(reference);
+      toast.success("Card reference copied");
+    } catch (failure) {
+      reportProblem(failure, "Could not copy card reference");
+    }
+  }
 
   return (
     <main className="mx-auto grid w-full max-w-215 grid-cols-[minmax(0,1fr)] content-start gap-4 px-4 pt-2 pb-16">
-      <header className="sticky top-0 z-10 flex items-center gap-2 bg-background-full py-2">
-        <Button variant="secondary" size="small" iconOnly leadingIcon={RiArrowLeftLine} aria-label="Back to the board" onClick={back} />
-        <span className="flex-1" />
+      <header className="sticky top-0 z-10 flex items-center gap-1.5 bg-background-full py-2 sm:gap-2">
+        <Button variant="secondary" size="small" className="me-auto" iconOnly leadingIcon={RiArrowLeftLine} aria-label="Back to the board" onClick={back} />
+        <Button variant="secondary" size="small" className="shrink-0" leadingIcon={RiFileCopyLine} aria-label="Copy card" title="Copy card reference for chat" onClick={copyCard}>Copy</Button>
         <Select aria-label="Column" size="sm" value={card.status} onChange={(key) => act(() => send(cardApi(boardId, cardId, "/move"), "POST", { status: key as Status }))}>
           {STATUSES.map((status) => {
             const Icon = STATUS_ICONS[status];

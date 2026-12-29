@@ -134,6 +134,10 @@ export interface CardWithDecisions extends Card {
   decisions: Decision[];
 }
 
+export function cardReference(boardId: string, card: Pick<Card, "id" | "title">): string {
+  return `“${card.title}” · boardchief:${boardId}/${card.id}`;
+}
+
 export interface BoardEvent {
   id: number;
   boardId: string;

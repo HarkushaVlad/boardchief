@@ -3,7 +3,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ContentBlock } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { STATUS_LABELS, STATUSES, type Board, type BoardEvent, type Card, type CardWithDecisions, type Decision, type Media, type UnsortedNote, type Status } from "../core/model.ts";
+import { cardReference, STATUS_LABELS, STATUSES, type Board, type BoardEvent, type Card, type CardWithDecisions, type Decision, type Media, type UnsortedNote, type Status } from "../core/model.ts";
 import type { DecisionLink, SessionMeta } from "../core/sessions.ts";
 
 /** A mistake the agent can put right: its message is the tool's answer. */
@@ -47,7 +47,6 @@ export function registerTools(server: McpServer, { base: BASE, call, agent, show
 
 const boardUrl = (board: string) => `${BASE}/b/${enc(board)}`;
 const cardUrl = (board: string, card: string) => `${BASE}/b/${enc(board)}/c/${enc(card)}`;
-const reference = (board: string, card: Card) => `“${card.title}” · boardchief:${board}/${card.id}`;
 
 function oneLine(text: string, max: number) {
   const line = text.replace(/\s+/gu, " ").trim();
@@ -208,7 +207,7 @@ tool(
     const board = pickBoard(input);
     if (input.status === "done") throw new ToolError("Only the owner marks cards done: create it in another column.");
     const { card } = await call<{ card: Card }>("POST", `/boards/${enc(board)}/cards`, strip(input));
-    return `Created ${reference(board, card)} in ${STATUS_LABELS[card.status]}.\n${cardUrl(board, card.id)}`;
+    return `Created ${cardReference(board, card)} in ${STATUS_LABELS[card.status]}.\n${cardUrl(board, card.id)}`;
   },
 );
 
@@ -226,7 +225,7 @@ tool(
   async (input) => {
     const { board, cardId } = cardRef(input);
     const { card } = await call<{ card: Card }>("PATCH", cardPath(board, cardId), strip(input));
-    return `Updated ${reference(board, card)}.`;
+    return `Updated ${cardReference(board, card)}.`;
   },
 );
 
@@ -244,7 +243,7 @@ tool(
   async (input) => {
     const { board, cardId } = cardRef(input);
     const { card } = await call<{ card: Card }>("POST", cardPath(board, cardId, "/move"), strip(input));
-    return `${reference(board, card)} is in ${STATUS_LABELS[card.status]}.`;
+    return `${cardReference(board, card)} is in ${STATUS_LABELS[card.status]}.`;
   },
 );
 
@@ -320,7 +319,7 @@ tool(
   async (input) => {
     const { board, cardId } = cardRef(input);
     const { card } = await call<{ card: Card }>("POST", cardPath(board, cardId, "/review/ask"), strip(input));
-    return `${reference(board, card)} is in Review, waiting on the owner: ${cardUrl(board, card.id)} (Swipeview: ${cardUrl(board, card.id)}/swipeview)`;
+    return `${cardReference(board, card)} is in Review, waiting on the owner: ${cardUrl(board, card.id)} (Swipeview: ${cardUrl(board, card.id)}/swipeview)`;
   },
 );
 
@@ -345,7 +344,7 @@ tool(
       comment: input.comment ?? null,
       inChat: true,
     });
-    return `${reference(board, card)}: the owner's reply is on the card${card.status === "done" ? ", and it is Done" : ""}. ${cardUrl(board, card.id)}`;
+    return `${cardReference(board, card)}: the owner's reply is on the card${card.status === "done" ? ", and it is Done" : ""}. ${cardUrl(board, card.id)}`;
   },
 );
 

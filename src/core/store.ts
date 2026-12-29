@@ -23,6 +23,7 @@ import { ask, respond, type AskInput, type RespondInput } from "./review.ts";
 export { NotFoundError, InvalidError };
 
 const MAX_TITLE = 200;
+const MAX_BRANCH = 200;
 const MAX_TEXT = 4000;
 const MAX_DECISION = 1200;
 
@@ -111,6 +112,7 @@ function cardFromRow(row: Row): Card {
     details: row.details as string,
     tags: JSON.parse(row.tags as string) as string[],
     blockedBy: (row.blocked_by as string | null) ?? null,
+    branch: (row.branch as string | null) ?? null,
     review: row.review ? JSON.parse(row.review as string) as Review : null,
     createdAt: row.created_at as string,
     updatedAt: row.updated_at as string,
@@ -278,6 +280,7 @@ export class Store {
     nextStep?: string | null;
     details?: string;
     tags?: string[];
+    branch?: string | null;
   }, actor: Actor = "owner"): Card {
     this.board(boardId);
     const title = text(input.title, "title", MAX_TITLE);
@@ -288,8 +291,8 @@ export class Store {
     return transaction(this.db, () => {
       const id = this.newCardId();
       this.db.prepare(`INSERT INTO cards
-        (board_id, id, title, status, rank, goal, done_when, status_note, next_step, details, tags, created_at, updated_at, completed_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        (board_id, id, title, status, rank, goal, done_when, status_note, next_step, details, tags, branch, created_at, updated_at, completed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         boardId, id, title, status,
         this.rankFor(boardId, status, { position: input.position ?? "top" }),
         input.goal === undefined ? null : briefText(input.goal, "goal"),
@@ -298,6 +301,7 @@ export class Store {
         input.nextStep === undefined ? null : briefText(input.nextStep, "nextStep"),
         input.details === undefined ? "" : text(input.details, "details", 1_000_000),
         JSON.stringify(input.tags ? cleanLines(input.tags, "tags") : []),
+        input.branch === undefined ? null : optionalText(input.branch, "branch", MAX_BRANCH),
         at, at, status === "done" ? at : null,
       );
       this.event(boardId, id, actor, "card.create", `Created ${title}`);
@@ -315,6 +319,7 @@ export class Store {
     details?: string;
     tags?: string[];
     blockedBy?: string | null;
+    branch?: string | null;
   }, actor: Actor = "owner"): Card {
     const card = this.card(boardId, id);
     const changes: Record<string, unknown> = {};
@@ -332,6 +337,7 @@ export class Store {
     if (patch.blockedBy !== undefined) {
       changes.blocked_by = patch.blockedBy === null ? null : this.card(boardId, this.currentCardId(boardId, patch.blockedBy)).id;
     }
+    if (patch.branch !== undefined) changes.branch = optionalText(patch.branch, "branch", MAX_BRANCH);
     const fields = Object.keys(changes);
     if (!fields.length) return card;
     const at = now();
@@ -345,20 +351,22 @@ export class Store {
   }
 
   /** Moves a card to a column, at the top or after a given card (null = first). */
-  moveCard(boardId: string, id: string, to: { status: Status; afterId?: string | null; position?: "top" | "bottom" }, actor: Actor = "owner"): Card {
+  moveCard(boardId: string, id: string, to: { status: Status; afterId?: string | null; position?: "top" | "bottom"; branch?: string | null }, actor: Actor = "owner"): Card {
     const card = this.card(boardId, id);
     if (!isStatus(to.status)) throw new InvalidError(`Unknown status ${String(to.status)}.`);
     // Only the owner closes work: an agent asks in Review and the owner marks it done.
     if (actor === "agent" && to.status === "done" && card.status !== "done") throw new InvalidError("Only the owner marks a card done. Ask the owner to review it instead (ask_owner).");
     if (to.afterId === id) return card;
+    const branch = to.branch === undefined ? card.branch : optionalText(to.branch, "branch", MAX_BRANCH);
     const at = now();
     return transaction(this.db, () => {
       const place = to.afterId !== undefined ? { afterId: to.afterId && this.currentCardId(boardId, to.afterId) } : { position: to.position ?? "top" };
       const rank = this.rankFor(boardId, to.status, place, id);
       const completedAt = to.status === "done" ? card.completedAt ?? at : to.status === "archived" ? card.completedAt : null;
-      this.db.prepare("UPDATE cards SET status = ?, rank = ?, completed_at = ?, updated_at = ? WHERE board_id = ? AND id = ?")
-        .run(to.status, rank, completedAt, at, boardId, id);
+      this.db.prepare("UPDATE cards SET status = ?, rank = ?, branch = ?, completed_at = ?, updated_at = ? WHERE board_id = ? AND id = ?")
+        .run(to.status, rank, branch, completedAt, at, boardId, id);
       if (to.status !== card.status) this.event(boardId, id, actor, "card.move", `Moved ${card.title} to ${to.status}`);
+      if (branch !== card.branch) this.event(boardId, id, actor, "card.update", `Changed branch of ${card.title}`);
       this.touchBoard(boardId, at);
       return this.card(boardId, id);
     });

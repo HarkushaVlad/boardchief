@@ -133,6 +133,7 @@ export function createApp(store: Store, options: AppOptions) {
       nextStep: nullableString(body.nextStep),
       details: typeof body.details === "string" ? body.details : undefined,
       tags: stringList(body.tags),
+      branch: nullableString(body.branch),
     }), actorOf(body));
     return c.json({ card }, 201);
   });
@@ -148,6 +149,7 @@ export function createApp(store: Store, options: AppOptions) {
       details: typeof body.details === "string" ? body.details : undefined,
       tags: stringList(body.tags),
       blockedBy: nullableString(body.blockedBy),
+      branch: nullableString(body.branch),
     }), actorOf(body));
     return c.json({ card });
   });
@@ -167,6 +169,7 @@ export function createApp(store: Store, options: AppOptions) {
       status: body.status,
       afterId: nullableString(body.afterId),
       position: body.position === "bottom" ? "bottom" as const : body.position === "top" ? "top" as const : undefined,
+      branch: nullableString(body.branch),
     }), actorOf(body));
     return c.json({ card });
   });

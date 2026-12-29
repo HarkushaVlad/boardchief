@@ -124,6 +124,8 @@ export interface Card {
   details: string;
   tags: string[];
   blockedBy: string | null;
+  /** Git branch the card's work lives on, when not on the default branch. */
+  branch: string | null;
   review: Review | null;
   createdAt: string;
   updatedAt: string;

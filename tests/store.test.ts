@@ -181,3 +181,18 @@ test("Unsorted notes wait until an agent sorts them into cards", () => {
   store.removeUnsorted("iskra", second.id);
   assert.deepEqual(store.unsortedCount(), {});
 });
+
+test("cards remember their git branch, and several cards may share one", () => {
+  const store = fresh();
+  const a = store.createCard("iskra", { title: "First", branch: "feat/voice" });
+  const b = store.createCard("iskra", { title: "Second" });
+  assert.equal(a.branch, "feat/voice");
+  assert.equal(b.branch, null);
+
+  const moved = store.moveCard("iskra", b.id, { status: "in-progress", branch: "feat/voice" }, "agent");
+  assert.equal(moved.branch, "feat/voice");
+  assert.equal(store.card("iskra", a.id).branch, "feat/voice");
+
+  const cleared = store.updateCard("iskra", a.id, { branch: null });
+  assert.equal(cleared.branch, null);
+});

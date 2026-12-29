@@ -85,3 +85,18 @@ test("Antigravity hears the same, as the JSON its hooks answer with", async () =
   assert.equal(await told(prompt), null);
   assert.deepEqual(JSON.parse(await hook({ hookEventName: "Stop", conversationId: "a1" }, project)), { decision: "" });
 });
+
+test("SessionStart announces active cards linked to the current git branch", async () => {
+  const repo = join(dir, "repo");
+  mkdirSync(join(repo, ".boardchief"), { recursive: true });
+  writeFileSync(join(repo, ".boardchief", "project.json"), JSON.stringify({ board: "iskra" }));
+  await promisify(execFile)("git", ["init", "-b", "feat/audio", repo]);
+
+  const first = store.createCard("iskra", { title: "Mic gain", status: "in-progress", branch: "feat/audio" });
+  const second = store.createCard("iskra", { title: "Noise gate", status: "review", branch: "feat/audio" });
+  store.createCard("iskra", { title: "Old audio", status: "done", branch: "feat/audio" });
+
+  const out = await hook("SessionStart", repo);
+  assert.match(out, new RegExp(`Current branch \`feat/audio\` is linked to[\\s\\S]*${first.id}[\\s\\S]*${second.id}`, "u"));
+  assert.doesNotMatch(out, /Old audio/u);
+});

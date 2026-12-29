@@ -88,6 +88,9 @@ test("a card goes from start to review, and links lead to the public address", a
 
   const created = await run("boardchief_create_card", { board: "iskra", title: "Wake word", status: "in-progress" });
   const id = /https:\/\/127\.0\.0\.1:\d+\/b\/iskra\/c\/(c-[0-9a-f]{6})/u.exec(created.text)![1]!;
+  await run("boardchief_move_card", { board: "iskra", cardId: id, status: "in-progress", branch: "feat/wake-word" });
+  assert.match((await run("boardchief_get_card", { board: "iskra", cardId: id })).text, /branch: feat\/wake-word/u);
+  assert.match((await run("boardchief_get_board", { board: "iskra", query: "feat/wake-word" })).text, /Wake word \[branch: feat\/wake-word\]/u);
   await run("boardchief_record_decision", { cardId: `boardchief:iskra/${id}`, text: "One model for both.", by: "owner" });
   const refused = await run("boardchief_move_card", { board: "iskra", cardId: id, status: "done" });
   assert.equal(refused.isError, true);

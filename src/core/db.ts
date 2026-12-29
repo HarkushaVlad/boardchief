@@ -151,6 +151,11 @@ const MIGRATIONS: Array<string | ((db: Db) => void)> = [
       }
     }
   },
+  // Git branch the card's work lives on, when not on the default branch.
+  (db) => {
+    const columns = db.prepare("PRAGMA table_info(cards)").all() as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === "branch")) db.exec("ALTER TABLE cards ADD COLUMN branch TEXT");
+  },
 ];
 
 export type Db = DatabaseSync;

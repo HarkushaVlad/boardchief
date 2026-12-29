@@ -14,7 +14,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card } from "../src/core/model.ts";
-import { BASE, call, enc, findProject } from "./connection.ts";
+import { BASE, call, currentBranch, enc, findProject } from "./connection.ts";
 import { lastFailure, syncInBackground } from "./sync.ts";
 
 interface Input {
@@ -103,6 +103,9 @@ async function orientation(board: string): Promise<string> {
     for (const { card, turn } of unseen(cards, seen)) seen[card.id] = turn.at;
     writeSeen(seen);
     const answered = cards.filter((card) => card.review?.waitingOn === "agent");
+    const branch = currentBranch(cwd);
+    const onBranch = branch ? cards.filter((card) => card.branch === branch && card.status !== "done" && card.status !== "archived") : [];
+    if (onBranch.length) lines.push(`Current branch \`${branch}\` is linked to ${onBranch.map((card) => `“${card.title}” (boardchief:${board}/${card.id}, ${card.status})`).join("; ")}: read ${onBranch.length === 1 ? "it" : "each"} with boardchief_get_card before working.`);
     if (unsorted) lines.push(`Unsorted on the board holds ${unsorted} ${unsorted === 1 ? "note" : "notes"} to sort into cards: sort them (boardchief_unsorted) when the owner asks.`);
     if (answered.length) lines.push(`The owner answered on ${answered.map((card) => `“${card.title}” (boardchief:${board}/${card.id}, ${card.status === "todo" ? "sent back to Todo" : "in Review"})`).join("; ")}: read each with boardchief_get_card before working on it.`);
   } catch (failure) {

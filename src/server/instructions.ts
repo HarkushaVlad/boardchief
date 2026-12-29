@@ -13,7 +13,7 @@ Write cards in ${language}: titles, every part, decisions, review notes, questio
 
 Working a card:
 1. Read it (boardchief_get_card). If the owner answered in its review, act on the answers first.
-2. Move it to In Progress when you start.
+2. Move it to In Progress when you start (pass branch if working on a separate git branch).
 3. Keep Status and Next step true while you work. Record a decision the moment it is made (boardchief_record_decision), with the why.
 4. End commits for the card with the trailer "BoardChief-Card: <card id>".
 5. Hand it over with boardchief_ask_owner once the card's work is finished (its Done when is met), or when you cannot go on without the owner. Not after each change: small changes and back-and-forth in the conversation are just your replies. Steps only for what the owner must try and you could not check yourself; none is fine. Questions only where the owner decides. If the result can be seen, attach a screenshot or a short video as proof; if the owner picks between looks, attach each variant to the question.

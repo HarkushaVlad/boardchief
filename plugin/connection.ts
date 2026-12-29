@@ -131,3 +131,12 @@ export function projectDirs(cwd: string): string[] {
   return [...new Set([cwd, git("--show-toplevel"), common ? dirname(common) : null].filter((dir): dir is string => Boolean(dir)))];
 }
 
+/** The git branch checked out in `cwd`, or null when detached or not a git checkout. */
+export function currentBranch(cwd: string): string | null {
+  try {
+    return execFileSync("git", ["-C", cwd, "branch", "--show-current"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+

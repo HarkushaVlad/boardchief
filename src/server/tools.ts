@@ -57,6 +57,7 @@ function tile(card: Card): string {
   const flags = [
     card.review?.waitingOn === "owner" ? "waiting on the owner" : card.review?.waitingOn === "agent" ? "the owner answered: read its review" : null,
     card.blockedBy ? `blocked by ${card.blockedBy}` : null,
+    card.branch ? `branch: ${card.branch}` : null,
     card.tags.length ? card.tags.join(", ") : null,
   ].filter(Boolean);
   const next = card.nextStep ? `\n    next: ${oneLine(card.nextStep, 140)}` : "";
@@ -75,7 +76,7 @@ function decisionLine(decision: Decision, link: DecisionLink | undefined) {
 function fullCard(board: string, card: CardWithDecisions, links: Record<string, DecisionLink>, files: Record<string, ShownFile> = {}): string {
   const parts = [
     `# ${card.title}`,
-    `boardchief:${board}/${card.id} · ${STATUS_LABELS[card.status]}${card.tags.length ? ` · tags: ${card.tags.join(", ")}` : ""}${card.blockedBy ? ` · blocked by ${card.blockedBy}` : ""}`,
+    `boardchief:${board}/${card.id} · ${STATUS_LABELS[card.status]}${card.branch ? ` · branch: ${card.branch}` : ""}${card.tags.length ? ` · tags: ${card.tags.join(", ")}` : ""}${card.blockedBy ? ` · blocked by ${card.blockedBy}` : ""}`,
     `link: ${cardUrl(board, card.id)}`,
     `## Goal\n${card.goal ?? "(not set)"}`,
     `## Done when\n${card.doneWhen.length ? card.doneWhen.map((line) => `- ${line}`).join("\n") : "(not set)"}`,
@@ -128,6 +129,7 @@ const layout = {
   nextStep: z.string().nullable().optional().describe("The one next action, one short sentence (at most 160 characters)."),
   details: z.string().optional().describe("Only what git and the code do not hold, in Markdown: measurements, links, open questions. No lists of commits or files. Replaces the old details."),
   tags: z.array(z.string()).optional().describe('Replaces the tags. "owner" when the owner must act, "agent" when an agent can.'),
+  branch: z.string().nullable().optional().describe("Git branch this card's work lives on, when not on the default branch (null to clear)."),
 };
 const strip = <T extends { board?: unknown; cardId?: unknown }>({ board: _board, cardId: _card, ...rest }: T) => rest;
 
@@ -162,7 +164,7 @@ tool(
     const words = (input.query ?? "").toLowerCase().split(/\s+/u).filter(Boolean);
     const matches = (card: Card) => {
       if (!words.length) return true;
-      const text = [card.id, card.title, card.goal, card.statusNote, card.nextStep, ...card.tags].join(" ").toLowerCase();
+      const text = [card.id, card.title, card.goal, card.statusNote, card.nextStep, card.branch, ...card.tags].join(" ").toLowerCase();
       return words.every((word) => text.includes(word));
     };
     const shown: Status[] = input.status ?? (words.length ? [...STATUSES] : ["in-progress", "review", "todo", "backlog"]);
@@ -231,13 +233,14 @@ tool(
 
 tool(
   "boardchief_move_card",
-  "Move a card to a column: top, bottom, or after another card. In Progress when you start it. Finished work goes through boardchief_ask_owner; only the owner moves a card to Done.",
+  "Move a card to a column: top, bottom, or after another card. In Progress when you start it (pass branch when working on a separate git branch). Finished work goes through boardchief_ask_owner; only the owner moves a card to Done.",
   {
     ...where,
     cardId: cardIdSchema,
     status: statusSchema.describe("The column."),
     afterId: z.string().nullable().optional().describe("Put it right after this card in the column; null for first."),
     position: z.enum(["top", "bottom"]).optional().describe("Top or bottom of the column, when afterId is not given."),
+    branch: layout.branch,
   },
   write,
   async (input) => {

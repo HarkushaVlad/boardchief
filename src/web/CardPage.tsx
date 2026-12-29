@@ -5,9 +5,9 @@ import { boardPath, cardApi, cardPath as cardPathOf, send, useBoard, useCard, us
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { Chip } from "@/components/base/badges/chip";
-import { TextField } from "@/components/base/input/input";
+import { Input, TextField } from "@/components/base/input/input";
 import { Textarea, TextareaBase } from "@/components/base/textarea/textarea";
-import { RiAddLine, RiArrowDownSLine, RiArrowGoBackLine, RiArrowLeftLine, RiArrowUpSLine, RiChat3Line, RiCheckLine, RiCheckboxBlankCircleLine, RiCloseLine, RiDeleteBinLine, RiErrorWarningLine, RiFileCopyLine, RiGitCommitLine, RiPencilLine, RiPriceTag3Line, RiUserLine } from "@remixicon/react";
+import { RiAddLine, RiArrowDownSLine, RiArrowGoBackLine, RiArrowLeftLine, RiArrowUpSLine, RiChat3Line, RiCheckLine, RiCheckboxBlankCircleLine, RiCloseLine, RiDeleteBinLine, RiErrorWarningLine, RiFileCopyLine, RiGitBranchLine, RiGitCommitLine, RiPencilLine, RiPriceTag3Line, RiUserLine } from "@remixicon/react";
 import { AlertDialog, ModalTrigger } from "@/components/base/modal/modal";
 import { Select, SelectItem } from "@/components/base/select/select";
 import type { DecisionLink } from "../core/conversation.ts";
@@ -303,6 +303,8 @@ function Decisions({ boardId, card, conversations, onSave, onWithdraw }: { board
 function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWithDecisions; onSave: (body: Record<string, unknown>) => void }) {
   const { data } = useBoard(boardId);
   const [input, setInput] = useState("");
+  const [branch, setBranch] = useState(card.branch ?? "");
+  useEffect(() => setBranch(card.branch ?? ""), [card.branch]);
   const cards = data?.cards ?? [];
   const known = [...new Set(["owner", "agent", ...cards.flatMap((entry) => entry.tags)])].filter((tag) => !card.tags.includes(tag)).sort();
   const others = cards.filter((entry) => entry.id !== card.id && entry.status !== "archived");
@@ -312,8 +314,12 @@ function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWith
     setInput("");
     if (clean && !card.tags.includes(clean)) onSave({ tags: [...card.tags, clean] });
   }
+  function saveBranch() {
+    const clean = branch.trim() || null;
+    if (clean !== card.branch) onSave({ branch: clean });
+  }
   return (
-    <Panel title="Tags and blockers">
+    <Panel title="Tags, branch and blockers">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid content-start gap-2">
           <TagGroup aria-label="Tags" size="small" items={card.tags.map((tag) => ({ id: tag }))} emptyState={<span className="text-body-2-regular text-text-tertiary">No tags yet</span>} onRemove={(keys) => onSave({ tags: card.tags.filter((tag) => !keys.has(tag)) })}>
@@ -342,25 +348,49 @@ function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWith
             </ComboBox>
           </div>
         </div>
-        <div className="grid content-start gap-2">
-          <ComboBox
-            label="Blocked by"
-            placeholder="Nothing: pick a card"
-            size="small"
-            leadingIcon={RiErrorWarningLine}
-            selectedKey={card.blockedBy}
-            onSelectionChange={(key) => onSave({ blockedBy: key === null ? null : String(key) })}
-            defaultItems={others}
-            emptyMessage="No card by that name"
-          >
-            {(entry) => <ComboBoxItem id={entry.id} textValue={entry.title}>{entry.title}</ComboBoxItem>}
-          </ComboBox>
-          {blocker ? (
-            <p className="flex items-center gap-1.5 text-body-2-regular text-text-secondary">
-              Waits for <RouteLink to={cardPathOf(boardId, blocker.id)} variant="secondary" size="xs" className="min-w-0 truncate">{blocker.title}</RouteLink>
-              <LinkButton variant="secondary" size="xs" leadingIcon={RiCloseLine} className="ms-auto" onClick={() => onSave({ blockedBy: null })}>Unblock</LinkButton>
-            </p>
-          ) : null}
+        <div className="grid content-start gap-3">
+          <div className="grid content-start gap-1.5">
+            <Input
+              label="Git branch"
+              placeholder="None (default branch)"
+              size="small"
+              leadingIcon={RiGitBranchLine}
+              inputDir="ltr"
+              inputClassName="font-mono"
+              value={branch}
+              onChange={setBranch}
+              onBlur={saveBranch}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") { event.preventDefault(); saveBranch(); }
+                if (event.key === "Escape") { setBranch(card.branch ?? ""); event.currentTarget.blur(); }
+              }}
+            />
+            {card.branch ? (
+              <p className="flex items-center">
+                <LinkButton variant="secondary" size="xs" leadingIcon={RiCloseLine} onClick={() => onSave({ branch: null })}>Clear branch</LinkButton>
+              </p>
+            ) : null}
+          </div>
+          <div className="grid content-start gap-2">
+            <ComboBox
+              label="Blocked by"
+              placeholder="Nothing: pick a card"
+              size="small"
+              leadingIcon={RiErrorWarningLine}
+              selectedKey={card.blockedBy}
+              onSelectionChange={(key) => onSave({ blockedBy: key === null ? null : String(key) })}
+              defaultItems={others}
+              emptyMessage="No card by that name"
+            >
+              {(entry) => <ComboBoxItem id={entry.id} textValue={entry.title}>{entry.title}</ComboBoxItem>}
+            </ComboBox>
+            {blocker ? (
+              <p className="flex items-center gap-1.5 text-body-2-regular text-text-secondary">
+                Waits for <RouteLink to={cardPathOf(boardId, blocker.id)} variant="secondary" size="xs" className="min-w-0 truncate">{blocker.title}</RouteLink>
+                <LinkButton variant="secondary" size="xs" leadingIcon={RiCloseLine} className="ms-auto" onClick={() => onSave({ blockedBy: null })}>Unblock</LinkButton>
+              </p>
+            ) : null}
+          </div>
         </div>
       </div>
       <p className="mt-3 text-caption-1-regular text-text-tertiary">“Your turn” and “Blocked” set themselves: Your turn while the review waits on you, Blocked while Blocked by names a card.</p>
@@ -369,18 +399,32 @@ function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWith
 }
 
 /**
- * Under the title: the card's tags and what blocks it, at a glance. "Tags" opens the editor right
- * below, at the top of the card.
+ * Under the title: the card's branch, tags and what blocks it, at a glance. Clicking the toggle
+ * opens the editor right below, at the top of the card.
  */
 function TagsRow({ boardId, card, onSave }: { boardId: string; card: CardWithDecisions; onSave: (body: Record<string, unknown>) => void }) {
   const [editing, setEditing] = useState(false);
+  async function copyBranch() {
+    if (!card.branch) return;
+    try {
+      await navigator.clipboard.writeText(card.branch);
+      toast.success("Branch copied");
+    } catch (failure) {
+      reportProblem(failure, "Could not copy branch");
+    }
+  }
   return (
     <>
       <div className="-mt-2 flex flex-wrap items-center gap-1.5 ps-3">
+        {card.branch ? (
+          <Button variant="secondary" size="xs" leadingIcon={RiGitBranchLine} className="max-w-full font-mono" title="Copy branch name" onClick={copyBranch}>
+            <span dir="ltr" className="truncate">{card.branch}</span>
+          </Button>
+        ) : null}
         {card.tags.map((tag) => <Chip key={tag} variant="caption" color={tagColor(tag)} className="gap-1"><RiPriceTag3Line size={12} aria-hidden="true" />{tag}</Chip>)}
         {card.blockedBy ? <Chip variant="caption" color="rose" className="gap-1"><RiErrorWarningLine size={12} aria-hidden="true" />Blocked</Chip> : null}
         <LinkButton variant="secondary" size="xs" leadingIcon={editing ? RiCloseLine : RiPriceTag3Line} aria-expanded={editing} onClick={() => setEditing((value) => !value)}>
-          {editing ? "Close" : card.tags.length || card.blockedBy ? "Edit tags" : "Add tags"}
+          {editing ? "Close" : card.tags.length || card.blockedBy || card.branch ? "Edit" : "Add tags"}
         </LinkButton>
       </div>
       {editing ? <TagsEditor boardId={boardId} card={card} onSave={onSave} /> : null}

@@ -12,7 +12,7 @@ export function instructions(): string {
 Write cards in ${language}: titles, every part, decisions, review notes, questions and steps. Keep code, paths, commands, ids and the board's own words (column and button names such as Review, Swipeview) as they are.` : ""}
 
 Working a card:
-1. Read it (boardchief_get_card). If the owner answered in its review, act on the answers first.
+1. Read it (boardchief_get_card). If the owner answered in its review, act on the answers first. When the owner says they sent cards back, check the cards this chat or branch worked on first, unless the owner asks for others.
 2. Move it to In Progress when you start (pass branch if working on a separate git branch).
 3. Keep Status and Next step true while you work. Record a decision the moment it is made (boardchief_record_decision), with the why.
 4. End commits for the card with the trailer "BoardChief-Card: <card id>".

@@ -106,9 +106,20 @@ export function createApp(store: Store, options: AppOptions) {
     return c.json({ board: store.createBoard(defined({ id: typeof body.id === "string" ? body.id : undefined, title: String(body.title ?? "") })) }, 201);
   });
 
-  api.get("/boards/:board", (c) => {
+  api.get("/boards/:board", async (c) => {
     const boardId = c.req.param("board");
-    return c.json({ board: store.board(boardId), cards: store.cards(boardId), decisions: store.decisions(boardId), unsorted: store.unsorted(boardId).length });
+    const session = c.req.query("session")?.trim();
+    const cards = store.cards(boardId);
+    let sessionCards: string[] | undefined;
+    if (session) {
+      const links = await readCardLinks(sessionsRoot);
+      const ids = new Set<string>();
+      for (const [cardId, entries] of Object.entries(links)) {
+        if (entries.some((entry) => entry.sessionId === session)) ids.add(store.currentCardId(boardId, cardId));
+      }
+      sessionCards = cards.filter((card) => ids.has(card.id)).map((card) => card.id);
+    }
+    return c.json({ board: store.board(boardId), cards, decisions: store.decisions(boardId), unsorted: store.unsorted(boardId).length, ...(sessionCards ? { sessionCards } : {}) });
   });
 
   api.get("/boards/:board/cards/:card", async (c) => {

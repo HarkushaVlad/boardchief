@@ -100,3 +100,23 @@ test("SessionStart announces active cards linked to the current git branch", asy
   assert.match(out, new RegExp(`Current branch \`feat/audio\` is linked to[\\s\\S]*${first.id}[\\s\\S]*${second.id}`, "u"));
   assert.doesNotMatch(out, /Old audio/u);
 });
+
+test("a session linked to a card or branch only hears owner answers for its own cards", async () => {
+  const mine = store.createCard("iskra", { title: "My card", status: "in-progress" }, "agent");
+  const other = store.createCard("iskra", { title: "Other thread card", status: "in-progress" }, "agent");
+  store.askOwner("iskra", mine.id, { note: "Ready." }, "agent");
+  store.askOwner("iskra", other.id, { note: "Ready." }, "agent");
+  store.respondToReview("iskra", mine.id, { verdict: "send-back", comment: "Fix mine." });
+  store.respondToReview("iskra", other.id, { verdict: "send-back", comment: "Fix other." });
+
+  mkdirSync(join(dir, "sessions"), { recursive: true });
+  writeFileSync(join(dir, "sessions", "links.json"), JSON.stringify({
+    version: 1,
+    decisions: {},
+    cards: { [mine.id]: [{ agent: "claude-code", sessionId: "s-mine", board: "iskra", message: 1, at: null }] },
+  }));
+
+  const news = await hook({ hook_event_name: "UserPromptSubmit", session_id: "s-mine" }, project);
+  assert.match(news, /My card/u);
+  assert.doesNotMatch(news, /Other thread card/u);
+});

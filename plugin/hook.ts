@@ -51,10 +51,18 @@ const FILES = join(import.meta.dirname, "files.ts");
 
 /** The board's cards and Unsorted count, or a failure after 3 s: a hook must not hold the agent up. */
 function readBoard(board: string) {
+  const query = event.session ? `?session=${enc(event.session)}` : "";
   return Promise.race([
-    call<{ cards: Card[]; unsorted: number }>("GET", `/boards/${enc(board)}`),
+    call<{ cards: Card[]; unsorted: number; sessionCards?: string[] }>("GET", `/boards/${enc(board)}${query}`),
     new Promise<never>((_, reject) => setTimeout(() => reject(new Error("the board did not answer in 3 s")), 3_000)),
   ]);
+}
+
+/** Cards that belong to this chat: ones this session worked with, or linked to the current git branch. */
+function ownCardIds(cards: Card[], sessionCards: string[] | undefined, branch: string | null): Set<string> {
+  const own = new Set(sessionCards ?? []);
+  if (branch) for (const card of cards) if (card.branch === branch) own.add(card.id);
+  return own;
 }
 
 /** When this session last heard of each card's owner turns: the newest turn it was told about. */
@@ -87,7 +95,11 @@ function unseen(cards: Card[], seen: Record<string, string>) {
 
 async function ownerNews(board: string): Promise<string | null> {
   const seen = readSeen();
-  const found = unseen((await readBoard(board)).cards, seen);
+  const { cards, sessionCards } = await readBoard(board);
+  const own = ownCardIds(cards, sessionCards, currentBranch(cwd));
+  const all = unseen(cards, seen);
+  // Once a session belongs to specific card(s) or a card's branch, only report answers for those cards.
+  const found = own.size ? all.filter(({ card }) => own.has(card.id)) : all;
   if (!found.length) return null;
   for (const { card, turn } of found) seen[card.id] = turn.at;
   writeSeen(seen);
@@ -97,14 +109,17 @@ async function ownerNews(board: string): Promise<string | null> {
 async function orientation(board: string): Promise<string> {
   const lines = [`This project plans its work on the BoardChief board \`${board}\` (${BASE}/b/${enc(board)}): use the boardchief_* tools, and read a card before working on it.`];
   try {
-    const { cards, unsorted } = await readBoard(board);
+    const { cards, unsorted, sessionCards } = await readBoard(board);
+    const branch = currentBranch(cwd);
+    const own = ownCardIds(cards, sessionCards, branch);
+    const onBranch = branch ? cards.filter((card) => card.branch === branch && card.status !== "done" && card.status !== "archived") : [];
+    const answeredAll = cards.filter((card) => card.review?.waitingOn === "agent");
+    // In a branch/session that already owns specific cards, don't pull in unrelated threads' reviews.
+    const answered = own.size ? answeredAll.filter((card) => own.has(card.id)) : answeredAll;
     // What the orientation tells is heard: the first prompt does not repeat it.
     const seen = readSeen();
-    for (const { card, turn } of unseen(cards, seen)) seen[card.id] = turn.at;
+    for (const { card, turn } of unseen(cards, seen)) if (!own.size || own.has(card.id)) seen[card.id] = turn.at;
     writeSeen(seen);
-    const answered = cards.filter((card) => card.review?.waitingOn === "agent");
-    const branch = currentBranch(cwd);
-    const onBranch = branch ? cards.filter((card) => card.branch === branch && card.status !== "done" && card.status !== "archived") : [];
     if (onBranch.length) lines.push(`Current branch \`${branch}\` is linked to ${onBranch.map((card) => `“${card.title}” (boardchief:${board}/${card.id}, ${card.status})`).join("; ")}: read ${onBranch.length === 1 ? "it" : "each"} with boardchief_get_card before working.`);
     if (unsorted) lines.push(`Unsorted on the board holds ${unsorted} ${unsorted === 1 ? "note" : "notes"} to sort into cards: sort them (boardchief_unsorted) when the owner asks.`);
     if (answered.length) lines.push(`The owner answered on ${answered.map((card) => `“${card.title}” (boardchief:${board}/${card.id}, ${card.status === "todo" ? "sent back to Todo" : "in Review"})`).join("; ")}: read each with boardchief_get_card before working on it.`);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { cardReference, STATUS_LABELS, STATUSES, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
+import { Radio as AriaRadio, RadioGroup as AriaRadioGroup } from "react-aria-components";
+import { CARD_COLOR_LABELS, CARD_COLORS, CARD_TYPE_LABELS, CARD_TYPES, cardReference, STATUS_LABELS, STATUSES, type CardColor, type CardType, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
 import { boardPath, cardApi, cardPath as cardPathOf, send, useBoard, useCard, useCardSessions } from "./api.ts";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
@@ -20,7 +21,7 @@ import { toast } from "@/components/base/toast/toast";
 import { cx } from "@/utils/cx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 import { cardSwipeviewPath, responseBody } from "./review.ts";
-import { PageMessage, Panel, reportProblem, RouteLink, STATUS_ICONS, useGoBack } from "./ui.tsx";
+import { CARD_COLOR_CHIP, CARD_COLOR_DOT, CARD_TYPE_ICONS, PageMessage, Panel, reportProblem, RouteLink, STATUS_ICONS, useGoBack } from "./ui.tsx";
 
 function formatDay(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
@@ -326,7 +327,87 @@ function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWith
     if (clean !== card.branch) onSave({ branch: clean });
   }
   return (
-    <Panel title="Tags, branch, commits and blockers">
+    <Panel title="Type, color, tags, branch, commits and blockers">
+      <div className="mb-4 grid gap-2.5">
+        <AriaRadioGroup
+          aria-label="Card type"
+          orientation="horizontal"
+          value={card.type ?? ""}
+          onChange={(value) => onSave({ type: value ? (value as CardType) : null })}
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          <span className="me-1 min-w-10 text-caption-1-medium text-text-secondary">Type</span>
+          <AriaRadio
+            value=""
+            className={({ isSelected, isFocusVisible }) => cx(
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption-1-medium transition-colors duration-150 outline-none",
+              isSelected
+                ? "border-accent-500 bg-background-secondary-default text-text-primary"
+                : "border-border-button-default bg-background-primary-default text-text-secondary hover:border-border-button-hover hover:bg-background-secondary-hover",
+              isFocusVisible && "ring-2 ring-border-focus-ring",
+            )}
+          >
+            None
+          </AriaRadio>
+          {CARD_TYPES.map((type) => {
+            const Icon = CARD_TYPE_ICONS[type];
+            return (
+              <AriaRadio
+                key={type}
+                value={type}
+                className={({ isSelected, isFocusVisible }) => cx(
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption-1-medium transition-colors duration-150 outline-none",
+                  isSelected
+                    ? "border-accent-500 bg-background-secondary-default text-text-primary"
+                    : "border-border-button-default bg-background-primary-default text-text-secondary hover:border-border-button-hover hover:bg-background-secondary-hover",
+                  isFocusVisible && "ring-2 ring-border-focus-ring",
+                )}
+              >
+                <Icon size={12} aria-hidden="true" className="shrink-0 text-foreground-icon-tertiary" />
+                {CARD_TYPE_LABELS[type]}
+              </AriaRadio>
+            );
+          })}
+        </AriaRadioGroup>
+        <AriaRadioGroup
+          aria-label="Card color"
+          orientation="horizontal"
+          value={card.color ?? ""}
+          onChange={(value) => onSave({ color: value ? (value as CardColor) : null })}
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          <span className="me-1 min-w-10 text-caption-1-medium text-text-secondary">Color</span>
+          <AriaRadio
+            value=""
+            className={({ isSelected, isFocusVisible }) => cx(
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption-1-medium transition-colors duration-150 outline-none",
+              isSelected
+                ? "border-accent-500 bg-background-secondary-default text-text-primary"
+                : "border-border-button-default bg-background-primary-default text-text-secondary hover:border-border-button-hover hover:bg-background-secondary-hover",
+              isFocusVisible && "ring-2 ring-border-focus-ring",
+            )}
+          >
+            <span className="size-2.5 rounded-full border border-border-button-hover bg-background-primary-default" aria-hidden="true" />
+            None
+          </AriaRadio>
+          {CARD_COLORS.map((color) => (
+            <AriaRadio
+              key={color}
+              value={color}
+              className={({ isSelected, isFocusVisible }) => cx(
+                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption-1-medium transition-colors duration-150 outline-none",
+                isSelected
+                  ? "border-accent-500 bg-background-secondary-default text-text-primary"
+                  : "border-border-button-default bg-background-primary-default text-text-secondary hover:border-border-button-hover hover:bg-background-secondary-hover",
+                isFocusVisible && "ring-2 ring-border-focus-ring",
+              )}
+            >
+              <span className={cx("size-2.5 rounded-full", CARD_COLOR_DOT[color])} aria-hidden="true" />
+              {CARD_COLOR_LABELS[color]}
+            </AriaRadio>
+          ))}
+        </AriaRadioGroup>
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid content-start gap-3">
           <div className="grid content-start gap-2">
@@ -447,6 +528,21 @@ function TagsRow({ boardId, card, onSave }: { boardId: string; card: CardWithDec
   return (
     <>
       <div className="-mt-2 flex flex-wrap items-center gap-1.5 ps-3">
+        {card.type ? (() => {
+          const TypeIcon = CARD_TYPE_ICONS[card.type];
+          return (
+            <Chip variant="caption" color="soft" className="gap-1">
+              <TypeIcon size={12} aria-hidden="true" />
+              {CARD_TYPE_LABELS[card.type]}
+            </Chip>
+          );
+        })() : null}
+        {card.color ? (
+          <Chip variant="caption" color={CARD_COLOR_CHIP[card.color]} className="gap-1.5">
+            <span className={cx("size-2 rounded-full", CARD_COLOR_DOT[card.color])} aria-hidden="true" />
+            {CARD_COLOR_LABELS[card.color]}
+          </Chip>
+        ) : null}
         {card.branch ? (
           <Button variant="secondary" size="xs" leadingIcon={RiGitBranchLine} className="max-w-full font-mono" title="Copy branch name" onClick={copyBranch}>
             <span dir="ltr" className="truncate">{card.branch}</span>
@@ -480,8 +576,8 @@ function TagsRow({ boardId, card, onSave }: { boardId: string; card: CardWithDec
         ) : null}
         {card.tags.map((tag) => <Chip key={tag} variant="caption" color="neutral" className="gap-1"><RiPriceTag3Line size={12} aria-hidden="true" />{tag}</Chip>)}
         {card.blockedBy ? <Chip variant="caption" color="rose" className="gap-1"><RiErrorWarningLine size={12} aria-hidden="true" />Blocked</Chip> : null}
-        <LinkButton variant="secondary" size="xs" leadingIcon={editing ? RiCloseLine : RiPriceTag3Line} aria-expanded={editing} onClick={() => setEditing((value) => !value)}>
-          {editing ? "Close" : card.tags.length || card.blockedBy || card.branch || card.commits.length ? "Edit" : "Add tags"}
+        <LinkButton variant="secondary" size="xs" leadingIcon={editing ? RiCloseLine : RiPencilLine} aria-expanded={editing} onClick={() => setEditing((value) => !value)}>
+          {editing ? "Close" : "Edit"}
         </LinkButton>
       </div>
       {editing ? <TagsEditor boardId={boardId} card={card} onSave={onSave} /> : null}

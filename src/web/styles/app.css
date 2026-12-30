@@ -1,8 +1,36 @@
-/* BoardChief's own additions to BoardUI's foundations: the Inter font (self-hosted) and a full-height root. */
+/* BoardChief's own additions to BoardUI's foundations: the Inter font (self-hosted), card color tints and a full-height root. */
 @import "@fontsource-variable/inter";
 
 :root {
   --font-inter: "Inter Variable";
+  --card-tint-mix: 45%;
+  --card-tint-hover-mix: 65%;
+  --card-border-mix: 32%;
+  --card-border-hover-mix: 52%;
+}
+
+.dark {
+  --card-tint-mix: 85%;
+  --card-tint-hover-mix: 100%;
+  --card-border-mix: 35%;
+  --card-border-hover-mix: 55%;
+}
+
+[data-card-color="red"]    { --_card-bg: var(--color-status-rose-background);   --_card-accent: var(--color-status-rose-text); }
+[data-card-color="orange"] { --_card-bg: var(--color-status-orange-background); --_card-accent: var(--color-status-orange-text); }
+[data-card-color="yellow"] { --_card-bg: var(--color-status-yellow-background); --_card-accent: var(--color-status-yellow-text); }
+[data-card-color="green"]  { --_card-bg: var(--color-status-lime-background);   --_card-accent: var(--color-status-lime-text); }
+[data-card-color="blue"]   { --_card-bg: var(--color-status-blue-background);   --_card-accent: var(--color-status-blue-text); }
+[data-card-color="purple"] { --_card-bg: var(--color-status-purple-background); --_card-accent: var(--color-status-purple-text); }
+
+[data-card-color] {
+  background-color: color-mix(in srgb, var(--_card-bg) var(--card-tint-mix), var(--color-background-primary-default));
+  border-color: color-mix(in srgb, var(--_card-accent) var(--card-border-mix), var(--color-separator-border));
+}
+
+[data-card-color]:hover {
+  background-color: color-mix(in srgb, var(--_card-bg) var(--card-tint-hover-mix), var(--color-background-primary-hover));
+  border-color: color-mix(in srgb, var(--_card-accent) var(--card-border-hover-mix), var(--color-border-button-hover));
 }
 
 #root {

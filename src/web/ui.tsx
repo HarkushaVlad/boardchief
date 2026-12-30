@@ -1,6 +1,7 @@
 // Small pieces the pages share, built from BoardUI parts and tokens.
-import { RiArchiveLine, RiCheckboxBlankCircleLine, RiCheckboxCircleLine, RiEyeLine, RiInboxLine, RiProgress4Line, type RemixiconComponentType } from "@remixicon/react";
-import type { Status } from "../core/model.ts";
+import type { ChipColor } from "@/components/base/badges/chip";
+import { RiArchiveLine, RiBugLine, RiCheckboxBlankCircleLine, RiCheckboxCircleLine, RiEyeLine, RiFileTextLine, RiInboxLine, RiLightbulbLine, RiLoopLeftLine, RiProgress4Line, RiSparklingLine, RiToolsLine, type RemixiconComponentType } from "@remixicon/react";
+import type { CardColor, CardType, Status } from "../core/model.ts";
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { useHref, useLinkClickHandler, useNavigate } from "react-router";
 import { ButtonLink } from "@/components/base/buttons/button";
@@ -93,6 +94,35 @@ export function useShortcuts(handler: (event: KeyboardEvent) => boolean | void) 
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 }
+
+/** Semantic BoardUI chip colors and swatch dot classes for each fixed card color. */
+export const CARD_COLOR_CHIP: Record<CardColor, ChipColor> = {
+  red: "rose",
+  orange: "orange",
+  yellow: "yellow",
+  green: "lime",
+  blue: "blue",
+  purple: "purple",
+};
+
+export const CARD_COLOR_DOT: Record<CardColor, string> = {
+  red: "bg-status-rose-text",
+  orange: "bg-status-orange-text",
+  yellow: "bg-status-yellow-text",
+  green: "bg-status-lime-text",
+  blue: "bg-status-blue-text",
+  purple: "bg-status-purple-text",
+};
+
+/** Quiet icon per card type, shown without accent color on tiles and card headers. */
+export const CARD_TYPE_ICONS: Record<CardType, RemixiconComponentType> = {
+  feature: RiSparklingLine,
+  bug: RiBugLine,
+  refactor: RiLoopLeftLine,
+  chore: RiToolsLine,
+  docs: RiFileTextLine,
+  idea: RiLightbulbLine,
+};
 
 /** One icon per column, everywhere a status shows: where a card is, at a glance. */
 export const STATUS_ICONS: Record<Status, RemixiconComponentType> = {

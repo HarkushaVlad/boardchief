@@ -172,6 +172,16 @@ const MIGRATIONS: Array<string | ((db: Db) => void)> = [
       if (filtered.length !== tags.length) update.run(JSON.stringify(filtered), row.board_id, row.id);
     }
   },
+  // Optional card color for visual grouping on the board.
+  (db) => {
+    const columns = db.prepare("PRAGMA table_info(cards)").all() as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === "color")) db.exec("ALTER TABLE cards ADD COLUMN color TEXT");
+  },
+  // Card type (feature, bug, refactor, chore, docs, idea).
+  (db) => {
+    const columns = db.prepare("PRAGMA table_info(cards)").all() as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === "type")) db.exec("ALTER TABLE cards ADD COLUMN type TEXT");
+  },
 ];
 
 export type Db = DatabaseSync;

@@ -215,3 +215,37 @@ test("retired owner and agent tags are stripped on create and update", () => {
   const updated = store.updateCard("iskra", card.id, { tags: ["owner", "AGENT", "ui"] });
   assert.deepEqual(updated.tags, ["ui"]);
 });
+
+test("cards default to no color, accept fixed colors, clear back to null, and reject unknown colors", () => {
+  const store = fresh();
+  const plain = store.createCard("iskra", { title: "Plain" });
+  assert.equal(plain.color, null);
+
+  const blue = store.createCard("iskra", { title: "Colored", color: "Blue" });
+  assert.equal(blue.color, "blue");
+
+  const red = store.updateCard("iskra", plain.id, { color: "red" }, "agent");
+  assert.equal(red.color, "red");
+
+  const cleared = store.updateCard("iskra", red.id, { color: null });
+  assert.equal(cleared.color, null);
+
+  assert.throws(() => store.updateCard("iskra", plain.id, { color: "magenta" }), InvalidError);
+});
+
+test("cards default to no type, accept fixed types, clear back to null, and reject unknown types", () => {
+  const store = fresh();
+  const plain = store.createCard("iskra", { title: "Plain" });
+  assert.equal(plain.type, null);
+
+  const bug = store.createCard("iskra", { title: "Crash on start", type: "Bug" });
+  assert.equal(bug.type, "bug");
+
+  const refactor = store.updateCard("iskra", plain.id, { type: "refactor" }, "agent");
+  assert.equal(refactor.type, "refactor");
+
+  const cleared = store.updateCard("iskra", refactor.id, { type: null });
+  assert.equal(cleared.type, null);
+
+  assert.throws(() => store.updateCard("iskra", plain.id, { type: "epic" }), InvalidError);
+});

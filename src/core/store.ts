@@ -3,11 +3,17 @@
 import { randomBytes } from "node:crypto";
 import { transaction, type Db } from "./db.ts";
 import {
+  CARD_COLORS,
+  CARD_TYPES,
+  isCardColor,
+  isCardType,
   isStatus,
   type Actor,
   type Board,
   type BoardEvent,
   type Card,
+  type CardColor,
+  type CardType,
   type CardWithDecisions,
   type Decision,
   type UnsortedNote,
@@ -89,6 +95,20 @@ function cleanTags(tags: unknown): string[] {
   return cleanLines(tags, "tags").filter((tag) => !RETIRED_TAGS.has(tag.toLowerCase()));
 }
 
+function cleanColor(value: unknown): CardColor | null {
+  if (value === null || value === undefined || value === "") return null;
+  const normalized = text(value, "color", 20).toLowerCase();
+  if (!isCardColor(normalized)) throw new InvalidError(`Unknown color “${normalized}”. Use one of: ${CARD_COLORS.join(", ")}.`);
+  return normalized;
+}
+
+function cleanType(value: unknown): CardType | null {
+  if (value === null || value === undefined || value === "") return null;
+  const normalized = text(value, "type", 20).toLowerCase();
+  if (!isCardType(normalized)) throw new InvalidError(`Unknown card type “${normalized}”. Use one of: ${CARD_TYPES.join(", ")}.`);
+  return normalized;
+}
+
 function cleanCommits(commits: unknown): string[] {
   if (!Array.isArray(commits)) throw new InvalidError("commits must be a list.");
   const seen = new Set<string>();
@@ -133,6 +153,8 @@ function cardFromRow(row: Row): Card {
     nextStep: (row.next_step as string | null) ?? null,
     details: row.details as string,
     tags: JSON.parse(row.tags as string) as string[],
+    type: isCardType(row.type) ? row.type : null,
+    color: isCardColor(row.color) ? row.color : null,
     blockedBy: (row.blocked_by as string | null) ?? null,
     branch: (row.branch as string | null) ?? null,
     commits: JSON.parse((row.commits as string | null) ?? "[]") as string[],
@@ -303,6 +325,8 @@ export class Store {
     nextStep?: string | null;
     details?: string;
     tags?: string[];
+    type?: string | null;
+    color?: string | null;
     branch?: string | null;
     commits?: string[];
   }, actor: Actor = "owner"): Card {
@@ -315,8 +339,8 @@ export class Store {
     return transaction(this.db, () => {
       const id = this.newCardId();
       this.db.prepare(`INSERT INTO cards
-        (board_id, id, title, status, rank, goal, done_when, status_note, next_step, details, tags, branch, commits, created_at, updated_at, completed_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        (board_id, id, title, status, rank, goal, done_when, status_note, next_step, details, tags, type, color, branch, commits, created_at, updated_at, completed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         boardId, id, title, status,
         this.rankFor(boardId, status, { position: input.position ?? "top" }),
         input.goal === undefined ? null : briefText(input.goal, "goal"),
@@ -325,6 +349,8 @@ export class Store {
         input.nextStep === undefined ? null : briefText(input.nextStep, "nextStep"),
         input.details === undefined ? "" : text(input.details, "details", 1_000_000),
         JSON.stringify(input.tags ? cleanTags(input.tags) : []),
+        input.type === undefined ? null : cleanType(input.type),
+        input.color === undefined ? null : cleanColor(input.color),
         input.branch === undefined ? null : optionalText(input.branch, "branch", MAX_BRANCH),
         JSON.stringify(input.commits ? cleanCommits(input.commits) : []),
         at, at, status === "done" ? at : null,
@@ -343,6 +369,8 @@ export class Store {
     nextStep?: string | null;
     details?: string;
     tags?: string[];
+    type?: string | null;
+    color?: string | null;
     blockedBy?: string | null;
     branch?: string | null;
     commits?: string[];
@@ -360,6 +388,8 @@ export class Store {
     if (patch.nextStep !== undefined) changes.next_step = briefText(patch.nextStep, "nextStep");
     if (patch.details !== undefined) changes.details = text(patch.details, "details", 1_000_000);
     if (patch.tags !== undefined) changes.tags = JSON.stringify(cleanTags(patch.tags));
+    if (patch.type !== undefined) changes.type = cleanType(patch.type);
+    if (patch.color !== undefined) changes.color = cleanColor(patch.color);
     if (patch.blockedBy !== undefined) {
       changes.blocked_by = patch.blockedBy === null ? null : this.card(boardId, this.currentCardId(boardId, patch.blockedBy)).id;
     }

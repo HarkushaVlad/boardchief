@@ -70,6 +70,12 @@ paste or drop onto a field), and the agent gets those files with the card.
 **Tags**: optional free topic words on a card. "Your turn" and "Blocked" are states, not tags:
 the board shows them from the review and from Blocked by.
 
+**Type**: what kind of card it is (`feature`, `bug`, `refactor`, `chore`, `docs`, `idea`). Shown
+quietly on board tiles and editable on the card page; used instead of putting card kinds in tags.
+
+**Color**: optional card tint on the board (`red`, `orange`, `yellow`, `green`, `blue`, `purple`;
+none by default) for visual grouping or highlighting.
+
 **Branch**: the git branch a card's work lives on, when not on the default branch. Any readable
 name; several cards may share one.
 

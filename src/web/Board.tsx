@@ -21,8 +21,8 @@ import { Kbd } from "@/components/base/kbd/kbd";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { cx } from "@/utils/cx";
-import { PageMessage, reportProblem, RouteLink, STATUS_ICONS, useShortcuts } from "./ui.tsx";
-import { STATUS_LABELS, STATUSES, type Card, type Status } from "../core/model.ts";
+import { CARD_TYPE_ICONS, PageMessage, reportProblem, RouteLink, STATUS_ICONS, useShortcuts } from "./ui.tsx";
+import { CARD_TYPE_LABELS, STATUS_LABELS, STATUSES, type Card, type Status } from "../core/model.ts";
 import { cardApi, cardPath, DEMO, send, useBoard, type BoardData } from "./api.ts";
 import { UnsortedButton } from "./Unsorted.tsx";
 import { Chip } from "@/components/base/badges/chip";
@@ -407,10 +407,12 @@ function SortableTile({ card, boardId }: { card: Card; boardId: string }) {
 
 function CardTile({ card, boardId, lifted = false }: { card: Card; boardId: string; lifted?: boolean }) {
   const yourTurn = card.status === "review" && card.review?.waitingOn === "owner";
+  const TypeIcon = card.type ? CARD_TYPE_ICONS[card.type] : null;
   return (
     <Link
       to={cardPath(boardId, card.id)}
       draggable={false}
+      data-card-color={card.color ?? undefined}
       className={cx(
         "flex flex-col gap-1 rounded-2xl border bg-background-primary-default px-3 py-2.5 outline-none select-none [-webkit-touch-callout:none]",
         "transition-[background-color,border-color] duration-150 hover:border-border-button-hover hover:bg-background-primary-hover",
@@ -423,10 +425,16 @@ function CardTile({ card, boardId, lifted = false }: { card: Card; boardId: stri
         {card.title}
       </span>
       {card.nextStep ? <span className="line-clamp-2 text-caption-1-regular text-text-secondary">{card.nextStep}</span> : null}
-      {yourTurn || card.blockedBy || card.tags.length ? (
-        <span className="mt-0.5 flex flex-wrap gap-1">
+      {yourTurn || card.blockedBy || card.type || card.tags.length ? (
+        <span className="mt-0.5 flex flex-wrap items-center gap-1">
           {yourTurn ? <Chip variant="caption" color="yellow" className="gap-1"><RiUserLine size={12} aria-hidden="true" />Your turn</Chip> : null}
           {card.blockedBy ? <Chip variant="caption" color="rose" className="gap-1"><RiErrorWarningLine size={12} aria-hidden="true" />Blocked</Chip> : null}
+          {card.type && TypeIcon ? (
+            <span className="inline-flex items-center gap-1 px-1 py-0.5 text-caption-1-regular text-text-tertiary">
+              <TypeIcon size={12} aria-hidden="true" className="shrink-0" />
+              {CARD_TYPE_LABELS[card.type]}
+            </span>
+          ) : null}
           {card.tags.slice(0, 3).map((tag) => <Chip key={tag} variant="caption" color="neutral">{tag}</Chip>)}
         </span>
       ) : null}

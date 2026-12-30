@@ -155,6 +155,8 @@ export function createApp(store: Store, options: AppOptions) {
       nextStep: nullableString(body.nextStep),
       details: typeof body.details === "string" ? body.details : undefined,
       tags: stringList(body.tags),
+      type: nullableString(body.type),
+      color: nullableString(body.color),
       branch: nullableString(body.branch),
       commits: stringList(body.commits),
     }), actorOf(body));
@@ -171,6 +173,8 @@ export function createApp(store: Store, options: AppOptions) {
       nextStep: nullableString(body.nextStep),
       details: typeof body.details === "string" ? body.details : undefined,
       tags: stringList(body.tags),
+      type: nullableString(body.type),
+      color: nullableString(body.color),
       blockedBy: nullableString(body.blockedBy),
       branch: nullableString(body.branch),
       commits: stringList(body.commits),

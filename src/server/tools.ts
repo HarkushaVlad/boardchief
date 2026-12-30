@@ -3,7 +3,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ContentBlock } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { cardReference, STATUS_LABELS, STATUSES, type Board, type BoardEvent, type Card, type CardWithDecisions, type Decision, type Media, type UnsortedNote, type Status } from "../core/model.ts";
+import { CARD_COLORS, CARD_TYPES, cardReference, STATUS_LABELS, STATUSES, type Board, type BoardEvent, type Card, type CardColor, type CardType, type CardWithDecisions, type Decision, type Media, type UnsortedNote, type Status } from "../core/model.ts";
 import type { DecisionLink, SessionMeta } from "../core/sessions.ts";
 
 /** A mistake the agent can put right: its message is the tool's answer. */
@@ -57,6 +57,8 @@ function tile(card: Card): string {
   const flags = [
     card.review?.waitingOn === "owner" ? "waiting on the owner" : card.review?.waitingOn === "agent" ? "the owner answered: read its review" : null,
     card.blockedBy ? `blocked by ${card.blockedBy}` : null,
+    card.type ? `type: ${card.type}` : null,
+    card.color ? `color: ${card.color}` : null,
     card.branch ? `branch: ${card.branch}` : null,
     card.tags.length ? card.tags.join(", ") : null,
   ].filter(Boolean);
@@ -76,7 +78,7 @@ function decisionLine(decision: Decision, link: DecisionLink | undefined) {
 function fullCard(board: string, card: CardWithDecisions, links: Record<string, DecisionLink>, files: Record<string, ShownFile> = {}): string {
   const parts = [
     `# ${card.title}`,
-    `boardchief:${board}/${card.id} · ${STATUS_LABELS[card.status]}${card.branch ? ` · branch: ${card.branch}` : ""}${card.tags.length ? ` · tags: ${card.tags.join(", ")}` : ""}${card.blockedBy ? ` · blocked by ${card.blockedBy}` : ""}`,
+    `boardchief:${board}/${card.id} · ${STATUS_LABELS[card.status]}${card.type ? ` · type: ${card.type}` : ""}${card.color ? ` · color: ${card.color}` : ""}${card.branch ? ` · branch: ${card.branch}` : ""}${card.tags.length ? ` · tags: ${card.tags.join(", ")}` : ""}${card.blockedBy ? ` · blocked by ${card.blockedBy}` : ""}`,
     `link: ${cardUrl(board, card.id)}${card.commits.length ? `\ncommits: ${card.commits.join(", ")}` : ""}`,
     `## Goal\n${card.goal ?? "(not set)"}`,
     `## Done when\n${card.doneWhen.length ? card.doneWhen.map((line) => `- ${line}`).join("\n") : "(not set)"}`,
@@ -121,6 +123,8 @@ const read = { readOnlyHint: true };
 const write = { readOnlyHint: false, destructiveHint: false };
 
 const statusSchema = z.enum(STATUSES as unknown as [Status, ...Status[]]);
+const cardColorSchema = z.enum(CARD_COLORS as unknown as [CardColor, ...CardColor[]]);
+const cardTypeSchema = z.enum(CARD_TYPES as unknown as [CardType, ...CardType[]]);
 const cardIdSchema = z.string().describe("The card's id, or a boardchief:<board>/<card> reference.");
 const layout = {
   goal: z.string().nullable().optional().describe("What the card is for: one plain sentence, at most 240 characters, only when the title does not say it."),
@@ -128,7 +132,9 @@ const layout = {
   statusNote: z.string().nullable().optional().describe("Where the work stands now, in one or two plain sentences the owner reads at a glance (at most 200 characters): no commit ids, test counts or paths. Replaces the old one."),
   nextStep: z.string().nullable().optional().describe("The one next action, one short sentence (at most 160 characters)."),
   details: z.string().optional().describe("Only what git and the code do not hold, in Markdown: measurements, links, open questions. No lists of commits or files. Replaces the old details."),
-  tags: z.array(z.string()).optional().describe('Replaces the tags: optional short topic words (never "owner" or "agent").'),
+  type: cardTypeSchema.nullable().optional().describe("Kind of card: feature, bug, refactor, chore, docs, idea (null to clear). Use this instead of putting the kind in tags."),
+  color: cardColorSchema.nullable().optional().describe("Optional card color for visual grouping on the board: red, orange, yellow, green, blue, purple (null to clear)."),
+  tags: z.array(z.string()).optional().describe('Replaces the tags: optional short topic words (never "owner", "agent", or card types).'),
   branch: z.string().nullable().optional().describe("Git branch this card's work lives on, when not on the default branch (null to clear)."),
   commits: z.array(z.string()).optional().describe("Commit hashes for this card (7–40 hex chars)."),
 };
@@ -165,7 +171,7 @@ tool(
     const words = (input.query ?? "").toLowerCase().split(/\s+/u).filter(Boolean);
     const matches = (card: Card) => {
       if (!words.length) return true;
-      const text = [card.id, card.title, card.goal, card.statusNote, card.nextStep, card.branch, ...card.tags].join(" ").toLowerCase();
+      const text = [card.id, card.title, card.goal, card.statusNote, card.nextStep, card.type, card.color, card.branch, ...card.tags].join(" ").toLowerCase();
       return words.every((word) => text.includes(word));
     };
     const shown: Status[] = input.status ?? (words.length ? [...STATUSES] : ["in-progress", "review", "todo", "backlog"]);

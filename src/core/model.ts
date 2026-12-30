@@ -108,6 +108,28 @@ export interface Review {
   thread: ReviewTurn[];
 }
 
+export const CARD_COLORS = ["red", "orange", "yellow", "green", "blue", "purple"] as const;
+export type CardColor = (typeof CARD_COLORS)[number];
+export const CARD_COLOR_LABELS: Record<CardColor, string> = {
+  red: "Red",
+  orange: "Orange",
+  yellow: "Yellow",
+  green: "Green",
+  blue: "Blue",
+  purple: "Purple",
+};
+
+export const CARD_TYPES = ["feature", "bug", "refactor", "chore", "docs", "idea"] as const;
+export type CardType = (typeof CARD_TYPES)[number];
+export const CARD_TYPE_LABELS: Record<CardType, string> = {
+  feature: "Feature",
+  bug: "Bug",
+  refactor: "Refactor",
+  chore: "Chore",
+  docs: "Docs",
+  idea: "Idea",
+};
+
 export interface Card {
   id: string;
   boardId: string;
@@ -125,6 +147,10 @@ export interface Card {
   /** Markdown for anything longer: measurements, links, notes. */
   details: string;
   tags: string[];
+  /** Kind of work the card represents (feature, bug, refactor, chore, docs, idea). */
+  type: CardType | null;
+  /** Optional card color for visual grouping on the board. */
+  color: CardColor | null;
   blockedBy: string | null;
   /** Git branch the card's work lives on, when not on the default branch. */
   branch: string | null;
@@ -156,4 +182,12 @@ export interface BoardEvent {
 
 export function isStatus(value: unknown): value is Status {
   return typeof value === "string" && (STATUSES as readonly string[]).includes(value);
+}
+
+export function isCardColor(value: unknown): value is CardColor {
+  return typeof value === "string" && (CARD_COLORS as readonly string[]).includes(value);
+}
+
+export function isCardType(value: unknown): value is CardType {
+  return typeof value === "string" && (CARD_TYPES as readonly string[]).includes(value);
 }

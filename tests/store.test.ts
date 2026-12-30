@@ -196,3 +196,13 @@ test("cards remember their git branch, and several cards may share one", () => {
   const cleared = store.updateCard("iskra", a.id, { branch: null });
   assert.equal(cleared.branch, null);
 });
+
+test("cards keep commit hashes and merge new ones on review hand-over", () => {
+  const store = fresh();
+  const card = store.createCard("iskra", { title: "Commits", status: "in-progress", commits: ["ABCDEF1"] });
+  assert.deepEqual(card.commits, ["abcdef1"]);
+  assert.throws(() => store.updateCard("iskra", card.id, { commits: ["not-a-hash"] }), InvalidError);
+
+  const asked = store.askOwner("iskra", card.id, { note: "Ready.", commits: ["abcdef1", "1234567"] }, "agent");
+  assert.deepEqual(asked.commits, ["abcdef1", "1234567"]);
+});

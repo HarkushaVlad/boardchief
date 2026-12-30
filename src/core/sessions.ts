@@ -29,7 +29,7 @@ const COMMIT_LINE = /\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\]/u;
 const CARD_TRAILER = /BoardChief-Card:\s*([\p{L}\p{N}][\p{L}\p{N}-]*)/u;
 const RESULT_LIMIT = 4_000;
 /** Raised when transcripts are read differently: titles and links of the whole archive are made again. */
-const READING = 2;
+const READING = 3;
 
 
 export interface SessionBatch {
@@ -293,18 +293,32 @@ export function sessionLinks(messages: SessionMessage[]): Record<string, { messa
   return links;
 }
 
-/** The cards a conversation worked with: each boardchief tool call that named one, the last one kept. */
+/**
+ * The cards a conversation worked with: each boardchief tool call that named one (the last one kept),
+ * plus any git commits whose message carries a BoardChief-Card trailer naming the card.
+ */
 export function sessionCards(messages: SessionMessage[]): Record<string, Omit<CardSessionLink, "agent" | "sessionId">> {
   const cards: Record<string, Omit<CardSessionLink, "agent" | "sessionId">> = {};
   for (const message of messages) {
-    if (!message.tool || !BOARDCHIEF_TOOL.test(message.tool.name)) continue;
-    const raw = toolInputField(message.tool.input, "cardId");
-    if (!raw) continue;
-    // A reference names its board: boardchief:<board>/<card>.
-    const reference = /^boardchief:([^/\s]+)\/([^#\s]+)/u.exec(raw);
-    const cardId = reference?.[2] ?? raw;
-    const board = reference?.[1] ?? toolInputField(message.tool.input, "board");
-    cards[cardId] = { board: board ?? cards[cardId]?.board ?? null, message: message.i, at: message.at };
+    if (!message.tool) continue;
+    if (BOARDCHIEF_TOOL.test(message.tool.name)) {
+      const raw = toolInputField(message.tool.input, "cardId");
+      if (!raw) continue;
+      // A reference names its board: boardchief:<board>/<card>.
+      const reference = /^boardchief:([^/\s]+)\/([^#\s]+)/u.exec(raw);
+      const cardId = reference?.[2] ?? raw;
+      const board = reference?.[1] ?? toolInputField(message.tool.input, "board");
+      const prev = cards[cardId];
+      cards[cardId] = { board: board ?? prev?.board ?? null, message: message.i, at: message.at, ...(prev?.commits?.length ? { commits: prev.commits } : {}) };
+      continue;
+    }
+    if (!message.tool.input.includes("git commit") || !message.tool.result) continue;
+    const cardId = CARD_TRAILER.exec(message.tool.input)?.[1];
+    const commit = COMMIT_LINE.exec(message.tool.result)?.[1]?.toLowerCase();
+    if (!cardId || !commit) continue;
+    const prev = cards[cardId];
+    const commits = prev?.commits?.includes(commit) ? prev.commits : [...(prev?.commits ?? []), commit];
+    cards[cardId] = { board: prev?.board ?? null, message: prev?.message ?? message.i, at: prev?.at ?? message.at, commits };
   }
   return cards;
 }

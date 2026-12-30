@@ -79,6 +79,14 @@ test("a session is linked to each card its boardchief calls named, the last call
     "fix-login": { board: "web", message: 1, at: "2026-12-19T10:01:00Z" },
     other: { board: "web", message: 3, at: "2026-12-19T10:03:00Z" },
   });
+
+  const withCommits = sessionCards([
+    tool(0, "mcp__boardchief__boardchief_get_card", { cardId: "c-123456", board: "web" }),
+    { i: 1, at: "2026-12-19T10:01:00Z", role: "tool" as const, text: "", tool: { name: "Bash", input: JSON.stringify({ command: 'git commit -m "Fix\n\nBoardChief-Card: c-123456"' }), result: "[main abc1234] Fix", callId: null } },
+    { i: 2, at: "2026-12-19T10:02:00Z", role: "tool" as const, text: "", tool: { name: "Bash", input: JSON.stringify({ command: 'git commit -m "Only trailer\n\nBoardChief-Card: c-999999"' }), result: "[main def5678] Only trailer", callId: null } },
+  ]);
+  assert.deepEqual(withCommits["c-123456"]?.commits, ["abc1234"]);
+  assert.deepEqual(withCommits["c-999999"]?.commits, ["def5678"]);
 });
 
 test("a server with no conversation archive yet starts", async () => {

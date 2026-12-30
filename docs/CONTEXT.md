@@ -71,3 +71,6 @@ are states, not tags: the board shows them from the review and from Blocked by.
 
 **Branch**: the git branch a card's work lives on, when not on the default branch. Any readable
 name; several cards may share one.
+
+**Commits**: commit hashes tied to a card, either captured automatically from `BoardChief-Card`
+trailers in agent sessions or passed on hand-over / update.

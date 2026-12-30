@@ -156,6 +156,11 @@ const MIGRATIONS: Array<string | ((db: Db) => void)> = [
     const columns = db.prepare("PRAGMA table_info(cards)").all() as Array<{ name: string }>;
     if (!columns.some((column) => column.name === "branch")) db.exec("ALTER TABLE cards ADD COLUMN branch TEXT");
   },
+  // Commit hashes linked directly to a card.
+  (db) => {
+    const columns = db.prepare("PRAGMA table_info(cards)").all() as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === "commits")) db.exec("ALTER TABLE cards ADD COLUMN commits TEXT NOT NULL DEFAULT '[]'");
+  },
 ];
 
 export type Db = DatabaseSync;

@@ -82,6 +82,21 @@ export function cleanLines(lines: unknown, field: string): string[] {
   return result;
 }
 
+function cleanCommits(commits: unknown): string[] {
+  if (!Array.isArray(commits)) throw new InvalidError("commits must be a list.");
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const commit of commits) {
+    const hash = text(commit, "commits", 40).toLowerCase();
+    if (!/^[0-9a-f]{7,40}$/u.test(hash)) throw new InvalidError(`${String(commit)} is not a commit hash.`);
+    if (!seen.has(hash)) {
+      seen.add(hash);
+      result.push(hash);
+    }
+  }
+  return result;
+}
+
 /** A board's id from its title: Latin letters and digits only, so links stay readable; "" when it has none. */
 export function slugify(title: string): string {
   return title
@@ -113,6 +128,7 @@ function cardFromRow(row: Row): Card {
     tags: JSON.parse(row.tags as string) as string[],
     blockedBy: (row.blocked_by as string | null) ?? null,
     branch: (row.branch as string | null) ?? null,
+    commits: JSON.parse((row.commits as string | null) ?? "[]") as string[],
     review: row.review ? JSON.parse(row.review as string) as Review : null,
     createdAt: row.created_at as string,
     updatedAt: row.updated_at as string,
@@ -281,6 +297,7 @@ export class Store {
     details?: string;
     tags?: string[];
     branch?: string | null;
+    commits?: string[];
   }, actor: Actor = "owner"): Card {
     this.board(boardId);
     const title = text(input.title, "title", MAX_TITLE);
@@ -291,8 +308,8 @@ export class Store {
     return transaction(this.db, () => {
       const id = this.newCardId();
       this.db.prepare(`INSERT INTO cards
-        (board_id, id, title, status, rank, goal, done_when, status_note, next_step, details, tags, branch, created_at, updated_at, completed_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        (board_id, id, title, status, rank, goal, done_when, status_note, next_step, details, tags, branch, commits, created_at, updated_at, completed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         boardId, id, title, status,
         this.rankFor(boardId, status, { position: input.position ?? "top" }),
         input.goal === undefined ? null : briefText(input.goal, "goal"),
@@ -302,6 +319,7 @@ export class Store {
         input.details === undefined ? "" : text(input.details, "details", 1_000_000),
         JSON.stringify(input.tags ? cleanLines(input.tags, "tags") : []),
         input.branch === undefined ? null : optionalText(input.branch, "branch", MAX_BRANCH),
+        JSON.stringify(input.commits ? cleanCommits(input.commits) : []),
         at, at, status === "done" ? at : null,
       );
       this.event(boardId, id, actor, "card.create", `Created ${title}`);
@@ -320,6 +338,7 @@ export class Store {
     tags?: string[];
     blockedBy?: string | null;
     branch?: string | null;
+    commits?: string[];
   }, actor: Actor = "owner"): Card {
     const card = this.card(boardId, id);
     const changes: Record<string, unknown> = {};
@@ -338,6 +357,7 @@ export class Store {
       changes.blocked_by = patch.blockedBy === null ? null : this.card(boardId, this.currentCardId(boardId, patch.blockedBy)).id;
     }
     if (patch.branch !== undefined) changes.branch = optionalText(patch.branch, "branch", MAX_BRANCH);
+    if (patch.commits !== undefined) changes.commits = JSON.stringify(cleanCommits(patch.commits));
     const fields = Object.keys(changes);
     if (!fields.length) return card;
     const at = now();
@@ -418,11 +438,7 @@ export class Store {
     const decisionText = input.text === undefined ? existing?.text : text(input.text, "text", MAX_DECISION);
     if (!decisionText) throw new InvalidError("Say what was decided and why.");
     const rejected = input.rejected === undefined ? existing?.rejected ?? null : optionalText(input.rejected, "rejected", 800);
-    const commits = input.commits === undefined ? existing?.commits ?? [] : input.commits.map((commit) => {
-      const hash = text(commit, "commits", 40).toLowerCase();
-      if (!/^[0-9a-f]{7,40}$/u.test(hash)) throw new InvalidError(`${commit} is not a commit hash.`);
-      return hash;
-    });
+    const commits = input.commits === undefined ? existing?.commits ?? [] : cleanCommits(input.commits);
     const by = input.by ?? existing?.by ?? actor;
     const at = existing?.at ?? input.at ?? now();
     const id = existing?.id ?? `d-${randomBytes(3).toString("hex")}`;
@@ -563,9 +579,10 @@ export class Store {
     if (card.status === "done" || card.status === "archived") throw new InvalidError(`${card.title} is closed; move it back to Todo before asking about it.`);
     const at = now();
     const review = ask(card.review, input, at);
+    const commits = input.commits?.length ? [...new Set([...card.commits, ...cleanCommits(input.commits)])] : card.commits;
     return transaction(this.db, () => {
       if (card.status !== "review") this.moveCard(boardId, cardId, { status: "review", position: "bottom" }, actor);
-      this.db.prepare("UPDATE cards SET review = ?, updated_at = ? WHERE board_id = ? AND id = ?").run(JSON.stringify(review), at, boardId, cardId);
+      this.db.prepare("UPDATE cards SET review = ?, commits = ?, updated_at = ? WHERE board_id = ? AND id = ?").run(JSON.stringify(review), JSON.stringify(commits), at, boardId, cardId);
       this.event(boardId, cardId, actor, "review.ask", `Asked the owner about ${card.title}`);
       return this.card(boardId, cardId);
     });

@@ -128,6 +128,8 @@ export interface Card {
   blockedBy: string | null;
   /** Git branch the card's work lives on, when not on the default branch. */
   branch: string | null;
+  /** Commit hashes linked directly to this card. */
+  commits: string[];
   review: Review | null;
   createdAt: string;
   updatedAt: string;

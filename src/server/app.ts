@@ -123,12 +123,23 @@ export function createApp(store: Store, options: AppOptions) {
   });
 
   api.get("/boards/:board/cards/:card", async (c) => {
-    const card = store.card(c.req.param("board"), c.req.param("card"));
-    const links = await readDecisionLinks(sessionsRoot);
+    const boardId = c.req.param("board");
+    const card = store.card(boardId, c.req.param("card"));
+    const [links, cardLinks] = await Promise.all([readDecisionLinks(sessionsRoot), readCardLinks(sessionsRoot)]);
     // Where each decision was made, for the decisions whose conversation has arrived.
     const conversations: Record<string, DecisionLink> = {};
     for (const decision of card.decisions) if (links[decision.id]) conversations[decision.id] = links[decision.id]!;
-    return c.json({ card, conversations });
+    // Merge commits stored on the card, recorded on its decisions, and captured from BoardChief-Card trailers.
+    const commits = new Set<string>(card.commits);
+    for (const decision of card.decisions) {
+      for (const hash of decision.commits) commits.add(hash);
+      for (const hash of conversations[decision.id]?.commits ?? []) commits.add(hash);
+    }
+    for (const [id, entries] of Object.entries(cardLinks)) {
+      if (store.currentCardId(boardId, id) !== card.id) continue;
+      for (const entry of entries) for (const hash of entry.commits ?? []) commits.add(hash);
+    }
+    return c.json({ card: { ...card, commits: [...commits] }, conversations });
   });
 
   api.post("/boards/:board/cards", async (c) => {
@@ -145,6 +156,7 @@ export function createApp(store: Store, options: AppOptions) {
       details: typeof body.details === "string" ? body.details : undefined,
       tags: stringList(body.tags),
       branch: nullableString(body.branch),
+      commits: stringList(body.commits),
     }), actorOf(body));
     return c.json({ card }, 201);
   });
@@ -161,6 +173,7 @@ export function createApp(store: Store, options: AppOptions) {
       tags: stringList(body.tags),
       blockedBy: nullableString(body.blockedBy),
       branch: nullableString(body.branch),
+      commits: stringList(body.commits),
     }), actorOf(body));
     return c.json({ card });
   });
@@ -259,6 +272,7 @@ export function createApp(store: Store, options: AppOptions) {
       media: await attached(boardId, body.media),
       questions: questions?.map((question) => defined(question)),
       checks: checks?.map((check) => (typeof check === "string" ? check : defined(check))),
+      commits: stringList(body.commits),
       agent: typeof body.agent === "string" && /^[a-z0-9-]{1,40}$/u.test(body.agent) ? body.agent : undefined,
     }), "agent");
     return c.json({ card });

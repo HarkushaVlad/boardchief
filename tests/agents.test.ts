@@ -94,10 +94,12 @@ test("a card goes from start to review, and links lead to the public address", a
   await run("boardchief_record_decision", { cardId: `boardchief:iskra/${id}`, text: "One model for both.", by: "owner" });
   const refused = await run("boardchief_move_card", { board: "iskra", cardId: id, status: "done" });
   assert.equal(refused.isError, true);
-  await run("boardchief_ask_owner", { board: "iskra", cardId: id, note: "Works.", checks: ["Say her name"] });
+  await run("boardchief_ask_owner", { board: "iskra", cardId: id, note: "Works.", checks: ["Say her name"], commits: ["1a2b3c4"] });
   const card = store.card("iskra", id);
   assert.equal(card.status, "review");
   assert.equal(card.review?.thread.at(-1)?.agent, "claude-code");
+  assert.deepEqual(card.commits, ["1a2b3c4"]);
+  assert.match((await run("boardchief_get_card", { board: "iskra", cardId: id })).text, /commits: 1a2b3c4/u);
   assert.equal(card.decisions.length, 1);
   assert.match((await run("boardchief_history", { board: "iskra", limit: 1 })).text, /agent:/u);
 });

@@ -26,6 +26,7 @@ export interface AskInput {
   media?: Media[];
   questions?: Array<{ prompt: string; kind: ReviewQuestion["kind"]; options?: string[]; media?: Media[] }>;
   checks?: Array<string | { text: string; media?: Media[] }>;
+  commits?: string[];
   agent?: string | null;
 }
 

@@ -72,4 +72,6 @@ export interface CardSessionLink {
   /** The session's last message about the card. */
   message: number;
   at: string | null;
+  /** Commits made in this session with a BoardChief-Card trailer naming the card. */
+  commits?: string[] | undefined;
 }

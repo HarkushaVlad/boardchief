@@ -421,6 +421,12 @@ function TagsRow({ boardId, card, onSave }: { boardId: string; card: CardWithDec
             <span dir="ltr" className="truncate">{card.branch}</span>
           </Button>
         ) : null}
+        {card.commits.map((commit) => (
+          <Chip key={commit} variant="caption" color="soft" className="gap-1 font-mono" title={commit}>
+            <RiGitCommitLine size={12} aria-hidden="true" />
+            <span dir="ltr">{commit.slice(0, 7)}</span>
+          </Chip>
+        ))}
         {card.tags.map((tag) => <Chip key={tag} variant="caption" color={tagColor(tag)} className="gap-1"><RiPriceTag3Line size={12} aria-hidden="true" />{tag}</Chip>)}
         {card.blockedBy ? <Chip variant="caption" color="rose" className="gap-1"><RiErrorWarningLine size={12} aria-hidden="true" />Blocked</Chip> : null}
         <LinkButton variant="secondary" size="xs" leadingIcon={editing ? RiCloseLine : RiPriceTag3Line} aria-expanded={editing} onClick={() => setEditing((value) => !value)}>

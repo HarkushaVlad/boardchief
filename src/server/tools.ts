@@ -77,7 +77,7 @@ function fullCard(board: string, card: CardWithDecisions, links: Record<string, 
   const parts = [
     `# ${card.title}`,
     `boardchief:${board}/${card.id} · ${STATUS_LABELS[card.status]}${card.branch ? ` · branch: ${card.branch}` : ""}${card.tags.length ? ` · tags: ${card.tags.join(", ")}` : ""}${card.blockedBy ? ` · blocked by ${card.blockedBy}` : ""}`,
-    `link: ${cardUrl(board, card.id)}`,
+    `link: ${cardUrl(board, card.id)}${card.commits.length ? `\ncommits: ${card.commits.join(", ")}` : ""}`,
     `## Goal\n${card.goal ?? "(not set)"}`,
     `## Done when\n${card.doneWhen.length ? card.doneWhen.map((line) => `- ${line}`).join("\n") : "(not set)"}`,
     `## Status\n${card.statusNote ?? "(not set)"}`,
@@ -130,6 +130,7 @@ const layout = {
   details: z.string().optional().describe("Only what git and the code do not hold, in Markdown: measurements, links, open questions. No lists of commits or files. Replaces the old details."),
   tags: z.array(z.string()).optional().describe('Replaces the tags. "owner" when the owner must act, "agent" when an agent can.'),
   branch: z.string().nullable().optional().describe("Git branch this card's work lives on, when not on the default branch (null to clear)."),
+  commits: z.array(z.string()).optional().describe("Commit hashes for this card (7–40 hex chars)."),
 };
 const strip = <T extends { board?: unknown; cardId?: unknown }>({ board: _board, cardId: _card, ...rest }: T) => rest;
 
@@ -317,6 +318,7 @@ tool(
       z.string(),
       z.object({ text: z.string(), media: mediaSchema.describe("What it should look like.") }),
     ])).optional().describe("Steps or results the owner verifies, one per item (works / problem with feedback): anything you ask \"does this work or look right?\"."),
+    commits: z.array(z.string()).optional().describe("Commit hashes made for this card (merged with existing)."),
   },
   write,
   async (input) => {

@@ -398,12 +398,18 @@ function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWith
   );
 }
 
+/** How many of the latest commits show under the title before "+N". */
+const COMMITS_SHOWN = 3;
+
 /**
- * Under the title: the card's branch, tags and what blocks it, at a glance. Clicking the toggle
+ * Under the title: the card's branch, commits, tags and what blocks it, at a glance. Clicking the toggle
  * opens the editor right below, at the top of the card.
  */
 function TagsRow({ boardId, card, onSave }: { boardId: string; card: CardWithDecisions; onSave: (body: Record<string, unknown>) => void }) {
   const [editing, setEditing] = useState(false);
+  const [allCommits, setAllCommits] = useState(false);
+  const shownCommits = allCommits ? card.commits : card.commits.slice(-COMMITS_SHOWN);
+  const hiddenCommits = card.commits.length - shownCommits.length;
   async function copyBranch() {
     if (!card.branch) return;
     try {
@@ -421,12 +427,17 @@ function TagsRow({ boardId, card, onSave }: { boardId: string; card: CardWithDec
             <span dir="ltr" className="truncate">{card.branch}</span>
           </Button>
         ) : null}
-        {card.commits.map((commit) => (
+        {shownCommits.map((commit) => (
           <Chip key={commit} variant="caption" color="soft" className="gap-1 font-mono" title={commit}>
             <RiGitCommitLine size={12} aria-hidden="true" />
             <span dir="ltr">{commit.slice(0, 7)}</span>
           </Chip>
         ))}
+        {hiddenCommits > 0 || (allCommits && card.commits.length > COMMITS_SHOWN) ? (
+          <LinkButton variant="secondary" size="xs" onClick={() => setAllCommits((value) => !value)}>
+            {allCommits ? "Less" : `+${hiddenCommits}`}
+          </LinkButton>
+        ) : null}
         {card.tags.map((tag) => <Chip key={tag} variant="caption" color={tagColor(tag)} className="gap-1"><RiPriceTag3Line size={12} aria-hidden="true" />{tag}</Chip>)}
         {card.blockedBy ? <Chip variant="caption" color="rose" className="gap-1"><RiErrorWarningLine size={12} aria-hidden="true" />Blocked</Chip> : null}
         <LinkButton variant="secondary" size="xs" leadingIcon={editing ? RiCloseLine : RiPriceTag3Line} aria-expanded={editing} onClick={() => setEditing((value) => !value)}>

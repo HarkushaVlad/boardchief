@@ -6,9 +6,11 @@ import { boardPath, cardApi, cardPath as cardPathOf, send, useBoard, useCard, us
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { Chip } from "@/components/base/badges/chip";
+import { Divider } from "@/components/base/divider/divider";
 import { Input, TextField } from "@/components/base/input/input";
+import { Label } from "@/components/base/input/label";
 import { Textarea, TextareaBase } from "@/components/base/textarea/textarea";
-import { RiAddLine, RiArrowDownSLine, RiArrowGoBackLine, RiArrowLeftLine, RiArrowUpSLine, RiChat3Line, RiCheckLine, RiCheckboxBlankCircleLine, RiCloseLine, RiDeleteBinLine, RiErrorWarningLine, RiFileCopyLine, RiGitBranchLine, RiGitCommitLine, RiPencilLine, RiPriceTag3Line, RiUserLine } from "@remixicon/react";
+import { RiAddLine, RiArrowDownSLine, RiArrowGoBackLine, RiArrowLeftLine, RiArrowUpSLine, RiChat3Line, RiCheckLine, RiCheckboxBlankCircleLine, RiCloseLine, RiDeleteBinLine, RiErrorWarningLine, RiFileCopyLine, RiGitBranchLine, RiGitCommitLine, RiPencilLine, RiPriceTag3Line, RiProhibitedLine, RiUserLine } from "@remixicon/react";
 import { AlertDialog, ModalTrigger } from "@/components/base/modal/modal";
 import { Select, SelectItem } from "@/components/base/select/select";
 import type { DecisionLink } from "../core/conversation.ts";
@@ -327,182 +329,167 @@ function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWith
     if (clean !== card.branch) onSave({ branch: clean });
   }
   return (
-    <Panel title="Type, color, tags, branch, commits and blockers">
-      <div className="mb-4 grid gap-2.5">
-        <AriaRadioGroup
-          aria-label="Card type"
-          orientation="horizontal"
+    <Panel title="Card properties">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Select
+          label="Type"
+          size="sm"
+          className="w-full"
+          triggerClassName="w-full justify-between"
           value={card.type ?? ""}
-          onChange={(value) => onSave({ type: value ? (value as CardType) : null })}
-          className="flex flex-wrap items-center gap-1.5"
+          onChange={(key) => onSave({ type: key ? (String(key) as CardType) : null })}
         >
-          <span className="me-1 min-w-10 text-caption-1-medium text-text-secondary">Type</span>
-          <AriaRadio
-            value=""
-            className={({ isSelected, isFocusVisible }) => cx(
-              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption-1-medium transition-colors duration-150 outline-none",
-              isSelected
-                ? "border-accent-500 bg-background-secondary-default text-text-primary"
-                : "border-border-button-default bg-background-primary-default text-text-secondary hover:border-border-button-hover hover:bg-background-secondary-hover",
-              isFocusVisible && "ring-2 ring-border-focus-ring",
-            )}
-          >
-            None
-          </AriaRadio>
+          <SelectItem id="" textValue="None">
+            <span className="text-text-tertiary">None</span>
+          </SelectItem>
           {CARD_TYPES.map((type) => {
             const Icon = CARD_TYPE_ICONS[type];
             return (
-              <AriaRadio
-                key={type}
-                value={type}
-                className={({ isSelected, isFocusVisible }) => cx(
-                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption-1-medium transition-colors duration-150 outline-none",
-                  isSelected
-                    ? "border-accent-500 bg-background-secondary-default text-text-primary"
-                    : "border-border-button-default bg-background-primary-default text-text-secondary hover:border-border-button-hover hover:bg-background-secondary-hover",
-                  isFocusVisible && "ring-2 ring-border-focus-ring",
-                )}
-              >
-                <Icon size={12} aria-hidden="true" className="shrink-0 text-foreground-icon-tertiary" />
-                {CARD_TYPE_LABELS[type]}
-              </AriaRadio>
+              <SelectItem key={type} id={type} textValue={CARD_TYPE_LABELS[type]}>
+                <span className="inline-flex items-center gap-2">
+                  <Icon size={14} aria-hidden="true" className="shrink-0 text-foreground-icon-tertiary" />
+                  {CARD_TYPE_LABELS[type]}
+                </span>
+              </SelectItem>
             );
           })}
-        </AriaRadioGroup>
+        </Select>
         <AriaRadioGroup
-          aria-label="Card color"
           orientation="horizontal"
           value={card.color ?? ""}
           onChange={(value) => onSave({ color: value ? (value as CardColor) : null })}
-          className="flex flex-wrap items-center gap-1.5"
+          className="grid content-start gap-1.5"
         >
-          <span className="me-1 min-w-10 text-caption-1-medium text-text-secondary">Color</span>
-          <AriaRadio
-            value=""
-            className={({ isSelected, isFocusVisible }) => cx(
-              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption-1-medium transition-colors duration-150 outline-none",
-              isSelected
-                ? "border-accent-500 bg-background-secondary-default text-text-primary"
-                : "border-border-button-default bg-background-primary-default text-text-secondary hover:border-border-button-hover hover:bg-background-secondary-hover",
-              isFocusVisible && "ring-2 ring-border-focus-ring",
-            )}
-          >
-            <span className="size-2.5 rounded-full border border-border-button-hover bg-background-primary-default" aria-hidden="true" />
-            None
-          </AriaRadio>
-          {CARD_COLORS.map((color) => (
+          <Label>Color</Label>
+          <div className="flex min-h-9 flex-wrap items-center gap-2">
             <AriaRadio
-              key={color}
-              value={color}
+              value=""
+              aria-label="No color"
               className={({ isSelected, isFocusVisible }) => cx(
-                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption-1-medium transition-colors duration-150 outline-none",
+                "flex size-7 items-center justify-center rounded-full border bg-background-secondary-default text-foreground-icon-tertiary transition-shadow duration-150 outline-none",
                 isSelected
-                  ? "border-accent-500 bg-background-secondary-default text-text-primary"
-                  : "border-border-button-default bg-background-primary-default text-text-secondary hover:border-border-button-hover hover:bg-background-secondary-hover",
-                isFocusVisible && "ring-2 ring-border-focus-ring",
+                  ? "border-accent-500 ring-2 ring-accent-500 ring-offset-2 ring-offset-background-primary-default"
+                  : "border-border-button-default hover:border-border-button-hover",
+                isFocusVisible && "ring-2 ring-border-focus-ring ring-offset-2 ring-offset-background-primary-default",
               )}
             >
-              <span className={cx("size-2.5 rounded-full", CARD_COLOR_DOT[color])} aria-hidden="true" />
-              {CARD_COLOR_LABELS[color]}
+              <RiProhibitedLine size={14} aria-hidden="true" />
             </AriaRadio>
-          ))}
+            {CARD_COLORS.map((color) => (
+              <AriaRadio
+                key={color}
+                value={color}
+                aria-label={CARD_COLOR_LABELS[color]}
+                className={({ isSelected, isFocusVisible }) => cx(
+                  "flex size-7 items-center justify-center rounded-full transition-shadow duration-150 outline-none",
+                  CARD_COLOR_DOT[color],
+                  isSelected
+                    ? "ring-2 ring-accent-500 ring-offset-2 ring-offset-background-primary-default"
+                    : "opacity-85 hover:opacity-100",
+                  isFocusVisible && "ring-2 ring-border-focus-ring ring-offset-2 ring-offset-background-primary-default",
+                )}
+              >
+                {({ isSelected }) => (isSelected ? <RiCheckLine size={14} aria-hidden="true" className="text-text-white" /> : null)}
+              </AriaRadio>
+            ))}
+          </div>
         </AriaRadioGroup>
       </div>
+      <Divider className="my-4" />
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="grid content-start gap-3">
-          <div className="grid content-start gap-2">
-            <TagGroup aria-label="Tags" size="small" items={card.tags.map((tag) => ({ id: tag }))} emptyState={<span className="text-body-2-regular text-text-tertiary">No tags yet</span>} onRemove={(keys) => onSave({ tags: card.tags.filter((tag) => !keys.has(tag)) })}>
+        <div className="grid content-start gap-2">
+          {/* Enter adds what was typed, unless a suggestion is highlighted: then the list picks it. */}
+          <div onKeyDownCapture={(event) => {
+            const field = event.target as HTMLInputElement;
+            if (event.key === "Enter" && field.tagName === "INPUT" && !field.getAttribute("aria-activedescendant") && input.trim()) { event.preventDefault(); event.stopPropagation(); add(input); }
+          }}>
+            <ComboBox
+              label="Tags"
+              placeholder="Add a tag"
+              size="small"
+              leadingIcon={RiAddLine}
+              allowsCustomValue
+              inputValue={input}
+              onInputChange={setInput}
+              selectedKey={null}
+              onSelectionChange={(key) => { if (key !== null) add(String(key)); }}
+              defaultItems={known.map((tag) => ({ id: tag }))}
+              emptyMessage="Press Enter to add it"
+            >
+              {(item: { id: string }) => <ComboBoxItem id={item.id} textValue={item.id}>{item.id}</ComboBoxItem>}
+            </ComboBox>
+          </div>
+          {card.tags.length > 0 ? (
+            <TagGroup aria-label="Tags" size="small" items={card.tags.map((tag) => ({ id: tag }))} onRemove={(keys) => onSave({ tags: card.tags.filter((tag) => !keys.has(tag)) })}>
               {(item) => <Tag id={item.id} color="neutral" icon={RiPriceTag3Line}>{item.id}</Tag>}
             </TagGroup>
-            {/* Enter adds what was typed, unless a suggestion is highlighted: then the list picks it. */}
-            <div onKeyDownCapture={(event) => {
-              const field = event.target as HTMLInputElement;
-              if (event.key === "Enter" && field.tagName === "INPUT" && !field.getAttribute("aria-activedescendant") && input.trim()) { event.preventDefault(); event.stopPropagation(); add(input); }
-            }}>
-              <ComboBox
-                aria-label="Add a tag"
-                placeholder="Add a tag"
-                autoFocus
-                size="small"
-                leadingIcon={RiAddLine}
-                allowsCustomValue
-                inputValue={input}
-                onInputChange={setInput}
-                selectedKey={null}
-                onSelectionChange={(key) => { if (key !== null) add(String(key)); }}
-                defaultItems={known.map((tag) => ({ id: tag }))}
-                emptyMessage="Press Enter to add it"
-              >
-                {(item: { id: string }) => <ComboBoxItem id={item.id} textValue={item.id}>{item.id}</ComboBoxItem>}
-              </ComboBox>
-            </div>
-          </div>
-          <div className="grid content-start gap-2">
-            <TagGroup aria-label="Commits" size="small" items={card.commits.map((commit) => ({ id: commit }))} emptyState={<span className="text-body-2-regular text-text-tertiary">No commits yet</span>} onRemove={(keys) => onSave({ commits: card.commits.filter((commit) => !keys.has(commit)) })}>
+          ) : null}
+        </div>
+        <div className="grid content-start gap-2">
+          <ComboBox
+            label="Blocked by"
+            placeholder="Nothing: pick a card"
+            size="small"
+            leadingIcon={RiErrorWarningLine}
+            selectedKey={card.blockedBy}
+            onSelectionChange={(key) => onSave({ blockedBy: key === null ? null : String(key) })}
+            defaultItems={others}
+            emptyMessage="No card by that name"
+          >
+            {(entry) => <ComboBoxItem id={entry.id} textValue={entry.title}>{entry.title}</ComboBoxItem>}
+          </ComboBox>
+          {blocker ? (
+            <p className="flex items-center gap-1.5 text-body-2-regular text-text-secondary">
+              Waits for <RouteLink to={cardPathOf(boardId, blocker.id)} variant="secondary" size="xs" title={blocker.title} className="min-w-0 justify-start"><span className="block truncate">{blocker.title}</span></RouteLink>
+              <LinkButton variant="secondary" size="xs" leadingIcon={RiCloseLine} className="ms-auto" onClick={() => onSave({ blockedBy: null })}>Unblock</LinkButton>
+            </p>
+          ) : null}
+        </div>
+        <div className="grid content-start gap-1.5">
+          <Input
+            label="Git branch"
+            placeholder="None (default branch)"
+            size="small"
+            leadingIcon={RiGitBranchLine}
+            inputDir="ltr"
+            inputClassName="font-mono"
+            value={branch}
+            onChange={setBranch}
+            onBlur={saveBranch}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") { event.preventDefault(); saveBranch(); }
+              if (event.key === "Escape") { setBranch(card.branch ?? ""); event.currentTarget.blur(); }
+            }}
+          />
+          {card.branch ? (
+            <p className="flex items-center">
+              <LinkButton variant="secondary" size="xs" leadingIcon={RiCloseLine} onClick={() => onSave({ branch: null })}>Clear branch</LinkButton>
+            </p>
+          ) : null}
+        </div>
+        <div className="grid content-start gap-2">
+          <Input
+            label="Commits"
+            placeholder="Add commit hash (Enter)"
+            size="small"
+            leadingIcon={RiGitCommitLine}
+            inputDir="ltr"
+            inputClassName="font-mono"
+            value={commitInput}
+            onChange={setCommitInput}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") { event.preventDefault(); addCommit(); }
+              if (event.key === "Escape") { setCommitInput(""); event.currentTarget.blur(); }
+            }}
+          />
+          {card.commits.length > 0 ? (
+            <TagGroup aria-label="Commits" size="small" items={card.commits.map((commit) => ({ id: commit }))} onRemove={(keys) => onSave({ commits: card.commits.filter((commit) => !keys.has(commit)) })}>
               {(item) => <Tag id={item.id} color="neutral" icon={RiGitCommitLine}><span dir="ltr" className="font-mono">{item.id.slice(0, 7)}</span></Tag>}
             </TagGroup>
-            <Input
-              aria-label="Add commit"
-              placeholder="Add commit hash (Enter)"
-              size="small"
-              leadingIcon={RiGitCommitLine}
-              inputDir="ltr"
-              inputClassName="font-mono"
-              value={commitInput}
-              onChange={setCommitInput}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") { event.preventDefault(); addCommit(); }
-                if (event.key === "Escape") { setCommitInput(""); event.currentTarget.blur(); }
-              }}
-            />
-          </div>
-        </div>
-        <div className="grid content-start gap-3">
-          <div className="grid content-start gap-1.5">
-            <Input
-              label="Git branch"
-              placeholder="None (default branch)"
-              size="small"
-              leadingIcon={RiGitBranchLine}
-              inputDir="ltr"
-              inputClassName="font-mono"
-              value={branch}
-              onChange={setBranch}
-              onBlur={saveBranch}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") { event.preventDefault(); saveBranch(); }
-                if (event.key === "Escape") { setBranch(card.branch ?? ""); event.currentTarget.blur(); }
-              }}
-            />
-            {card.branch ? (
-              <p className="flex items-center">
-                <LinkButton variant="secondary" size="xs" leadingIcon={RiCloseLine} onClick={() => onSave({ branch: null })}>Clear branch</LinkButton>
-              </p>
-            ) : null}
-          </div>
-          <div className="grid content-start gap-2">
-            <ComboBox
-              label="Blocked by"
-              placeholder="Nothing: pick a card"
-              size="small"
-              leadingIcon={RiErrorWarningLine}
-              selectedKey={card.blockedBy}
-              onSelectionChange={(key) => onSave({ blockedBy: key === null ? null : String(key) })}
-              defaultItems={others}
-              emptyMessage="No card by that name"
-            >
-              {(entry) => <ComboBoxItem id={entry.id} textValue={entry.title}>{entry.title}</ComboBoxItem>}
-            </ComboBox>
-            {blocker ? (
-              <p className="flex items-center gap-1.5 text-body-2-regular text-text-secondary">
-                Waits for <RouteLink to={cardPathOf(boardId, blocker.id)} variant="secondary" size="xs" title={blocker.title} className="min-w-0 justify-start"><span className="block truncate">{blocker.title}</span></RouteLink>
-                <LinkButton variant="secondary" size="xs" leadingIcon={RiCloseLine} className="ms-auto" onClick={() => onSave({ blockedBy: null })}>Unblock</LinkButton>
-              </p>
-            ) : null}
-          </div>
+          ) : null}
         </div>
       </div>
-      <p className="mt-3 text-caption-1-regular text-text-tertiary">“Your turn” and “Blocked” set themselves: Your turn while the review waits on you, Blocked while Blocked by names a card.</p>
+      <p className="mt-4 text-caption-1-regular text-text-tertiary">“Your turn” and “Blocked” set themselves from the review and Blocked by.</p>
     </Panel>
   );
 }

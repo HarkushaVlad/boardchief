@@ -126,3 +126,28 @@ test("the owner's pictures and text come with the answer, after a rename too", a
   assert.equal(again.isError, false, again.text);
   assert.ok(again.content.some((block) => block.type === "image"));
 });
+
+test("OpenCode is recognized as an agent, and its discovery probe is answered cleanly", async () => {
+  const card = store.createCard("spark", { title: "Agent headers" }, "agent");
+  const postMcp = (body: object, userAgent: string) => fetch(base, {
+    method: "POST",
+    headers: { ...signedIn, "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": userAgent },
+    body: JSON.stringify(body),
+  });
+
+  // OpenCode v2 probes server/discover before falling back to initialize.
+  const discover = await postMcp({ jsonrpc: "2.0", id: 1, method: "server/discover", params: {} }, "opencode/2.7.0");
+  assert.notEqual(discover.status, 500);
+
+  // OpenCode sends _meta["ai.opencode/sessionID"] even when using a generic HTTP user-agent.
+  const ocRes = await postMcp({
+    jsonrpc: "2.0",
+    id: 2,
+    method: "tools/call",
+    params: { name: "boardchief_record_decision", arguments: { board: "spark", cardId: card.id, text: "From OpenCode." }, _meta: { "ai.opencode/sessionID": "ses_123456" } },
+  }, "Bun/1.3");
+  assert.equal(ocRes.status, 200);
+
+  const updated = store.card("spark", card.id);
+  assert.deepEqual(updated.decisions.map((d) => [d.text, d.agent]), [["From OpenCode.", "opencode"]]);
+});

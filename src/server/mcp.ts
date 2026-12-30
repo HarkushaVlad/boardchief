@@ -15,14 +15,18 @@ import { registerTools, ToolError, type ShownFile } from "./tools.ts";
 const TEXT_LIMIT = 40_000;
 const TEXT = new Set(["text/plain", "text/markdown", "text/csv", "application/json"]);
 
-/** Which agent asks, by its user agent: the board shows it beside a decision. */
-function agentOf(userAgent: string): string | undefined {
-  return /claude/iu.test(userAgent) ? "claude-code" : /codex/iu.test(userAgent) ? "codex" : /antigravity/iu.test(userAgent) ? "antigravity" : undefined;
+/** Which agent asks, by its user agent or MCP metadata: the board shows it beside a decision. */
+function agentOf(userAgent: string, meta?: Record<string, unknown>): string | undefined {
+  if (/claude/iu.test(userAgent)) return "claude-code";
+  if (/codex/iu.test(userAgent)) return "codex";
+  if (/antigravity/iu.test(userAgent)) return "antigravity";
+  if (/opencode/iu.test(userAgent) || typeof meta?.["ai.opencode/sessionID"] === "string") return "opencode";
+  return undefined;
 }
 
 /** request: the board's own API, called without leaving the process. */
 export function mcpEndpoint(request: (path: string, init: RequestInit) => Response | Promise<Response>) {
-  const answer = async (c: Context): Promise<Response> => {
+  const answer = async (c: Context, meta?: Record<string, unknown>): Promise<Response> => {
     // No stream from the server and no session to close: only requests.
     if (c.req.method !== "POST") return c.json({ error: "Send MCP requests with POST." }, 405, { allow: "POST" });
 
@@ -67,7 +71,7 @@ export function mcpEndpoint(request: (path: string, init: RequestInit) => Respon
       // A proxy in front hands the request over as plain http and says how it came.
       base: `${c.req.header("x-forwarded-proto") ?? url.protocol.slice(0, -1)}://${url.host}`,
       call,
-      agent: agentOf(c.req.header("user-agent") ?? ""),
+      agent: agentOf(c.req.header("user-agent") ?? "", meta),
       show,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
@@ -75,8 +79,8 @@ export function mcpEndpoint(request: (path: string, init: RequestInit) => Respon
     return transport.handleRequest(c.req.raw);
   };
   return async (c: Context): Promise<Response> => {
-    const asked = await c.req.raw.clone().json().catch(() => null) as { method?: string; params?: { name?: string } } | null;
-    const response = await answer(c);
+    const asked = await c.req.raw.clone().json().catch(() => null) as { method?: string; params?: { name?: string; _meta?: Record<string, unknown> } } | null;
+    const response = await answer(c, asked?.params?._meta);
     // What agents asked and how it went, never what was in it.
     console.log(`mcp ${c.req.method} ${[asked?.method, asked?.params?.name].filter((part) => typeof part === "string").join(" ") || "-"} ${response.status} ${(c.req.header("user-agent") ?? "").slice(0, 60)}`);
     return response;

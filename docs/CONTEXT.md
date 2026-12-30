@@ -23,12 +23,13 @@ a column shown in one makes the column manual, in the order on screen with the m
 
 **Decision**: one choice made while working on a card. Recorded the moment it is made.
 
-**Conversation**: the agent's chat a decision was made in (Claude Code, Codex or Antigravity), uploaded from
-the agent's computer with secrets masked. Recording a decision marks its place in it.
+**Conversation**: the agent's chat a decision was made in (Claude Code, Codex, Antigravity or OpenCode),
+uploaded from the agent's computer with secrets masked. Recording a decision marks its place in it.
 
 **Conversations** (on a card): the agents' sessions that worked with the card (called a board
 tool on it), from the same archive. They open read-only, as a chat, and follow a session still going
-on. The board starts no conversations: the agents run in their own apps (Claude Code, Codex, Antigravity).
+on. The board starts no conversations: the agents run in their own apps (Claude Code, Codex, Antigravity,
+OpenCode).
 A Claude Projects thread reads the same way: the owner's words without the wrapping the thread puts
 around them, what the agent posts to the thread as its messages, and the coordinator, other sessions
 and helper agents by name, folded.

@@ -106,15 +106,15 @@ const THREAD_TOOLS: Record<string, (input: Record<string, unknown>) => Omit<Step
 };
 
 /**
- * A tool call by name and input, as one step: the agent's own tools (Claude Code's, Codex's
- * and Antigravity's), the
+ * A tool call by name and input, as one step: the agent's own tools (Claude Code's, Codex's,
+ * Antigravity's and OpenCode's), the
  * board's, and anything else by its name. Used for the archive, where calls come as name and JSON.
  */
 export function describeCall(name: string, input: string | null, result: string | null): Step {
   const args = parse(input) ?? {};
   const short = name.replace(/^mcp__.+?__/u, "");
-  // The tool's own name follows the server's: mcp__boardchief__boardchief_get_card.
-  const board = /(?:^|__)boardchief_([a-z]+(?:_[a-z]+)*)$/u.exec(name)?.[1];
+  // The tool's own name follows the server's: mcp__boardchief__boardchief_get_card, boardchief_boardchief_get_card.
+  const board = /(?:^|__|_)boardchief_([a-z]+(?:_[a-z]+)*)$/u.exec(name)?.[1];
   if (board) return { icon: RiLayoutColumnLine, label: BOARD_TOOLS[board]?.(args) ?? `Used ${board.replace(/_/gu, " ")}` };
   if (name.startsWith("mcp__hearthbot__") && THREAD_TOOLS[short]) return { icon: RiChat3Line, ...THREAD_TOOLS[short](args) };
   switch (short) {
@@ -126,6 +126,7 @@ export function describeCall(name: string, input: string | null, result: string 
     case "SendUserFile":
       return { icon: RiAttachment2, label: `Sent you ${Array.isArray(args.files) ? (args.files as unknown[]).map((file) => base(str(file))).join(", ") : "a file"}` };
     case "Bash":
+    case "bash":
     case "exec_command":
     case "shell":
     case "local_shell": {
@@ -157,35 +158,47 @@ export function describeCall(name: string, input: string | null, result: string 
     case "invoke_subagent":
       return { icon: RiRobot2Line, label: "Asked a helper agent" };
     case "Read":
-      return { icon: RiFileTextLine, label: `Read ${base(str(args.file_path) || str(args.path))}` };
+    case "read":
+      return { icon: RiFileTextLine, label: `Read ${base(str(args.file_path) || str(args.filePath) || str(args.path))}` };
     case "Write":
-      return { icon: RiEditLine, label: `Wrote ${base(str(args.file_path))}` };
+    case "write":
+      return { icon: RiEditLine, label: `Wrote ${base(str(args.file_path) || str(args.filePath) || str(args.path))}` };
     case "Edit":
+    case "edit":
     case "MultiEdit":
+    case "multiedit":
     case "NotebookEdit":
-      return { icon: RiEditLine, label: `Edited ${base(str(args.file_path) || str(args.notebook_path))}` };
+      return { icon: RiEditLine, label: `Edited ${base(str(args.file_path) || str(args.filePath) || str(args.path) || str(args.notebook_path))}` };
     case "apply_patch":
-      return { icon: RiEditLine, label: "Edited files", command: str(args.input) || input || undefined };
+      return { icon: RiEditLine, label: "Edited files", command: str(args.input) || str(args.patchText) || input || undefined };
     case "Grep":
+    case "grep":
       return { icon: RiSearchLine, label: `Searched for “${clipLine(str(args.pattern), 50)}”` };
     case "Glob":
+    case "glob":
       return { icon: RiSearchLine, label: `Found files ${clipLine(str(args.pattern), 50)}` };
     case "WebSearch":
     case "web_search":
+    case "websearch":
       return { icon: RiGlobalLine, label: `Searched the web for “${clipLine(str(args.query), 60)}”` };
     case "WebFetch":
+    case "webfetch":
       return { icon: RiGlobalLine, label: `Opened ${host(str(args.url))}` };
     case "TodoWrite":
+    case "todowrite":
     case "update_plan":
       return { icon: RiListCheck2, label: "Updated the plan" };
     case "Task":
+    case "task":
     case "Agent":
       return { icon: RiRobot2Line, label: str(args.description) ? `Asked a helper: ${clipLine(str(args.description), 60)}` : "Asked a helper agent" };
     case "Skill":
-      return { icon: RiSparklingLine, label: `Used the ${str(args.skill) || "a"} skill` };
+    case "skill":
+      return { icon: RiSparklingLine, label: `Used the ${str(args.skill) || str(args.name) || "a"} skill` };
     case "ToolSearch":
       return { icon: RiToolsLine, label: "Loaded tools" };
     case "AskUserQuestion":
+    case "question":
       return { icon: RiChat3Line, label: "Asked you a question" };
     case "ExitPlanMode":
       return { icon: RiFlagLine, label: "Proposed a plan" };

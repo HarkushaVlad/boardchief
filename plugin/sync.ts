@@ -1,6 +1,6 @@
-// Upload a project's agent conversations (Claude Code, Codex and Antigravity) to the board's server, so a card's
+// Upload a project's agent conversations (Claude Code, Codex, Antigravity and OpenCode) to the board's server, so a card's
 // Decisions can open the place each one was discussed. Runs on the agent's computer, from the plugin's
-// hooks (plugin/hook.ts). Only what the board does
+// hooks (plugin/hook.ts, plugin/server.ts). Only what the board does
 // not have yet is sent, slimmed and with secrets masked (capture.ts); one run at a time per project.
 //
 //   node plugin/sync.ts [--project <dir>] [--detach]
@@ -18,7 +18,7 @@ import { call, findProject } from "./connection.ts";
 interface Known { agent: Agent; sessionId: string | null; cwd: string | null; size: number }
 /** `capture`: what the uploader kept when these sizes were noted; when it keeps more, all are looked at again. */
 interface Cache { capture: number; files: Record<string, Known> }
-interface Found extends Known { path: string; sessionId: string; name?: string | null }
+interface Found extends Known { path: string; sessionId: string; name?: string | null; opencode?: { dbPath: string; version: string | null } }
 /** A transcript that may be the project's; `is`: which session, where the transcript itself does not say. */
 interface Candidate { agent: Agent; path: string; is?: { sessionId: string; cwd: string; name: string | null } }
 
@@ -123,6 +123,80 @@ function antigravityTranscripts(home: string, projectDir: string): Candidate[] {
   }
 }
 
+function opencodeDbPath(home: string, env: NodeJS.ProcessEnv): string {
+  if (env.OPENCODE_DB) return env.OPENCODE_DB;
+  const data = env.OPENCODE_DATA || join(env.XDG_DATA_HOME || join(home, ".local", "share"), "opencode");
+  return join(data, "opencode.db");
+}
+
+function opencodeMessageSettled(type: string, dataJson: string, busy: boolean): boolean {
+  if (!busy && type !== "compaction") return true;
+  if (type === "compaction") {
+    try {
+      return (JSON.parse(dataJson) as { status?: string }).status !== "running";
+    } catch {
+      return false;
+    }
+  }
+  if (type !== "assistant") return true;
+  try {
+    const data = JSON.parse(dataJson) as { time?: { completed?: unknown } };
+    return data.time?.completed !== undefined && data.time?.completed !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The project's OpenCode v2 conversations from opencode.db. Uses `seq + 1` of the last settled
+ * message as a monotonic offset so in-flight assistant steps wait until they finish.
+ */
+function opencodeSessions(home: string, projectDir: string, cache: Cache, env: NodeJS.ProcessEnv): Found[] {
+  const dbPath = opencodeDbPath(home, env);
+  if (!existsSync(dbPath)) return [];
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true, timeout: 2_000 });
+    const sessions = db.prepare("SELECT id, directory, title, version, time_busy FROM session_v2 WHERE parent_id IS NULL").all() as {
+      id: string; directory: string; title: string | null; version: string | null; time_busy: number | null;
+    }[];
+    const messageStmt = db.prepare("SELECT type, seq, data FROM session_message WHERE session_id = ? ORDER BY seq ASC");
+    const found: Found[] = [];
+    for (const session of sessions) {
+      if (!inProject(session.directory, projectDir)) continue;
+      const rows = messageStmt.all(session.id) as { type: string; seq: number; data: string }[];
+      const busy = session.time_busy !== null && session.time_busy !== undefined;
+      let watermark = 0;
+      for (const row of rows) {
+        if (!opencodeMessageSettled(row.type, row.data, busy)) break;
+        watermark = row.seq + 1;
+      }
+      const key = `opencode:${dbPath}#${session.id}`;
+      let known = cache.files[key];
+      if (!known || known.agent !== "opencode") {
+        known = { agent: "opencode", sessionId: session.id, cwd: session.directory, size: 0 };
+        cache.files[key] = known;
+      }
+      if (watermark > 0 && watermark !== known.size) {
+        found.push({
+          ...known,
+          sessionId: session.id,
+          cwd: session.directory,
+          path: key,
+          size: watermark,
+          name: session.title || null,
+          opencode: { dbPath, version: session.version || null },
+        });
+      }
+    }
+    return found;
+  } catch {
+    return [];
+  } finally {
+    db?.close();
+  }
+}
+
 /** This project's transcripts on this computer that grew since the last run. */
 export function findTranscripts(projectDir: string, cache: Cache, env = process.env): Found[] {
   const home = env.HOME || homedir();
@@ -163,10 +237,96 @@ export function findTranscripts(projectDir: string, cache: Cache, env = process.
     }
     if (size !== known.size) found.push({ ...known, sessionId: known.sessionId, path, size, ...(is ? { name: is.name } : {}) });
   }
+  found.push(...opencodeSessions(home, projectDir, cache, env));
   return found;
 }
 
+async function uploadOpenCode(file: Found, from: number) {
+  if (file.size <= from || !file.opencode) return;
+  const db = new DatabaseSync(file.opencode.dbPath, { readOnly: true, timeout: 2_000 });
+  let rows: { id: string; type: string; seq: number; data: string }[];
+  const partsByMessage = new Map<string, unknown[]>();
+  try {
+    rows = db.prepare("SELECT id, type, seq, data FROM session_message WHERE session_id = ? AND seq >= ? AND seq < ? ORDER BY seq ASC").all(file.sessionId, from, file.size) as {
+      id: string; type: string; seq: number; data: string;
+    }[];
+    const hasParts = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_part'").get();
+    if (hasParts && rows.some((row) => row.type === "assistant")) {
+      const partRows = db.prepare("SELECT message_id, data FROM session_part WHERE session_id = ? ORDER BY message_id ASC, ordinal ASC").all(file.sessionId) as {
+        message_id: string; data: string;
+      }[];
+      for (const part of partRows) {
+        try {
+          const parsed = JSON.parse(part.data);
+          const list = partsByMessage.get(part.message_id);
+          if (list) list.push(parsed);
+          else partsByMessage.set(part.message_id, [parsed]);
+        } catch {
+          // Skip malformed part rows.
+        }
+      }
+    }
+  } finally {
+    db.close();
+  }
+
+  let offset = from;
+  let consumed = from;
+  let batch: string[] = [];
+  let batchBytes = 0;
+  const send = async () => {
+    const answer = await call<{ ok: boolean; offset: number }>("POST", "/sessions/append", {
+      agent: file.agent,
+      sessionId: file.sessionId,
+      cwd: file.cwd,
+      name: file.name,
+      offset,
+      nextOffset: consumed,
+      lines: batch,
+      capture: CAPTURE,
+    });
+    if (!answer.ok) throw new Error(`The board expected ${file.sessionId} from seq ${answer.offset}, not ${offset}.`);
+    offset = consumed;
+    batch = [];
+    batchBytes = 0;
+  };
+
+  if (from === 0 && file.opencode.version) {
+    const meta = captureLine("opencode", JSON.stringify({ type: "session_meta", version: file.opencode.version, cwd: file.cwd }));
+    if (meta) {
+      batch.push(meta);
+      batchBytes += meta.length;
+    }
+  }
+
+  for (const row of rows) {
+    let data: Record<string, unknown>;
+    try {
+      data = JSON.parse(row.data) as Record<string, unknown>;
+    } catch {
+      consumed = row.seq + 1;
+      continue;
+    }
+    const entry: Record<string, unknown> = { type: row.type, ...data };
+    if (row.type === "assistant") {
+      const splitParts = partsByMessage.get(row.id);
+      const inline = Array.isArray(data.content) ? data.content : [];
+      if (splitParts?.length) entry.content = [...splitParts, ...inline];
+    }
+    consumed = row.seq + 1;
+    const kept = captureLine("opencode", JSON.stringify(entry));
+    if (kept) {
+      batch.push(kept);
+      batchBytes += kept.length;
+    }
+    if (batchBytes >= BATCH_BYTES) await send();
+  }
+  consumed = file.size;
+  if (batch.length || consumed !== offset) await send();
+}
+
 async function uploadOne(file: Found, from: number) {
+  if (file.opencode) return uploadOpenCode(file, from);
   const end = completeEnd(file.path, file.size);
   if (end <= from) return;
   let offset = from;
@@ -264,7 +424,9 @@ export function lastFailure(requestedDir: string): string | null {
 
 /** Start an upload in the background and return at once. */
 export function syncInBackground(projectDir: string) {
-  spawn(process.execPath, [fileURLToPath(import.meta.url), "--project", projectDir], { detached: true, stdio: "ignore" }).unref();
+  // Inside OpenCode's embedded Bun server, process.execPath is the `opencode` binary, not Node.
+  const runtime = "Bun" in globalThis ? "node" : process.execPath;
+  spawn(runtime, [fileURLToPath(import.meta.url), "--project", projectDir], { detached: true, stdio: "ignore" }).unref();
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

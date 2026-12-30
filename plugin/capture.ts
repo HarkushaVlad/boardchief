@@ -165,7 +165,125 @@ export function captureAntigravityEntry(entry: Loose): Loose {
   };
 }
 
-const CAPTURES = { "claude-code": captureClaudeEntry, codex: captureCodexEntry, antigravity: captureAntigravityEntry };
+function slimOpenCodeFiles(files: Loose): Loose {
+  if (!Array.isArray(files)) return undefined;
+  const kept = files
+    .filter((file: Loose) => file && typeof file === "object")
+    .map((file: Loose) => ({
+      ...(typeof file.mime === "string" ? { mime: file.mime } : {}),
+      ...(typeof file.filename === "string" ? { filename: file.filename } : {}),
+      ...(typeof file.name === "string" ? { name: file.name } : {}),
+    }))
+    .filter((file: Record<string, string>) => Object.keys(file).length > 0);
+  return kept.length ? kept : undefined;
+}
+
+function slimOpenCodeToolContent(content: Loose): Loose {
+  if (typeof content === "string") return cut(content);
+  if (!Array.isArray(content)) return content;
+  return content.map((block: Loose) => {
+    if (!block || typeof block !== "object") return block;
+    if (block.type === "text") return { type: "text", text: cut(block.text ?? "") };
+    if (block.type === "image") return { type: "image", mime: block.mime ?? "image/*" };
+    if (block.type === "file") {
+      return {
+        type: "file",
+        ...(typeof block.mime === "string" ? { mime: block.mime } : {}),
+        ...(typeof block.filename === "string" ? { filename: block.filename } : {}),
+        ...(typeof block.name === "string" ? { name: block.name } : {}),
+      };
+    }
+    return block;
+  });
+}
+
+function slimOpenCodePart(part: Loose): Loose {
+  if (!part || typeof part !== "object") return null;
+  if (part.type === "text") return { type: "text", text: cut(part.text ?? "") };
+  if (part.type === "reasoning") return { type: "reasoning", text: cut(part.text ?? "") };
+  if (part.type === "tool") {
+    const state = part.state && typeof part.state === "object" ? part.state : {};
+    return {
+      type: "tool",
+      id: part.id,
+      name: part.name,
+      state: {
+        status: state.status,
+        ...(state.input !== undefined ? { input: state.input } : {}),
+        ...(state.content !== undefined ? { content: slimOpenCodeToolContent(state.content) } : {}),
+        ...(state.output !== undefined ? { output: typeof state.output === "string" ? cut(state.output) : slimOpenCodeToolContent(state.output) } : {}),
+        ...(state.error !== undefined ? { error: typeof state.error === "string" ? cut(state.error) : state.error } : {}),
+      },
+    };
+  }
+  return null;
+}
+
+/** An OpenCode v2 session message as archived, or null when it is not part of the conversation. */
+export function captureOpenCodeEntry(entry: Loose): Loose {
+  if (!entry || typeof entry !== "object") return null;
+  if (entry.type === "session_meta") {
+    return {
+      type: "session_meta",
+      ...(typeof entry.version === "string" ? { version: entry.version } : {}),
+      ...(typeof entry.cwd === "string" ? { cwd: entry.cwd } : {}),
+    };
+  }
+  if (entry.type === "user") {
+    const files = slimOpenCodeFiles(entry.files);
+    return {
+      type: "user",
+      ...(entry.time ? { time: entry.time } : {}),
+      text: cut(entry.text ?? ""),
+      ...(files ? { files } : {}),
+    };
+  }
+  if (entry.type === "assistant") {
+    const content = Array.isArray(entry.content) ? entry.content.map(slimOpenCodePart).filter(Boolean) : [];
+    return {
+      type: "assistant",
+      ...(entry.time ? { time: entry.time } : {}),
+      ...(entry.model ? { model: entry.model } : {}),
+      ...(entry.tokens ? { tokens: entry.tokens } : {}),
+      content,
+    };
+  }
+  if (entry.type === "shell") {
+    return {
+      type: "shell",
+      ...(entry.shellID ? { shellID: entry.shellID } : {}),
+      command: cut(entry.command ?? ""),
+      ...(entry.status ? { status: entry.status } : {}),
+      ...(entry.exit !== undefined ? { exit: entry.exit } : {}),
+      ...(entry.output !== undefined ? { output: cut(entry.output) } : {}),
+      ...(entry.time ? { time: entry.time } : {}),
+    };
+  }
+  if (entry.type === "skill") {
+    return {
+      type: "skill",
+      ...(typeof entry.name === "string" ? { name: entry.name } : {}),
+      text: cut(entry.text ?? ""),
+      ...(entry.time ? { time: entry.time } : {}),
+    };
+  }
+  if (entry.type === "compaction") {
+    if (entry.status !== "completed") return null;
+    return {
+      type: "compaction",
+      status: entry.status,
+      ...(entry.reason ? { reason: entry.reason } : {}),
+      summary: cut(entry.summary ?? ""),
+      ...(entry.time ? { time: entry.time } : {}),
+    };
+  }
+  if (entry.type === "idle" && entry.outcome === "interrupted") {
+    return { type: "idle", outcome: entry.outcome, ...(entry.time ? { time: entry.time } : {}) };
+  }
+  return null;
+}
+
+const CAPTURES = { "claude-code": captureClaudeEntry, codex: captureCodexEntry, antigravity: captureAntigravityEntry, opencode: captureOpenCodeEntry };
 export type Agent = keyof typeof CAPTURES;
 
 /** One source line → the archived line, masked; null to leave it out. */

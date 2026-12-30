@@ -1,4 +1,4 @@
-// The archive of agent conversations (Claude Code, Codex and Antigravity), so a card's Decisions can open the place
+// The archive of agent conversations (Claude Code, Codex, Antigravity and OpenCode), so a card's Decisions can open the place
 // where each one was discussed. The agent's computer uploads its transcripts (plugin/sync.ts): only
 // the conversation, slimmed and with secrets masked, appended as the session grows. Here they are
 // stored beside the database, read back as plain messages, and searched for the bookmarks: every
@@ -359,6 +359,14 @@ function sessionDetails(agent: SessionAgent, entries: unknown[], messages: Sessi
         tokens.input += (entry.input_tokens ?? 0) + (entry.cache_read_tokens ?? 0);
         tokens.output += entry.output_tokens;
       }
+    } else if (agent === "opencode") {
+      if (entry.type === "session_meta" && typeof entry.version === "string") agentVersion = entry.version;
+      const usage = entry.tokens;
+      if (entry.type === "assistant" && usage && typeof usage === "object") {
+        tokens ??= { input: 0, output: 0 };
+        tokens.input += (usage.input ?? 0) + (usage.cache?.read ?? 0) + (usage.cache?.write ?? 0);
+        tokens.output += (usage.output ?? 0) + (usage.reasoning ?? 0);
+      }
     } else {
       if (entry.type === "session_meta") {
         if (typeof entry.payload?.cli_version === "string") agentVersion = entry.payload.cli_version;
@@ -626,7 +634,97 @@ function antigravityMessages(entries: unknown[]): SessionMessage[] {
   return messages;
 }
 
-const READERS: Record<SessionAgent, (entries: unknown[]) => SessionMessage[]> = { "claude-code": claudeMessages, codex: codexMessages, antigravity: antigravityMessages };
+function isoTime(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return new Date(value).toISOString();
+  return null;
+}
+
+function opencodeContentText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.map((block: { type?: string; text?: string; mime?: string; filename?: string; name?: string }) => {
+    if (block?.type === "text") return block.text ?? "";
+    if (block?.type === "file" || block?.type === "image") {
+      return block.mime?.startsWith("image/") || block.type === "image" ? "[image]" : `[file: ${block.filename ?? block.name ?? "file"}]`;
+    }
+    return "";
+  }).filter(Boolean).join("\n");
+}
+
+function opencodeMessages(entries: unknown[]): SessionMessage[] {
+  const messages: SessionMessage[] = [];
+  const push = (message: Omit<SessionMessage, "i">) => {
+    const full = { ...message, i: messages.length } as SessionMessage;
+    messages.push(full);
+    return full;
+  };
+  for (const raw of entries) {
+    const entry = raw as {
+      type?: string;
+      time?: { created?: unknown; completed?: unknown };
+      text?: string;
+      files?: { mime?: string; filename?: string; name?: string }[];
+      name?: string;
+      command?: string;
+      output?: unknown;
+      shellID?: string;
+      status?: string;
+      summary?: string;
+      outcome?: string;
+      model?: { id?: string; providerID?: string; variant?: string };
+      content?: {
+        type?: string;
+        text?: string;
+        id?: string;
+        name?: string;
+        state?: { status?: string; input?: unknown; content?: unknown; output?: unknown; error?: unknown };
+      }[];
+    };
+    const at = isoTime(entry.time?.created);
+    if (entry.type === "user") {
+      const files = (entry.files ?? []).map((file) => (file.mime?.startsWith("image/") ? "[image]" : `[file: ${file.filename ?? file.name ?? "file"}]`));
+      const combined = [entry.text ?? "", ...files].filter(Boolean).join("\n");
+      for (const { id: _id, ...said } of readSaid(combined)) push({ at, ...said });
+    } else if (entry.type === "assistant") {
+      const ran = {
+        ...(entry.model?.id ? { model: entry.model.id } : {}),
+        ...(entry.model?.variant ? { effort: entry.model.variant } : {}),
+      };
+      for (const part of entry.content ?? []) {
+        if (part.type === "reasoning" && part.text?.trim()) {
+          push({ at, role: "thinking", text: part.text.trim(), ...ran });
+        } else if (part.type === "text" && part.text?.trim()) {
+          push({ at, role: "assistant", text: part.text, ...ran });
+        } else if (part.type === "tool") {
+          const name = part.name ?? "tool";
+          const state = part.state;
+          const input = stringify(state?.input ?? {});
+          let result: string | null = null;
+          if (state?.status === "completed") {
+            result = clip(opencodeContentText(state.content) || (state.output === undefined ? "" : stringify(state.output)));
+          } else if (state?.status === "error") {
+            result = clip(opencodeContentText(state.content) || stringify(state.error ?? "Tool error"));
+          }
+          push({ at, role: "tool", text: "", tool: { name, input, result, callId: part.id ?? null }, decisionId: decisionFrom(name, input, result), ...ran });
+        }
+      }
+    } else if (entry.type === "shell") {
+      const output = entry.output === undefined || entry.output === null ? null : clip(typeof entry.output === "string" ? entry.output : stringify(entry.output));
+      push({ at, role: "tool", text: "", tool: { name: "bash", input: stringify({ command: entry.command ?? "" }), result: output, callId: entry.shellID ?? null } });
+    } else if (entry.type === "skill" && entry.text?.trim()) {
+      push({ at, role: "note", title: entry.name ? `Instructions of the ${entry.name} skill` : "Instructions for the agent", text: entry.text.trim() });
+    } else if (entry.type === "compaction" && entry.status === "completed") {
+      push({ at, role: "note", text: "The conversation was compacted here." });
+      if (entry.summary?.trim()) push({ at, ...readSummary(entry.summary) });
+    } else if (entry.type === "idle" && entry.outcome === "interrupted") {
+      push({ at, role: "note", text: "The turn was interrupted" });
+    }
+  }
+  return messages;
+}
+
+const READERS: Record<SessionAgent, (entries: unknown[]) => SessionMessage[]> = { "claude-code": claudeMessages, codex: codexMessages, antigravity: antigravityMessages, opencode: opencodeMessages };
 
 /**
  * A decision's conversation as plain text for an agent: the talk from the previous bookmark in the

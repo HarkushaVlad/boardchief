@@ -1,6 +1,6 @@
 // The shapes of archived agent conversations, shared by the server (sessions.ts) and the page.
 
-export const SESSION_AGENTS = ["claude-code", "codex", "antigravity"] as const;
+export const SESSION_AGENTS = ["claude-code", "codex", "antigravity", "opencode"] as const;
 
 export type SessionAgent = (typeof SESSION_AGENTS)[number];
 

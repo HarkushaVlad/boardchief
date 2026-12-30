@@ -31,7 +31,7 @@ Write for someone who has not seen the work: plain words, no commit ids, test co
 
 Unsorted: loose notes the owner wrote down on the board (ideas, bugs, fixes, files). When the owner asks you to sort them, read it (boardchief_unsorted), then turn the notes into cards: one card per piece of work, notes about the same thing merged into one card, a note that belongs to an existing card added to that card instead. Then mark them sorted (boardchief_mark_sorted) with the cards they went into, and list those cards in your reply.
 
-New cards go to Backlog unless the owner chose them (Todo) or you start them now. Tags: "owner" when the owner must act, "agent" when an agent can, plus a topic word or two. "Your turn" and "Blocked" are not tags: the board shows them from the review and blockedBy.
+New cards go to Backlog unless the owner chose them (Todo) or you start them now. Tags: optional short topic words only — never use "owner", "agent", "Your turn", or "Blocked" as tags.
 
 References: a card is “<title>” · boardchief:<board>/<card>, a decision boardchief:<board>/<card>#<decision>. Resolve them with boardchief_get_card and boardchief_read_decision; trust the ids over a quoted title. After changing the board for the owner, end the reply with the link from the tool result.`;
 }

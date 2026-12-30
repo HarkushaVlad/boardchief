@@ -34,16 +34,16 @@ export async function seedDemo(store: Store, mediaRoot: string): Promise<void> {
   const card = (input: Parameters<Store["createCard"]>[1], actor: "owner" | "agent" = "agent") => store.createCard(zerno, { position: "bottom", ...input }, actor);
 
   for (const [title, tags] of [
-    ["Програма лояльності: кожна десята кава в подарунок", ["owner", "ідея"]],
-    ["Темна тема в застосунку", ["agent", "дизайн"]],
-    ["Передзамовлення на певний час", ["agent", "замовлення"]],
-    ["Оцінка напою після отримання", ["agent", "відгуки"]],
+    ["Програма лояльності: кожна десята кава в подарунок", ["ідея"]],
+    ["Темна тема в застосунку", ["дизайн"]],
+    ["Передзамовлення на певний час", ["замовлення"]],
+    ["Оцінка напою після отримання", ["відгуки"]],
   ] as const) card({ title, tags: [...tags] }, "owner");
 
-  const firebase = card({ title: "Створити проєкт у Firebase для сповіщень", status: "todo", goal: "Без проєкту застосунок не може надсилати push-сповіщення.", nextStep: "Власник створює проєкт і додає ключ у налаштування.", tags: ["owner", "сповіщення"] }, "owner");
-  const push = card({ title: "Сповіщення, коли замовлення готове", status: "todo", doneWhen: ["Сповіщення приходить за 5 секунд після позначки баристи", "Натискання відкриває замовлення"], tags: ["agent", "сповіщення"] });
+  const firebase = card({ title: "Створити проєкт у Firebase для сповіщень", status: "todo", goal: "Без проєкту застосунок не може надсилати push-сповіщення.", nextStep: "Власник створює проєкт і додає ключ у налаштування.", tags: ["сповіщення"] }, "owner");
+  const push = card({ title: "Сповіщення, коли замовлення готове", status: "todo", doneWhen: ["Сповіщення приходить за 5 секунд після позначки баристи", "Натискання відкриває замовлення"], tags: ["сповіщення"] });
   store.updateCard(zerno, push.id, { blockedBy: firebase.id }, "agent");
-  card({ title: "Оплата через Apple Pay і Google Pay", status: "todo", doneWhen: ["Оплата проходить в обох гаманцях", "Невдала оплата не створює замовлення"], tags: ["agent", "оплата"] });
+  card({ title: "Оплата через Apple Pay і Google Pay", status: "todo", doneWhen: ["Оплата проходить в обох гаманцях", "Невдала оплата не створює замовлення"], tags: ["оплата"] });
 
   const menu = card({
     title: "Меню з фото й фільтром за алергенами",
@@ -51,13 +51,13 @@ export async function seedDemo(store: Store, mediaRoot: string): Promise<void> {
     doneWhen: ["У кожної позиції є фото", "Фільтр ховає напої з обраними алергенами", "Меню відкривається менш ніж за секунду"],
     statusNote: "Фото й фільтр готові, залишилось пришвидшити перше відкриття.",
     nextStep: "Стиснути фото й вантажити їх, коли позиція з'являється на екрані.",
-    tags: ["agent", "меню"],
+    tags: ["меню"],
   });
   store.recordDecision(zerno, menu.id, { text: "Алергени беремо з картки техпроцесу кожного напою, а не вводимо вручну: так меню не розходиться з кухнею.", by: "owner", at: daysAgo(2) }, "agent");
-  card({ title: "Карта точок з годинами роботи", status: "in-progress", statusNote: "Карта показує три точки, години ще захардкоджені.", nextStep: "Брати години з таблиці адміністратора.", tags: ["agent", "карта"] });
+  card({ title: "Карта точок з годинами роботи", status: "in-progress", statusNote: "Карта показує три точки, години ще захардкоджені.", nextStep: "Брати години з таблиці адміністратора.", tags: ["карта"] });
 
   // Waiting on the owner: a review with a choice between two looks, steps and a note.
-  const cart = card({ title: "Новий екран кошика", status: "in-progress", doneWhen: ["Кошик видно без прокрутки на телефоні", "Можна змінити кількість і молоко"], tags: ["agent", "дизайн"] });
+  const cart = card({ title: "Новий екран кошика", status: "in-progress", doneWhen: ["Кошик видно без прокрутки на телефоні", "Можна змінити кількість і молоко"], tags: ["дизайн"] });
   const variants = [
     await saveMedia(mediaRoot, zerno, { name: "Варіант A.png", type: "image/png", bytes: await mockup("Кошик", "#c2703d", ["Капучино · 75 ₴", "Флет вайт · 70 ₴", "Круасан · 40 ₴"]) }),
     await saveMedia(mediaRoot, zerno, { name: "Варіант B.png", type: "image/png", bytes: await mockup("Ваше замовлення", "#3d7fc2", ["Капучино, вівсяне", "Флет вайт", "Круасан з мигдалем"]) }),
@@ -71,17 +71,17 @@ export async function seedDemo(store: Store, mediaRoot: string): Promise<void> {
     checks: ["Додай два напої й зміни молоко в одному", "Відкрий кошик на телефоні: кнопку оплати видно без прокрутки"],
   });
 
-  const students = card({ title: "Знижка 15% для студентів", status: "in-progress", tags: ["agent", "оплата"] });
+  const students = card({ title: "Знижка 15% для студентів", status: "in-progress", tags: ["оплата"] });
   store.askOwner(zerno, students.id, {
     note: "Знижка вмикається після перевірки студентського квитка за номером. Квиток перевіряємо раз на семестр.",
     questions: [{ prompt: "Чи діє знижка разом з програмою лояльності?", kind: "yes-no" }, { prompt: "Що робити, якщо квиток не знайдено?", kind: "text" }],
   });
 
-  const speed = card({ title: "Головний екран відкривається за пів секунди", status: "in-progress", tags: ["agent", "швидкість"] });
+  const speed = card({ title: "Головний екран відкривається за пів секунди", status: "in-progress", tags: ["швидкість"] });
   store.askOwner(zerno, speed.id, { note: "Було 2,1 с на старому Android, стало 0,48 с: меню тепер вантажиться частинами.", checks: ["Відкрий застосунок на найстарішому телефоні, який є під рукою"] });
 
   // Answered by the owner: back with the agent.
-  const receipt = card({ title: "Чек на пошту після оплати", status: "in-progress", tags: ["agent", "оплата"] });
+  const receipt = card({ title: "Чек на пошту після оплати", status: "in-progress", tags: ["оплата"] });
   const asked = store.askOwner(zerno, receipt.id, { note: "Чек надсилається одразу після оплати.", checks: ["Оплати замовлення й перевір пошту"] });
   store.respondToReview(zerno, receipt.id, { verdict: "send-back", checks: { [asked.review!.checks[0]!.id]: "Чек прийшов, але без назви точки" }, comment: "Додай адресу точки, де забирати." });
 
@@ -90,7 +90,7 @@ export async function seedDemo(store: Store, mediaRoot: string): Promise<void> {
     ["Історія замовлень", "Показуємо останні 30 замовлень, старіші приховані за кнопкою."],
     ["Логотип і фірмові кольори", "Теракотовий як акцентний колір, решта нейтральна."],
   ] as const) {
-    const done = card({ title, status: "in-progress", tags: ["agent"] });
+    const done = card({ title, status: "in-progress" });
     store.recordDecision(zerno, done.id, { text: decision, by: "owner", at: daysAgo(9) }, "agent");
     store.askOwner(zerno, done.id, { note: "Готово." });
     store.respondToReview(zerno, done.id, { verdict: "done" });
@@ -104,13 +104,13 @@ export async function seedDemo(store: Store, mediaRoot: string): Promise<void> {
   // ---------- a home lab ----------
   const lab = store.createBoard({ id: "homelab", title: "Домашня лабораторія" }).id;
   const labCard = (input: Parameters<Store["createCard"]>[1], actor: "owner" | "agent" = "agent") => store.createCard(lab, { position: "bottom", ...input }, actor);
-  labCard({ title: "Резервні копії фото на другий диск щоночі", status: "todo", doneWhen: ["Копія за ніч повна", "Звіт приходить у Telegram"], tags: ["agent", "бекапи"] });
-  labCard({ title: "Перейти на ZFS", tags: ["owner", "диски"] }, "owner");
-  const vpn = labCard({ title: "VPN додому з телефона", status: "in-progress", tags: ["agent", "мережа"] });
+  labCard({ title: "Резервні копії фото на другий диск щоночі", status: "todo", doneWhen: ["Копія за ніч повна", "Звіт приходить у Telegram"], tags: ["бекапи"] });
+  labCard({ title: "Перейти на ZFS", tags: ["диски"] }, "owner");
+  const vpn = labCard({ title: "VPN додому з телефона", status: "in-progress", tags: ["мережа"] });
   store.askOwner(lab, vpn.id, {
     note: "WireGuard піднятий на роутері, телефон підключається з мобільного інтернету.",
     questions: [{ prompt: "Пускати через VPN увесь трафік чи лише домашню мережу?", kind: "choice", options: ["Увесь трафік", "Лише домашню мережу"] }],
     checks: ["Вимкни Wi-Fi на телефоні й відкрий домашню медіатеку"],
   });
-  labCard({ title: "Моніторинг температури сервера", status: "in-progress", statusNote: "Датчики читаються, графік є.", nextStep: "Сповіщення, коли температура вище 70°.", tags: ["agent", "моніторинг"] });
+  labCard({ title: "Моніторинг температури сервера", status: "in-progress", statusNote: "Датчики читаються, графік є.", nextStep: "Сповіщення, коли температура вище 70°.", tags: ["моніторинг"] });
 }

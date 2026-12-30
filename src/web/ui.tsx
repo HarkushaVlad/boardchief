@@ -1,5 +1,4 @@
 // Small pieces the pages share, built from BoardUI parts and tokens.
-import type { ChipColor } from "@/components/base/badges/chip";
 import { RiArchiveLine, RiCheckboxBlankCircleLine, RiCheckboxCircleLine, RiEyeLine, RiInboxLine, RiProgress4Line, type RemixiconComponentType } from "@remixicon/react";
 import type { Status } from "../core/model.ts";
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
@@ -94,10 +93,6 @@ export function useShortcuts(handler: (event: KeyboardEvent) => boolean | void) 
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 }
-
-const TAG_COLORS: Record<string, ChipColor> = { owner: "yellow", agent: "blue" };
-/** "owner" and "agent" say who can act, and keep their colour everywhere; other tags are neutral. */
-export const tagColor = (tag: string): ChipColor => TAG_COLORS[tag] ?? "neutral";
 
 /** One icon per column, everywhere a status shows: where a card is, at a glance. */
 export const STATUS_ICONS: Record<Status, RemixiconComponentType> = {

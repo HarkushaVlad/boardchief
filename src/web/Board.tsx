@@ -21,7 +21,7 @@ import { Kbd } from "@/components/base/kbd/kbd";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { cx } from "@/utils/cx";
-import { PageMessage, reportProblem, RouteLink, STATUS_ICONS, tagColor, useShortcuts } from "./ui.tsx";
+import { PageMessage, reportProblem, RouteLink, STATUS_ICONS, useShortcuts } from "./ui.tsx";
 import { STATUS_LABELS, STATUSES, type Card, type Status } from "../core/model.ts";
 import { cardApi, cardPath, DEMO, send, useBoard, type BoardData } from "./api.ts";
 import { UnsortedButton } from "./Unsorted.tsx";
@@ -30,7 +30,7 @@ import { Counter } from "@/components/base/badges/counter";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
 import { Select, SelectItem } from "@/components/base/select/select";
-import { RiAddLine, RiArchiveLine, RiArrowUpDownLine, RiContractLeftLine, RiErrorWarningLine, RiGitBranchLine, RiStackLine, RiUserLine } from "@remixicon/react";
+import { RiAddLine, RiArchiveLine, RiArrowUpDownLine, RiContractLeftLine, RiErrorWarningLine, RiStackLine, RiUserLine } from "@remixicon/react";
 import BorderGlow from "@/components/reactbits/border-glow";
 import { SWIPEVIEW, swipeviewPath, waitsOnOwner } from "./review.ts";
 import { SORTS, sortCards, storedSorts, storeSorts, type SortKey } from "./sorting.ts";
@@ -423,12 +423,11 @@ function CardTile({ card, boardId, lifted = false }: { card: Card; boardId: stri
         {card.title}
       </span>
       {card.nextStep ? <span className="line-clamp-2 text-caption-1-regular text-text-secondary">{card.nextStep}</span> : null}
-      {yourTurn || card.blockedBy || card.branch || card.tags.length ? (
+      {yourTurn || card.blockedBy || card.tags.length ? (
         <span className="mt-0.5 flex flex-wrap gap-1">
           {yourTurn ? <Chip variant="caption" color="yellow" className="gap-1"><RiUserLine size={12} aria-hidden="true" />Your turn</Chip> : null}
           {card.blockedBy ? <Chip variant="caption" color="rose" className="gap-1"><RiErrorWarningLine size={12} aria-hidden="true" />Blocked</Chip> : null}
-          {card.branch ? <Chip variant="caption" color="soft" className="max-w-full gap-1 font-mono"><RiGitBranchLine size={12} aria-hidden="true" className="shrink-0" /><span dir="ltr" className="truncate">{card.branch}</span></Chip> : null}
-          {card.tags.slice(0, 3).map((tag) => <Chip key={tag} variant="caption" color={tagColor(tag)}>{tag}</Chip>)}
+          {card.tags.slice(0, 3).map((tag) => <Chip key={tag} variant="caption" color="neutral">{tag}</Chip>)}
         </span>
       ) : null}
     </Link>

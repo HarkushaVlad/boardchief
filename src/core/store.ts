@@ -82,6 +82,13 @@ export function cleanLines(lines: unknown, field: string): string[] {
   return result;
 }
 
+/** Retired actor tags that are no longer stored on cards. */
+const RETIRED_TAGS = new Set(["owner", "agent"]);
+
+function cleanTags(tags: unknown): string[] {
+  return cleanLines(tags, "tags").filter((tag) => !RETIRED_TAGS.has(tag.toLowerCase()));
+}
+
 function cleanCommits(commits: unknown): string[] {
   if (!Array.isArray(commits)) throw new InvalidError("commits must be a list.");
   const seen = new Set<string>();
@@ -317,7 +324,7 @@ export class Store {
         input.statusNote === undefined ? null : briefText(input.statusNote, "statusNote"),
         input.nextStep === undefined ? null : briefText(input.nextStep, "nextStep"),
         input.details === undefined ? "" : text(input.details, "details", 1_000_000),
-        JSON.stringify(input.tags ? cleanLines(input.tags, "tags") : []),
+        JSON.stringify(input.tags ? cleanTags(input.tags) : []),
         input.branch === undefined ? null : optionalText(input.branch, "branch", MAX_BRANCH),
         JSON.stringify(input.commits ? cleanCommits(input.commits) : []),
         at, at, status === "done" ? at : null,
@@ -352,7 +359,7 @@ export class Store {
     if (patch.statusNote !== undefined) changes.status_note = briefText(patch.statusNote, "statusNote");
     if (patch.nextStep !== undefined) changes.next_step = briefText(patch.nextStep, "nextStep");
     if (patch.details !== undefined) changes.details = text(patch.details, "details", 1_000_000);
-    if (patch.tags !== undefined) changes.tags = JSON.stringify(cleanLines(patch.tags, "tags"));
+    if (patch.tags !== undefined) changes.tags = JSON.stringify(cleanTags(patch.tags));
     if (patch.blockedBy !== undefined) {
       changes.blocked_by = patch.blockedBy === null ? null : this.card(boardId, this.currentCardId(boardId, patch.blockedBy)).id;
     }

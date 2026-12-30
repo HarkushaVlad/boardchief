@@ -20,7 +20,7 @@ import { toast } from "@/components/base/toast/toast";
 import { cx } from "@/utils/cx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 import { cardSwipeviewPath, responseBody } from "./review.ts";
-import { PageMessage, Panel, reportProblem, RouteLink, STATUS_ICONS, tagColor, useGoBack } from "./ui.tsx";
+import { PageMessage, Panel, reportProblem, RouteLink, STATUS_ICONS, useGoBack } from "./ui.tsx";
 
 function formatDay(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
@@ -297,7 +297,7 @@ function Decisions({ boardId, card, conversations, onSave, onWithdraw }: { board
 }
 
 /**
- * Tags and what blocks the card. Tags are free words; "owner" and "agent" say who can act.
+ * Tags and what blocks the card. Tags are free topic words.
  * "Your turn" and "Blocked" are not tags: the board shows them from the review and Blocked by.
  */
 function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWithDecisions; onSave: (body: Record<string, unknown>) => void }) {
@@ -307,7 +307,7 @@ function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWith
   const [branch, setBranch] = useState(card.branch ?? "");
   useEffect(() => setBranch(card.branch ?? ""), [card.branch]);
   const cards = data?.cards ?? [];
-  const known = [...new Set(["owner", "agent", ...cards.flatMap((entry) => entry.tags)])].filter((tag) => !card.tags.includes(tag)).sort();
+  const known = [...new Set(cards.flatMap((entry) => entry.tags))].filter((tag) => !card.tags.includes(tag)).sort();
   const others = cards.filter((entry) => entry.id !== card.id && entry.status !== "archived");
   const blocker = cards.find((entry) => entry.id === card.blockedBy);
   function add(tag: string) {
@@ -331,7 +331,7 @@ function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWith
         <div className="grid content-start gap-3">
           <div className="grid content-start gap-2">
             <TagGroup aria-label="Tags" size="small" items={card.tags.map((tag) => ({ id: tag }))} emptyState={<span className="text-body-2-regular text-text-tertiary">No tags yet</span>} onRemove={(keys) => onSave({ tags: card.tags.filter((tag) => !keys.has(tag)) })}>
-              {(item) => <Tag id={item.id} color={tagColor(item.id)} icon={RiPriceTag3Line}>{item.id}</Tag>}
+              {(item) => <Tag id={item.id} color="neutral" icon={RiPriceTag3Line}>{item.id}</Tag>}
             </TagGroup>
             {/* Enter adds what was typed, unless a suggestion is highlighted: then the list picks it. */}
             <div onKeyDownCapture={(event) => {
@@ -340,7 +340,7 @@ function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWith
             }}>
               <ComboBox
                 aria-label="Add a tag"
-                placeholder="Add a tag: owner, agent, a topic"
+                placeholder="Add a tag"
                 autoFocus
                 size="small"
                 leadingIcon={RiAddLine}
@@ -478,7 +478,7 @@ function TagsRow({ boardId, card, onSave }: { boardId: string; card: CardWithDec
             ) : null}
           </>
         ) : null}
-        {card.tags.map((tag) => <Chip key={tag} variant="caption" color={tagColor(tag)} className="gap-1"><RiPriceTag3Line size={12} aria-hidden="true" />{tag}</Chip>)}
+        {card.tags.map((tag) => <Chip key={tag} variant="caption" color="neutral" className="gap-1"><RiPriceTag3Line size={12} aria-hidden="true" />{tag}</Chip>)}
         {card.blockedBy ? <Chip variant="caption" color="rose" className="gap-1"><RiErrorWarningLine size={12} aria-hidden="true" />Blocked</Chip> : null}
         <LinkButton variant="secondary" size="xs" leadingIcon={editing ? RiCloseLine : RiPriceTag3Line} aria-expanded={editing} onClick={() => setEditing((value) => !value)}>
           {editing ? "Close" : card.tags.length || card.blockedBy || card.branch || card.commits.length ? "Edit" : "Add tags"}

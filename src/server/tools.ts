@@ -128,7 +128,7 @@ const layout = {
   statusNote: z.string().nullable().optional().describe("Where the work stands now, in one or two plain sentences the owner reads at a glance (at most 200 characters): no commit ids, test counts or paths. Replaces the old one."),
   nextStep: z.string().nullable().optional().describe("The one next action, one short sentence (at most 160 characters)."),
   details: z.string().optional().describe("Only what git and the code do not hold, in Markdown: measurements, links, open questions. No lists of commits or files. Replaces the old details."),
-  tags: z.array(z.string()).optional().describe('Replaces the tags. "owner" when the owner must act, "agent" when an agent can.'),
+  tags: z.array(z.string()).optional().describe('Replaces the tags: optional short topic words (never "owner" or "agent").'),
   branch: z.string().nullable().optional().describe("Git branch this card's work lives on, when not on the default branch (null to clear)."),
   commits: z.array(z.string()).optional().describe("Commit hashes for this card (7–40 hex chars)."),
 };

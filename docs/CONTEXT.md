@@ -67,8 +67,8 @@ it. Sorted notes leave Unsorted, naming the cards they went into.
 variants a question chooses between; the owner attaches what they see to an answer (Attach, or
 paste or drop onto a field), and the agent gets those files with the card.
 
-**Tags**: free words on a card; "owner" and "agent" say who can act. "Your turn" and "Blocked"
-are states, not tags: the board shows them from the review and from Blocked by.
+**Tags**: optional free topic words on a card. "Your turn" and "Blocked" are states, not tags:
+the board shows them from the review and from Blocked by.
 
 **Branch**: the git branch a card's work lives on, when not on the default branch. Any readable
 name; several cards may share one.

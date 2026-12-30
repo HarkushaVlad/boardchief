@@ -161,6 +161,17 @@ const MIGRATIONS: Array<string | ((db: Db) => void)> = [
     const columns = db.prepare("PRAGMA table_info(cards)").all() as Array<{ name: string }>;
     if (!columns.some((column) => column.name === "commits")) db.exec("ALTER TABLE cards ADD COLUMN commits TEXT NOT NULL DEFAULT '[]'");
   },
+  // Strip retired "owner" and "agent" tags from existing cards.
+  (db) => {
+    const retired = new Set(["owner", "agent"]);
+    const rows = db.prepare("SELECT board_id, id, tags FROM cards").all() as Array<{ board_id: string; id: string; tags: string }>;
+    const update = db.prepare("UPDATE cards SET tags = ? WHERE board_id = ? AND id = ?");
+    for (const row of rows) {
+      const tags = JSON.parse(row.tags) as string[];
+      const filtered = tags.filter((tag) => !retired.has(tag.toLowerCase()));
+      if (filtered.length !== tags.length) update.run(JSON.stringify(filtered), row.board_id, row.id);
+    }
+  },
 ];
 
 export type Db = DatabaseSync;

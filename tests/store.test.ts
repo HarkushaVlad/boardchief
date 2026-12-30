@@ -206,3 +206,12 @@ test("cards keep commit hashes and merge new ones on review hand-over", () => {
   const asked = store.askOwner("iskra", card.id, { note: "Ready.", commits: ["abcdef1", "1234567"] }, "agent");
   assert.deepEqual(asked.commits, ["abcdef1", "1234567"]);
 });
+
+test("retired owner and agent tags are stripped on create and update", () => {
+  const store = fresh();
+  const card = store.createCard("iskra", { title: "Tags", tags: ["agent", "Owner", "avatar", "motion"] });
+  assert.deepEqual(card.tags, ["avatar", "motion"]);
+
+  const updated = store.updateCard("iskra", card.id, { tags: ["owner", "AGENT", "ui"] });
+  assert.deepEqual(updated.tags, ["ui"]);
+});

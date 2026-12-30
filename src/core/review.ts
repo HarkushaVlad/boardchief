@@ -174,7 +174,7 @@ export function respond(previous: Review | null, input: RespondInput, at: string
       // Sent now: nothing is only saved any more.
       questions: questions.map(({ saved: _, ...entry }) => entry),
       checks: checks.map(({ saved: _, ...entry }) => entry),
-      thread: appended(before.thread, { at, by: "owner" satisfies Actor, kind, text: lines.join("\n") || null, ...(media ? { media } : {}), ...(input.inChat ? { inChat: true as const } : {}) }),
+      thread: appended(before.thread, { at, by: "owner" satisfies Actor, kind, text: lines.join("\n\n") || null, ...(media ? { media } : {}), ...(input.inChat ? { inChat: true as const } : {}) }),
     },
     status: moveTo ?? (input.verdict === "done" ? "done" : "todo"),
   };

@@ -79,7 +79,7 @@ export function ReviewPanel({ boardId, card, deckPath, onRespond }: {
                 {TURN_LABELS[turn.kind] ? <span className="text-caption-1-medium text-text-primary">{TURN_LABELS[turn.kind]}</span> : null}
                 <time className="ms-auto text-text-tertiary">{time(turn.at)}</time>
               </span>
-              {turn.text ? <Markdown className="mt-1.5">{turn.text}</Markdown> : null}
+              {turn.text ? <TurnBody turn={turn} /> : null}
               {turn.media?.length ? <MediaRow boardId={boardId} media={turn.media} className="mt-2.5" /> : null}
             </li>
           ))}
@@ -216,5 +216,64 @@ function ChoiceAnswer({ prompt, options, own, value, disabled, onChange, onPaste
       </RadioGroup>
       {chosen === OWN ? <Textarea aria-label={`Your own answer: ${prompt}`} rows={1} autoResize autoFocus isDisabled={disabled} value={value} placeholder="Your answer" onChange={onChange} onPaste={onPaste} /> : null}
     </>
+  );
+}
+
+/**
+ * Renders a review turn's text. Owner turns combine answers ("Question → Answer"), failed checks
+ * ("✗ Step: Problem") and optional comments; each gets its own block instead of collapsing into one
+ * Markdown paragraph.
+ */
+function TurnBody({ turn }: { turn: ReviewTurn }) {
+  if (!turn.text) return null;
+  if (turn.by !== "owner") return <Markdown className="mt-1.5">{turn.text}</Markdown>;
+
+  type Part =
+    | { kind: "check"; step: string; problem: string }
+    | { kind: "answer"; prompt: string; answer: string }
+    | { kind: "text"; lines: string[] };
+
+  const parts: Part[] = [];
+  for (const line of turn.text.split("\n")) {
+    const check = /^✗\s+([^:]+):\s+([\s\S]+)$/u.exec(line);
+    if (check) {
+      parts.push({ kind: "check", step: check[1]!.trim(), problem: check[2]!.trim() });
+      continue;
+    }
+    const arrow = line.indexOf(" → ");
+    if (arrow > 0) {
+      parts.push({ kind: "answer", prompt: line.slice(0, arrow).trim(), answer: line.slice(arrow + 3).trim() });
+      continue;
+    }
+    const last = parts.at(-1);
+    if (last?.kind === "text") last.lines.push(line);
+    else if (line.trim()) parts.push({ kind: "text", lines: [line] });
+  }
+
+  return (
+    <div className="mt-2 grid gap-2.5">
+      {parts.map((part, index) => {
+        if (part.kind === "check") {
+          return (
+            <div key={index} className="grid gap-1">
+              <p className="flex items-baseline gap-1.5 text-body-2-semibold text-text-primary">
+                <RiCloseLine size={14} aria-hidden="true" className="shrink-0 translate-y-0.5 text-text-error-primary" />
+                <span>{part.step}</span>
+              </p>
+              <Markdown className="ps-5 text-body-2-regular text-text-secondary">{part.problem}</Markdown>
+            </div>
+          );
+        }
+        if (part.kind === "answer") {
+          return (
+            <div key={index} className="grid gap-0.5">
+              <p className="text-body-2-semibold text-text-primary">{part.prompt}</p>
+              <Markdown className="text-body-2-regular text-text-secondary">{part.answer}</Markdown>
+            </div>
+          );
+        }
+        return <Markdown key={index}>{part.lines.join("\n")}</Markdown>;
+      })}
+    </div>
   );
 }

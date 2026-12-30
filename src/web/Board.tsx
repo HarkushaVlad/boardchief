@@ -302,8 +302,15 @@ function Column({ boardId, status, cards, byId, sort, onSort, folded, onToggleFo
         {/* An empty column offers "Add a card" in its body; on a phone, where columns stack, only this plus, so empty ones stay one line. */}
         <LinkButton variant="secondary" size="xs" className={cx(!cards.length && !composing && "md:hidden")} leadingIcon={RiAddLine} aria-label={`New card in ${label}`} title={`New card in ${label}`} onClick={onCompose} />
       </header>
-      <div className={cx("relative flex min-h-0 flex-1 flex-col", folded && "max-md:hidden")}>
-        <div ref={setNodeRef} onScroll={fade.onScroll} className={cx("flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 max-md:overflow-visible", !cards.length && !composing && "max-md:min-h-2 max-md:pb-1")}>
+      <div className={cx("relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-3xl", folded && "max-md:hidden")}>
+        <div
+          ref={(node) => {
+            setNodeRef(node);
+            fade.ref(node);
+          }}
+          onScroll={fade.onScroll}
+          className={cx("flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 max-md:overflow-visible", !cards.length && !composing && "max-md:min-h-2 max-md:pb-1")}
+        >
           {composing ? <Composer boardId={boardId} status={status} onClose={onCloseComposer} onCreated={onCreated} /> : null}
           <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy}>
             <ol className="flex flex-col gap-2">
@@ -317,6 +324,7 @@ function Column({ boardId, status, cards, byId, sort, onSort, folded, onToggleFo
           ) : null}
         </div>
         <ScrollFade progress={fade.progress} surfaceClassName="from-background-secondary-default" />
+        <ScrollFade edge="bottom" progress={fade.bottomProgress} surfaceClassName="from-background-secondary-default" />
       </div>
     </section>
   );

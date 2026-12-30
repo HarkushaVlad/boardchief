@@ -303,6 +303,7 @@ function Decisions({ boardId, card, conversations, onSave, onWithdraw }: { board
 function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWithDecisions; onSave: (body: Record<string, unknown>) => void }) {
   const { data } = useBoard(boardId);
   const [input, setInput] = useState("");
+  const [commitInput, setCommitInput] = useState("");
   const [branch, setBranch] = useState(card.branch ?? "");
   useEffect(() => setBranch(card.branch ?? ""), [card.branch]);
   const cards = data?.cards ?? [];
@@ -314,38 +315,65 @@ function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWith
     setInput("");
     if (clean && !card.tags.includes(clean)) onSave({ tags: [...card.tags, clean] });
   }
+  function addCommit() {
+    const clean = commitInput.trim().toLowerCase();
+    if (!clean) return;
+    setCommitInput("");
+    if (!card.commits.includes(clean)) onSave({ commits: [...card.commits, clean] });
+  }
   function saveBranch() {
     const clean = branch.trim() || null;
     if (clean !== card.branch) onSave({ branch: clean });
   }
   return (
-    <Panel title="Tags, branch and blockers">
+    <Panel title="Tags, branch, commits and blockers">
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="grid content-start gap-2">
-          <TagGroup aria-label="Tags" size="small" items={card.tags.map((tag) => ({ id: tag }))} emptyState={<span className="text-body-2-regular text-text-tertiary">No tags yet</span>} onRemove={(keys) => onSave({ tags: card.tags.filter((tag) => !keys.has(tag)) })}>
-            {(item) => <Tag id={item.id} color={tagColor(item.id)} icon={RiPriceTag3Line}>{item.id}</Tag>}
-          </TagGroup>
-          {/* Enter adds what was typed, unless a suggestion is highlighted: then the list picks it. */}
-          <div onKeyDownCapture={(event) => {
-            const field = event.target as HTMLInputElement;
-            if (event.key === "Enter" && field.tagName === "INPUT" && !field.getAttribute("aria-activedescendant") && input.trim()) { event.preventDefault(); event.stopPropagation(); add(input); }
-          }}>
-            <ComboBox
-              aria-label="Add a tag"
-              placeholder="Add a tag: owner, agent, a topic"
-              autoFocus
+        <div className="grid content-start gap-3">
+          <div className="grid content-start gap-2">
+            <TagGroup aria-label="Tags" size="small" items={card.tags.map((tag) => ({ id: tag }))} emptyState={<span className="text-body-2-regular text-text-tertiary">No tags yet</span>} onRemove={(keys) => onSave({ tags: card.tags.filter((tag) => !keys.has(tag)) })}>
+              {(item) => <Tag id={item.id} color={tagColor(item.id)} icon={RiPriceTag3Line}>{item.id}</Tag>}
+            </TagGroup>
+            {/* Enter adds what was typed, unless a suggestion is highlighted: then the list picks it. */}
+            <div onKeyDownCapture={(event) => {
+              const field = event.target as HTMLInputElement;
+              if (event.key === "Enter" && field.tagName === "INPUT" && !field.getAttribute("aria-activedescendant") && input.trim()) { event.preventDefault(); event.stopPropagation(); add(input); }
+            }}>
+              <ComboBox
+                aria-label="Add a tag"
+                placeholder="Add a tag: owner, agent, a topic"
+                autoFocus
+                size="small"
+                leadingIcon={RiAddLine}
+                allowsCustomValue
+                inputValue={input}
+                onInputChange={setInput}
+                selectedKey={null}
+                onSelectionChange={(key) => { if (key !== null) add(String(key)); }}
+                defaultItems={known.map((tag) => ({ id: tag }))}
+                emptyMessage="Press Enter to add it"
+              >
+                {(item: { id: string }) => <ComboBoxItem id={item.id} textValue={item.id}>{item.id}</ComboBoxItem>}
+              </ComboBox>
+            </div>
+          </div>
+          <div className="grid content-start gap-2">
+            <TagGroup aria-label="Commits" size="small" items={card.commits.map((commit) => ({ id: commit }))} emptyState={<span className="text-body-2-regular text-text-tertiary">No commits yet</span>} onRemove={(keys) => onSave({ commits: card.commits.filter((commit) => !keys.has(commit)) })}>
+              {(item) => <Tag id={item.id} color="neutral" icon={RiGitCommitLine}><span dir="ltr" className="font-mono">{item.id.slice(0, 7)}</span></Tag>}
+            </TagGroup>
+            <Input
+              aria-label="Add commit"
+              placeholder="Add commit hash (Enter)"
               size="small"
-              leadingIcon={RiAddLine}
-              allowsCustomValue
-              inputValue={input}
-              onInputChange={setInput}
-              selectedKey={null}
-              onSelectionChange={(key) => { if (key !== null) add(String(key)); }}
-              defaultItems={known.map((tag) => ({ id: tag }))}
-              emptyMessage="Press Enter to add it"
-            >
-              {(item: { id: string }) => <ComboBoxItem id={item.id} textValue={item.id}>{item.id}</ComboBoxItem>}
-            </ComboBox>
+              leadingIcon={RiGitCommitLine}
+              inputDir="ltr"
+              inputClassName="font-mono"
+              value={commitInput}
+              onChange={setCommitInput}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") { event.preventDefault(); addCommit(); }
+                if (event.key === "Escape") { setCommitInput(""); event.currentTarget.blur(); }
+              }}
+            />
           </div>
         </div>
         <div className="grid content-start gap-3">
@@ -398,9 +426,6 @@ function TagsEditor({ boardId, card, onSave }: { boardId: string; card: CardWith
   );
 }
 
-/** How many of the latest commits show under the title before "+N". */
-const COMMITS_SHOWN = 3;
-
 /**
  * Under the title: the card's branch, commits, tags and what blocks it, at a glance. Clicking the toggle
  * opens the editor right below, at the top of the card.
@@ -408,8 +433,8 @@ const COMMITS_SHOWN = 3;
 function TagsRow({ boardId, card, onSave }: { boardId: string; card: CardWithDecisions; onSave: (body: Record<string, unknown>) => void }) {
   const [editing, setEditing] = useState(false);
   const [allCommits, setAllCommits] = useState(false);
-  const shownCommits = allCommits ? card.commits : card.commits.slice(-COMMITS_SHOWN);
-  const hiddenCommits = card.commits.length - shownCommits.length;
+  const latestCommit = card.commits.at(-1) ?? null;
+  const hiddenCommits = Math.max(0, card.commits.length - 1);
   async function copyBranch() {
     if (!card.branch) return;
     try {
@@ -427,21 +452,36 @@ function TagsRow({ boardId, card, onSave }: { boardId: string; card: CardWithDec
             <span dir="ltr" className="truncate">{card.branch}</span>
           </Button>
         ) : null}
-        {shownCommits.map((commit) => (
-          <Chip key={commit} variant="caption" color="soft" className="gap-1 font-mono" title={commit}>
-            <RiGitCommitLine size={12} aria-hidden="true" />
-            <span dir="ltr">{commit.slice(0, 7)}</span>
-          </Chip>
-        ))}
-        {hiddenCommits > 0 || (allCommits && card.commits.length > COMMITS_SHOWN) ? (
-          <LinkButton variant="secondary" size="xs" onClick={() => setAllCommits((value) => !value)}>
-            {allCommits ? "Less" : `+${hiddenCommits}`}
-          </LinkButton>
+        {latestCommit && !allCommits ? (
+          hiddenCommits > 0 ? (
+            <Button variant="secondary" size="xs" leadingIcon={RiGitCommitLine} className="font-mono" title="Show all commits" aria-expanded={false} onClick={() => setAllCommits(true)}>
+              <span dir="ltr">{latestCommit.slice(0, 7)}</span>
+              <span className="text-text-tertiary">+{hiddenCommits}</span>
+            </Button>
+          ) : (
+            <Chip variant="caption" color="soft" className="gap-1 font-mono" title={latestCommit}>
+              <RiGitCommitLine size={12} aria-hidden="true" />
+              <span dir="ltr">{latestCommit.slice(0, 7)}</span>
+            </Chip>
+          )
+        ) : null}
+        {allCommits && card.commits.length > 0 ? (
+          <>
+            {card.commits.map((commit) => (
+              <Chip key={commit} variant="caption" color="soft" className="gap-1 font-mono" title={commit}>
+                <RiGitCommitLine size={12} aria-hidden="true" />
+                <span dir="ltr">{commit.slice(0, 7)}</span>
+              </Chip>
+            ))}
+            {hiddenCommits > 0 ? (
+              <LinkButton variant="secondary" size="xs" onClick={() => setAllCommits(false)}>Less</LinkButton>
+            ) : null}
+          </>
         ) : null}
         {card.tags.map((tag) => <Chip key={tag} variant="caption" color={tagColor(tag)} className="gap-1"><RiPriceTag3Line size={12} aria-hidden="true" />{tag}</Chip>)}
         {card.blockedBy ? <Chip variant="caption" color="rose" className="gap-1"><RiErrorWarningLine size={12} aria-hidden="true" />Blocked</Chip> : null}
         <LinkButton variant="secondary" size="xs" leadingIcon={editing ? RiCloseLine : RiPriceTag3Line} aria-expanded={editing} onClick={() => setEditing((value) => !value)}>
-          {editing ? "Close" : card.tags.length || card.blockedBy || card.branch ? "Edit" : "Add tags"}
+          {editing ? "Close" : card.tags.length || card.blockedBy || card.branch || card.commits.length ? "Edit" : "Add tags"}
         </LinkButton>
       </div>
       {editing ? <TagsEditor boardId={boardId} card={card} onSave={onSave} /> : null}

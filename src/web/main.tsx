@@ -13,6 +13,7 @@ import { RiAddLine, RiStackLine } from "@remixicon/react";
 import { Chip } from "@/components/base/badges/chip";
 import { allSwipeviewPath } from "./review.ts";
 import { PageMessage, reportProblem, RouteButton } from "./ui.tsx";
+import { Wordmark } from "./BrandMark.tsx";
 import { BoardPage } from "./Board.tsx";
 import { CardPage } from "./CardPage.tsx";
 import { Swipeview } from "./Swipeview.tsx";
@@ -33,8 +34,11 @@ function BoardsPage() {
   const first = boards.find((board) => board.waiting > 0);
   return (
     <main className="mx-auto grid w-full max-w-xl gap-6 px-5 py-12">
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-title-2-semibold text-text-primary">{DEMO ? "Demo boards" : "Boards"}</h1>
+      <header className="flex items-start justify-between gap-3">
+        <div className="grid gap-1.5">
+          <Wordmark className="h-5 w-auto text-text-primary" />
+          <h1 className="text-title-2-semibold text-text-primary">{DEMO ? "Demo boards" : "Boards"}</h1>
+        </div>
         <ThemeToggle appearance="segmented" size="small" />
       </header>
       {DEMO ? <p className="text-body-regular text-text-secondary">Made-up boards to try BoardChief. Click anything: a reload brings them back as they were.</p> : null}

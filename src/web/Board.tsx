@@ -21,7 +21,7 @@ import { Kbd } from "@/components/base/kbd/kbd";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { cx } from "@/utils/cx";
-import { CARD_TYPE_ICONS, PageMessage, reportProblem, RouteLink, STATUS_ICONS, useShortcuts } from "./ui.tsx";
+import { CARD_TYPE_ICONS, PageMessage, reportProblem, STATUS_ICONS, useShortcuts } from "./ui.tsx";
 import { CARD_TYPE_LABELS, STATUS_LABELS, STATUSES, type Card, type Status } from "../core/model.ts";
 import { cardApi, cardPath, DEMO, send, useBoard, type BoardData } from "./api.ts";
 import { UnsortedButton } from "./Unsorted.tsx";
@@ -34,6 +34,7 @@ import { RiAddLine, RiArchiveLine, RiArrowUpDownLine, RiContractLeftLine, RiErro
 import BorderGlow from "@/components/reactbits/border-glow";
 import { SWIPEVIEW, swipeviewPath, waitsOnOwner } from "./review.ts";
 import { SORTS, sortCards, storedSorts, storeSorts, type SortKey } from "./sorting.ts";
+import { BrandMark } from "./BrandMark.tsx";
 
 /** Archived comes first, folded to a narrow rail until opened, so it stays a place to drop cards. */
 const BOARD_ORDER: Status[] = ["archived", ...STATUSES.filter((status) => status !== "archived")];
@@ -181,8 +182,16 @@ export function BoardPage({ boardId }: { boardId: string }) {
 
   return (
     <main className="flex h-dvh flex-col max-md:h-auto max-md:min-h-dvh max-md:pb-24">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-        <RouteLink to="/?all" variant="secondary" aria-label="All boards">{DEMO ? "BoardChief demo" : "BoardChief"}</RouteLink>
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+        <Link
+          to="/?all"
+          aria-label="All boards"
+          title="All boards"
+          className="inline-flex shrink-0 items-center gap-2 rounded-lg p-1 text-text-primary outline-none transition-opacity duration-150 hover:opacity-75 focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+        >
+          <BrandMark className="h-6 w-auto" />
+          {DEMO ? <Chip variant="caption" color="gray">Demo</Chip> : null}
+        </Link>
         <h1 className="min-w-0 truncate text-title-3-semibold text-text-primary">{data.board.title}</h1>
         <div className="ms-auto flex items-center gap-2 max-md:hidden">
           <UnsortedButton boardId={boardId} count={data.unsorted} size="small" />

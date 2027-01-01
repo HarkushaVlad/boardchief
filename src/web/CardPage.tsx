@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { Radio as AriaRadio, RadioGroup as AriaRadioGroup } from "react-aria-components";
-import { CARD_COLOR_LABELS, CARD_COLORS, CARD_TYPE_LABELS, CARD_TYPES, cardReference, STATUS_LABELS, STATUSES, type CardColor, type CardType, type CardWithDecisions, type Decision, type Status } from "../core/model.ts";
+import { CARD_COLOR_LABELS, CARD_COLORS, CARD_TYPE_LABELS, CARD_TYPES, cardReference, STATUS_LABELS, STATUSES, type CardColor, type CardType, type CardWithDecisions, type Decision, type Media, type Status } from "../core/model.ts";
 import { boardPath, cardApi, cardPath as cardPathOf, send, useBoard, useCard, useCardSessions } from "./api.ts";
 import { Button } from "@/components/base/buttons/button";
 import { LinkButton } from "@/components/base/buttons/link-button";
@@ -16,6 +16,7 @@ import { Select, SelectItem } from "@/components/base/select/select";
 import type { DecisionLink } from "../core/conversation.ts";
 import { AgentIcon, agentName, Conversations, SessionDrawer } from "./Conversation.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { AttachButton, MediaRow, useAttach } from "./Media.tsx";
 import { Accordion, AccordionItem } from "@/components/base/accordion/accordion";
 import { ComboBox, ComboBoxItem } from "@/components/base/combobox/combobox";
 import { Tag, TagGroup } from "@/components/base/tag-group/tag-group";
@@ -88,7 +89,7 @@ export function CardPage({ boardId, cardId }: { boardId: string; cardId: string 
 
       <ReviewPanel card={card} deckPath={cardSwipeviewPath(boardId, cardId)} boardId={boardId} onRespond={(verdict, draft) => act(() => send(cardApi(boardId, cardId, "/review/respond"), "POST", responseBody(verdict, draft)))} />
       <Conversations sessions={sessions} />
-      <Brief card={card} onSave={patch} />
+      <Brief boardId={boardId} card={card} onSave={patch} />
       <Decisions boardId={boardId} card={card} conversations={conversations} onSave={(body) => act(() => send(cardApi(boardId, cardId, "/decisions"), "POST", body))} onWithdraw={(id) => act(() => send(cardApi(boardId, cardId, `/decisions/${id}`), "DELETE"))} />
       <p className="text-center text-caption-1-regular text-text-tertiary">Created {formatDay(card.createdAt)} · changed {formatDay(card.updatedAt)}{card.completedAt ? ` · done ${formatDay(card.completedAt)}` : ""}</p>
     </main>
@@ -116,37 +117,53 @@ function EditableTitle({ value, onSave }: { value: string; onSave: (value: strin
   );
 }
 
-function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Record<string, unknown>) => void }) {
-  const [editing, setEditing] = useState(!card.goal && !card.doneWhen.length && !card.statusNote && !card.nextStep && !card.details.trim());
-  const [draft, setDraft] = useState({ goal: "", doneWhen: "", statusNote: "", nextStep: "", details: "" });
+function Brief({ boardId, card, onSave }: { boardId: string; card: CardWithDecisions; onSave: (body: Record<string, unknown>) => void }) {
+  const [editing, setEditing] = useState(!card.goal && !card.doneWhen.length && !card.statusNote && !card.nextStep && !card.details.trim() && !card.media.length);
+  const [draft, setDraft] = useState({ goal: "", doneWhen: "", statusNote: "", nextStep: "", details: "", media: [] as Media[] });
   useEffect(() => {
-    setDraft({ goal: card.goal ?? "", doneWhen: card.doneWhen.join("\n"), statusNote: card.statusNote ?? "", nextStep: card.nextStep ?? "", details: card.details });
-  }, [card.goal, card.doneWhen, card.statusNote, card.nextStep, card.details]);
+    setDraft({ goal: card.goal ?? "", doneWhen: card.doneWhen.join("\n"), statusNote: card.statusNote ?? "", nextStep: card.nextStep ?? "", details: card.details, media: card.media });
+  }, [card.goal, card.doneWhen, card.statusNote, card.nextStep, card.details, card.media]);
+  const attach = useAttach(boardId, (media) => setDraft((value) => ({ ...value, media: [...value.media, ...media] })));
 
   const settled = card.status === "review" || card.status === "done";
   if (editing) {
     return (
       <Panel title="The card">
-        <form className="grid gap-3" onSubmit={(event) => {
-          event.preventDefault();
-          onSave({ goal: draft.goal || null, doneWhen: draft.doneWhen.split("\n"), statusNote: draft.statusNote || null, nextStep: draft.nextStep || null, details: draft.details });
-          setEditing(false);
-        }}>
-          <Textarea label="Goal" hint="What it is for, one sentence" maxLength={240} rows={2} autoResize value={draft.goal} onChange={(goal) => setDraft({ ...draft, goal })} />
-          <Textarea label="Done when" hint="Up to 6 checks, one line each" rows={4} autoResize value={draft.doneWhen} onChange={(doneWhen) => setDraft({ ...draft, doneWhen })} />
+        <form
+          className="grid gap-3"
+          onDragOver={attach.onDragOver}
+          onDrop={attach.onDrop}
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSave({ goal: draft.goal || null, doneWhen: draft.doneWhen.split("\n"), statusNote: draft.statusNote || null, nextStep: draft.nextStep || null, details: draft.details, media: draft.media.map((item) => item.id) });
+            setEditing(false);
+          }}
+        >
+          <Textarea label="Goal" hint="What it is for, one sentence" maxLength={240} rows={2} autoResize value={draft.goal} onChange={(goal) => setDraft({ ...draft, goal })} onPaste={attach.onPaste} />
+          <Textarea label="Done when" hint="Up to 6 checks, one line each" rows={4} autoResize value={draft.doneWhen} onChange={(doneWhen) => setDraft({ ...draft, doneWhen })} onPaste={attach.onPaste} />
           <div className="grid gap-3 sm:grid-cols-2">
-            <Textarea label="Status" hint="Where it stands, one or two sentences" maxLength={200} rows={3} autoResize value={draft.statusNote} onChange={(statusNote) => setDraft({ ...draft, statusNote })} />
-            <Textarea label="Next step" hint="The one next action" maxLength={160} rows={3} autoResize value={draft.nextStep} onChange={(nextStep) => setDraft({ ...draft, nextStep })} />
+            <Textarea label="Status" hint="Where it stands, one or two sentences" maxLength={200} rows={3} autoResize value={draft.statusNote} onChange={(statusNote) => setDraft({ ...draft, statusNote })} onPaste={attach.onPaste} />
+            <Textarea label="Next step" hint="The one next action" maxLength={160} rows={3} autoResize value={draft.nextStep} onChange={(nextStep) => setDraft({ ...draft, nextStep })} onPaste={attach.onPaste} />
           </div>
-          <Textarea label="Details" hint="Anything longer: measurements, links, notes (Markdown)" rows={6} autoResize inputClassName="font-mono text-body-2-regular" value={draft.details} onChange={(details) => setDraft({ ...draft, details })} />
-          <FormActions onCancel={() => setEditing(false)} />
+          <Textarea label="Details" hint="Anything longer: measurements, links, notes (Markdown)" rows={6} autoResize inputClassName="font-mono text-body-2-regular" value={draft.details} onChange={(details) => setDraft({ ...draft, details })} onPaste={attach.onPaste} />
+          <div className="grid gap-2">
+            <MediaRow boardId={boardId} media={draft.media} compact onRemove={(item) => setDraft((value) => ({ ...value, media: value.media.filter((entry) => entry.id !== item.id) }))} />
+            <AttachButton className="justify-self-start" busy={attach.busy} onFiles={(files) => void attach.attach(files)} />
+          </div>
+          <FormActions
+            disabled={attach.busy}
+            onCancel={() => {
+              setDraft({ goal: card.goal ?? "", doneWhen: card.doneWhen.join("\n"), statusNote: card.statusNote ?? "", nextStep: card.nextStep ?? "", details: card.details, media: card.media });
+              setEditing(false);
+            }}
+          />
         </form>
       </Panel>
     );
   }
 
   // Nothing the review and the column do not already say: no panel.
-  if (settled && !card.goal && !card.details.trim()) return null;
+  if (settled && !card.goal && !card.details.trim() && !card.media.length) return null;
   return (
     <Panel title="The card" action={<EditButton label="Edit the card" onPress={() => setEditing(true)} />}>
       <div className="grid gap-4">
@@ -166,6 +183,7 @@ function Brief({ card, onSave }: { card: CardWithDecisions; onSave: (body: Recor
             {card.nextStep ? <><dt className="text-body-medium text-text-tertiary">Next</dt><dd><Short text={card.nextStep} className="text-body-regular text-text-primary" /></dd></> : null}
           </dl>
         ) : null}
+        {card.media.length ? <MediaRow boardId={boardId} media={card.media} /> : null}
         {/* The longer notes stay out of the way: the card reads at a glance, Details open on request. */}
         {card.details.trim() ? (
           <Accordion className="-mb-4 border-t border-separator-border">

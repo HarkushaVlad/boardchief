@@ -48,7 +48,7 @@ export interface UnsortedNote {
   sortedInto: string[];
 }
 
-/** A picture, video or document attached to a review or an Unsorted note, served at /api/boards/<board>/media/<id>. */
+/** A picture, video or document attached to a card, a review or an Unsorted note, served at /api/boards/<board>/media/<id>. */
 export interface Media {
   id: string;
   name: string;
@@ -146,6 +146,8 @@ export interface Card {
   nextStep: string | null;
   /** Markdown for anything longer: measurements, links, notes. */
   details: string;
+  /** Pictures, videos or documents attached directly to the card. */
+  media: Media[];
   tags: string[];
   /** Kind of work the card represents (feature, bug, refactor, chore, docs, idea). */
   type: CardType | null;

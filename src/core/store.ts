@@ -152,6 +152,7 @@ function cardFromRow(row: Row): Card {
     statusNote: (row.status_note as string | null) ?? null,
     nextStep: (row.next_step as string | null) ?? null,
     details: row.details as string,
+    media: JSON.parse((row.media as string | null) ?? "[]") as Media[],
     tags: JSON.parse(row.tags as string) as string[],
     type: isCardType(row.type) ? row.type : null,
     color: isCardColor(row.color) ? row.color : null,
@@ -324,6 +325,7 @@ export class Store {
     statusNote?: string | null;
     nextStep?: string | null;
     details?: string;
+    media?: Media[];
     tags?: string[];
     type?: string | null;
     color?: string | null;
@@ -339,8 +341,8 @@ export class Store {
     return transaction(this.db, () => {
       const id = this.newCardId();
       this.db.prepare(`INSERT INTO cards
-        (board_id, id, title, status, rank, goal, done_when, status_note, next_step, details, tags, type, color, branch, commits, created_at, updated_at, completed_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        (board_id, id, title, status, rank, goal, done_when, status_note, next_step, details, media, tags, type, color, branch, commits, created_at, updated_at, completed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         boardId, id, title, status,
         this.rankFor(boardId, status, { position: input.position ?? "top" }),
         input.goal === undefined ? null : briefText(input.goal, "goal"),
@@ -348,6 +350,7 @@ export class Store {
         input.statusNote === undefined ? null : briefText(input.statusNote, "statusNote"),
         input.nextStep === undefined ? null : briefText(input.nextStep, "nextStep"),
         input.details === undefined ? "" : text(input.details, "details", 1_000_000),
+        JSON.stringify(input.media ?? []),
         JSON.stringify(input.tags ? cleanTags(input.tags) : []),
         input.type === undefined ? null : cleanType(input.type),
         input.color === undefined ? null : cleanColor(input.color),
@@ -368,6 +371,7 @@ export class Store {
     statusNote?: string | null;
     nextStep?: string | null;
     details?: string;
+    media?: Media[];
     tags?: string[];
     type?: string | null;
     color?: string | null;
@@ -387,6 +391,7 @@ export class Store {
     if (patch.statusNote !== undefined) changes.status_note = briefText(patch.statusNote, "statusNote");
     if (patch.nextStep !== undefined) changes.next_step = briefText(patch.nextStep, "nextStep");
     if (patch.details !== undefined) changes.details = text(patch.details, "details", 1_000_000);
+    if (patch.media !== undefined) changes.media = JSON.stringify(patch.media);
     if (patch.tags !== undefined) changes.tags = JSON.stringify(cleanTags(patch.tags));
     if (patch.type !== undefined) changes.type = cleanType(patch.type);
     if (patch.color !== undefined) changes.color = cleanColor(patch.color);

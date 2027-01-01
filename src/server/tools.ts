@@ -87,6 +87,9 @@ function fullCard(board: string, card: CardWithDecisions, links: Record<string, 
     `## Decisions\n${card.decisions.length ? card.decisions.map((decision) => decisionLine(decision, links[decision.id])).join("\n") : "(none)"}`,
   ];
   if (card.details.trim()) parts.push(`## Details\n${card.details.trim()}`);
+  if (card.media.length) {
+    parts.push(`## Attachments\n${card.media.map((item) => `- ${item.caption ?? item.name}${files[item.id] ? ` → ${files[item.id]!.line}` : ""}`).join("\n")}`);
+  }
   const review = card.review;
   if (review && (review.thread.length || review.questions.length || review.checks.length)) {
     const lines = [`## Review (${review.waitingOn === "owner" ? "waiting on the owner" : review.waitingOn === "agent" ? "the owner answered: your turn" : "closed"})`];
@@ -126,12 +129,17 @@ const statusSchema = z.enum(STATUSES as unknown as [Status, ...Status[]]);
 const cardColorSchema = z.enum(CARD_COLORS as unknown as [CardColor, ...CardColor[]]);
 const cardTypeSchema = z.enum(CARD_TYPES as unknown as [CardType, ...CardType[]]);
 const cardIdSchema = z.string().describe("The card's id, or a boardchief:<board>/<card> reference.");
+const mediaSchema = z.array(z.object({
+  id: z.string().describe("The file's id, m-…, from uploading it."),
+  caption: z.string().optional().describe("What it shows, in a few words."),
+})).optional();
 const layout = {
   goal: z.string().nullable().optional().describe("What the card is for: one plain sentence, at most 240 characters, only when the title does not say it."),
   doneWhen: z.array(z.string()).optional().describe("At most 6 checks that decide the card is done, one short line each (at most 120 characters). Replaces the list."),
   statusNote: z.string().nullable().optional().describe("Where the work stands now, in one or two plain sentences the owner reads at a glance (at most 200 characters): no commit ids, test counts or paths. Replaces the old one."),
   nextStep: z.string().nullable().optional().describe("The one next action, one short sentence (at most 160 characters)."),
   details: z.string().optional().describe("Only what git and the code do not hold, in Markdown: measurements, links, open questions. No lists of commits or files. Replaces the old details."),
+  media: mediaSchema.describe("Pictures, videos or documents attached to the card (replaces the list; pass [] to clear)."),
   type: cardTypeSchema.nullable().optional().describe("Kind of card: feature, bug, refactor, chore, docs, idea (null to clear). Use this instead of putting the kind in tags."),
   color: cardColorSchema.nullable().optional().describe("Optional card color for visual grouping on the board: red, orange, yellow, green, blue, purple (null to clear)."),
   tags: z.array(z.string()).optional().describe('Replaces the tags: optional short topic words (never "owner", "agent", or card types).'),
@@ -195,8 +203,10 @@ tool(
   async (input) => {
     const { board, cardId } = cardRef(input);
     const { card, conversations } = await call<{ card: CardWithDecisions; conversations: Record<string, DecisionLink> }>("GET", cardPath(board, cardId));
-    const owners = (card.review?.thread.slice(-6) ?? []).filter((turn) => turn.by === "owner").flatMap((turn) => turn.media ?? []);
-    const files = Object.fromEntries(await Promise.all(owners.map(async (item) => [item.id, await show(board, item)] as const)));
+    const reviewOwners = (card.review?.thread.slice(-6) ?? []).filter((turn) => turn.by === "owner").flatMap((turn) => turn.media ?? []);
+    const seen = new Set<string>();
+    const media = [...card.media, ...reviewOwners].filter((item) => (seen.has(item.id) ? false : (seen.add(item.id), true)));
+    const files = Object.fromEntries(await Promise.all(media.map(async (item) => [item.id, await show(board, item)] as const)));
     return { text: fullCard(board, card, conversations, files), files: Object.values(files) };
   },
 );
@@ -300,11 +310,6 @@ tool(
     return [...head, `\n## Conversation “${meta?.title ?? found.link.sessionId}” (${ran}), messages ${found.excerpt.from}–${found.excerpt.to - 1}\n`, found.excerpt.text].join("\n");
   },
 );
-
-const mediaSchema = z.array(z.object({
-  id: z.string().describe("The file's id, m-…, from uploading it."),
-  caption: z.string().optional().describe("What it shows, in a few words."),
-})).optional();
 
 tool(
   "boardchief_ask_owner",

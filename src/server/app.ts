@@ -143,9 +143,10 @@ export function createApp(store: Store, options: AppOptions) {
   });
 
   api.post("/boards/:board/cards", async (c) => {
+    const boardId = c.req.param("board");
     const body = await c.req.json<Body>();
     const status = isStatus(body.status) ? body.status : undefined;
-    const card = store.createCard(c.req.param("board"), defined({
+    const card = store.createCard(boardId, defined({
       title: String(body.title ?? ""),
       status,
       position: body.position === "bottom" ? "bottom" as const : body.position === "top" ? "top" as const : undefined,
@@ -154,6 +155,7 @@ export function createApp(store: Store, options: AppOptions) {
       statusNote: nullableString(body.statusNote),
       nextStep: nullableString(body.nextStep),
       details: typeof body.details === "string" ? body.details : undefined,
+      media: await attached(boardId, body.media),
       tags: stringList(body.tags),
       type: nullableString(body.type),
       color: nullableString(body.color),
@@ -164,14 +166,16 @@ export function createApp(store: Store, options: AppOptions) {
   });
 
   api.patch("/boards/:board/cards/:card", async (c) => {
+    const boardId = c.req.param("board");
     const body = await c.req.json<Body>();
-    const card = store.updateCard(c.req.param("board"), c.req.param("card"), defined({
+    const card = store.updateCard(boardId, c.req.param("card"), defined({
       title: typeof body.title === "string" ? body.title : undefined,
       goal: nullableString(body.goal),
       doneWhen: stringList(body.doneWhen),
       statusNote: nullableString(body.statusNote),
       nextStep: nullableString(body.nextStep),
       details: typeof body.details === "string" ? body.details : undefined,
+      media: await attached(boardId, body.media),
       tags: stringList(body.tags),
       type: nullableString(body.type),
       color: nullableString(body.color),

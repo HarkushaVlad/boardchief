@@ -110,3 +110,39 @@ test("documents are kept as sent and download under their name; unknown kinds ar
   const html = await app.request("/api/boards/demo/media", { method: "POST", headers: { "content-type": "text/html", "x-file-name": "page.html" }, body: "<script></script>" });
   assert.equal(html.status, 422);
 });
+
+test("pictures can be attached directly to a card on create and update", async () => {
+  const { app, json } = setup();
+  const upload = await app.request("/api/boards/demo/media", { method: "POST", headers: { "content-type": "image/png", "x-file-name": "ref.png" }, body: PNG });
+  assert.equal(upload.status, 201);
+  const { media } = await upload.json() as { media: { id: string; name: string } };
+
+  const created = await json("/boards/demo/cards", { title: "With ref", media: [{ id: media.id, caption: "Reference" }] });
+  assert.equal(created.status, 201);
+  const createdCard = (await created.json() as { card: Card }).card;
+  assert.equal(createdCard.media.length, 1);
+  assert.deepEqual([createdCard.media[0]!.id, createdCard.media[0]!.caption], [media.id, "Reference"]);
+
+  const cleared = await app.request(`/api/boards/demo/cards/${createdCard.id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ media: [] }),
+  });
+  assert.equal(cleared.status, 200);
+  assert.deepEqual((await cleared.json() as { card: Card }).card.media, []);
+
+  const reattached = await app.request(`/api/boards/demo/cards/${createdCard.id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ media: [media.id] }),
+  });
+  assert.equal(reattached.status, 200);
+  assert.equal((await reattached.json() as { card: Card }).card.media[0]!.id, media.id);
+
+  const missing = await app.request(`/api/boards/demo/cards/${createdCard.id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ media: ["m-000000000000"] }),
+  });
+  assert.equal(missing.status, 404);
+});
